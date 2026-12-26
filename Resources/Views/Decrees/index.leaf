@@ -10,6 +10,7 @@
   <header>Ministry of Useless Affairs</header>
   <main>
     <h1>Register of Decrees</h1>
+    <p><a href="/consultations">Public consultations and electoral integrity reports</a></p>
     #if(isEmpty):
       <p>No decrees have been published.</p>
     #else:

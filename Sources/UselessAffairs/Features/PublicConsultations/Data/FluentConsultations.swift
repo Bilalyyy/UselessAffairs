@@ -1,0 +1,96 @@
+import Crypto
+import Fluent
+import Foundation
+
+final class ConsultationRecord: Model, @unchecked Sendable {
+    static let schema = "consultations"
+    @ID(custom: "day", generatedBy: .user) var id: Int?
+    @Field(key: "poll") var poll: Consultation
+    @Field(key: "signing_key") var signingKey: Data
+    init() {}
+}
+
+// A per-edition pseudonym, with no address, candidate or timestamp attached.
+final class ParticipationRecord: Model, @unchecked Sendable {
+    static let schema = "participations"
+    @ID(custom: "marker", generatedBy: .user) var id: String?
+    init() {}
+}
+
+struct CreateConsultations: AsyncMigration {
+    func prepare(on database: any Database) async throws {
+        try await database.schema(ConsultationRecord.schema)
+            .field("day", .int, .identifier(auto: false))
+            .field("poll", .json, .required)
+            .field("signing_key", .data, .required).create()
+        try await database.schema(ParticipationRecord.schema)
+            .field("marker", .string, .identifier(auto: false)).create()
+    }
+
+    func revert(on database: any Database) async throws {
+        try await database.schema(ParticipationRecord.schema).delete()
+        try await database.schema(ConsultationRecord.schema).delete()
+    }
+}
+
+struct FluentConsultations: ConsultationReader, BallotWriter {
+    let database: any Database
+    var now: @Sendable () -> TimeInterval = { Date().timeIntervalSince1970 }
+
+    func open(day: Int, policy: ConsultationPolicy) async throws -> Consultation {
+        try await sqliteTransaction(on: database) { db in
+            if let existing = try await ConsultationRecord.find(day, on: db) { return existing.poll }
+            let timestamp = now()
+            guard let edition = try await TopicRecord.find(day, on: db)?.edition, edition.day == day,
+                  let ids = edition.shortlist, !ids.isEmpty else { throw ConsultationError.unavailable }
+            let previous = try await ConsultationRecord.query(on: db).sort(\.$id, .descending).first()
+            if let previous, previous.poll.closes > timestamp || previous.poll.day >= day {
+                throw ConsultationError.overlapping
+            }
+            let options = try ids.map { id in
+                guard edition.topics.indices.contains(id) else { throw ConsultationError.invalidSlate }
+                return BallotOption(id: id, question: edition.topics[id].question)
+            }
+            let duration = previous == nil ? policy.firstDuration : policy.duration
+            let row = ConsultationRecord()
+            row.id = day
+            row.poll = try Consultation(day: day, options: options, now: timestamp, duration: policy.enabled ? duration : 0)
+            row.signingKey = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
+            try await row.create(on: db)
+            return row.poll
+        }
+    }
+
+    func read(day: Int?) async throws -> ConsultationSnapshot? {
+        let query = ConsultationRecord.query(on: database)
+        if let day { query.filter(\.$id == day) }
+        guard let row = try await query.sort(\.$id, .descending).first() else { return nil }
+        return ConsultationSnapshot(poll: row.poll, key: row.signingKey)
+    }
+
+    func participated(_ marker: String) async throws -> Bool {
+        try await ParticipationRecord.find(marker, on: database) != nil
+    }
+
+    func archive() async throws -> [Int] {
+        try await ConsultationRecord.query(on: database).field(\.$id)
+            .sort(\.$id, .descending).limit(31).all().compactMap(\.id)
+    }
+
+    func vote(day: Int, candidate: Int, marker: String) async throws -> VoteOutcome {
+        try await sqliteTransaction(on: database) { db in
+            guard let row = try await ConsultationRecord.find(day, on: db) else { throw ConsultationError.unavailable }
+            let duplicate = try await ParticipationRecord.find(marker, on: db) != nil
+            var poll = row.poll
+            let outcome = try poll.cast(candidate, duplicate: duplicate, at: now())
+            if outcome == .accepted {
+                let participation = ParticipationRecord()
+                participation.id = marker
+                try await participation.create(on: db)
+            }
+            row.poll = poll
+            try await row.update(on: db)
+            return outcome
+        }
+    }
+}

@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <script defer src="/assets/consultations/clock.js"></script>
+  <title>Public consultations — Ministry of Useless Affairs</title>
+  <link rel="stylesheet" href="/assets/decrees/register.css">
+  <link rel="stylesheet" href="/assets/consultations/ballot.css">
+</head>
+<body>
+  <header>Ministry of Useless Affairs <a href="/">Register of Decrees</a></header>
+  <main>
+    #if(day):
+      <p class="reference">Office of Electoral Integrity · Consultation No. #(day)</p>
+      #if(winner):
+        <h1>Electoral integrity report</h1>
+        <section>
+          <h2>Selected matter</h2>
+          <p class="matter">#(winner)</p>
+          <p>#(reason).</p>
+          <p>Prior ministerial recommendation — #(recommendation)</p>
+        </section>
+        <p class="dates">Opened #(opens) · Closed #(closes)</p>
+        <table>
+          <caption>Official count</caption>
+          <thead><tr><th scope="col">Matter</th><th scope="col">Votes</th><th scope="col">Flagged</th></tr></thead>
+          <tbody>
+          #for(option in options):
+            <tr><th scope="row">#(option.question)</th><td>#(option.votes)</td><td>#(option.flagged)</td></tr>
+          #endfor
+          </tbody>
+        </table>
+        <h2>Ballot reconciliation</h2>
+        <dl>
+          <dt>Submissions examined</dt><dd>#(received)</dd>
+          <dt>Accepted ballots</dt><dd>#(accepted)</dd>
+          <dt>Rejected submissions</dt><dd>#(rejected)</dd>
+          <dt>Duplicate attempts rejected</dt><dd>#(duplicates)</dd>
+          <dt>Invalid candidate selections rejected</dt><dd>#(invalid)</dd>
+          <dt>Margin of victory in votes</dt><dd>#(margin)</dd>
+          <dt>Accepted ballots flagged for review</dt><dd>#(unusual)</dd>
+        </dl>
+        <h2>Assessment of irregularities</h2>
+        <p><strong>#(sensitivity)</strong></p>
+        <p>Each ten-second interval from opening with six or more accepted ballots is flagged in full.
+        A surge in participation does not establish misconduct. All accepted ballots remain in the official count.</p>
+        <p>Only submissions with a valid voting credential and form received during the voting period and within rate limits enter this report.
+        The number of distinct individuals cannot be established.</p>
+      #else:
+        <h1>Public consultation</h1>
+        <p class="dates">Closing time · <time datetime="#(closes)">#(closes)</time> (UTC)
+          <span class="timer" data-seconds="#(seconds)" data-day="#(day)"></span>
+        </p>
+        #if(voted):
+          <section role="status"><h2>Ballot recorded</h2><p>Your participation is on record. Results will be released upon closure.</p></section>
+          #for(option in options):
+            <p class="entry">#(option.question)</p>
+          #endfor
+        #else:
+          <form method="post" action="/consultations/#(day)/vote">
+            <input type="hidden" name="token" value="#(token)">
+            <fieldset>
+              <legend>Which matter requires ministerial investigation?</legend>
+              #for(option in options):
+                <label><input type="radio" name="candidate" required value="#(option.id)"><span>#(option.question)</span></label>
+              #endfor
+            </fieldset>
+            <p class="notice">One ballot per browser credential. A submitted vote is final. A signed cookie identifies this browser until closure.</p>
+            <button type="submit">Cast ballot</button>
+          </form>
+        #endif
+        <h2>Rules of determination</h2>
+        <p>The matter receiving the most votes will be selected. In a tie, the prior ministerial ranking determines the winner among the tied matters. In the absence of votes, the Ministry retains its first choice.</p>
+      #endif
+    #else:
+      <h1>Public consultations</h1>
+      <p>No consultation has been convened.</p>
+    #endif
+    #if(count(archive) > 0):
+      <nav aria-label="Other consultations">
+        <h2>Consultation register</h2>
+        #for(number in archive):
+          <a href="/consultations/#(number)">No. #(number)</a>
+        #endfor
+      </nav>
+    #endif
+  </main>
+  <footer>The Ministry of Useless Affairs is a fictional institution created for satire.</footer>
+</body>
+</html>

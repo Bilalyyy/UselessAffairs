@@ -63,16 +63,29 @@ The daily edition shares the SQLite research ledger. At most six model attempts 
 
 The additive `CreateTopicEditions` migration leaves existing cases intact. Back up SQLite before migrating. Reverting drops the editorial archive. Restore the matching ledger and archive together before re-enabling selection.
 
-## One executable, three commands
+## Public consultations
+
+The `consult` command reads a completed editorial edition and freezes its candidate IDs, questions, prior ranking and exact deadline. Only the CLI can open a ballot. The additive `CreateConsultations` migration creates the ballot and participation tables. Back up SQLite before upgrading. Rolling it back drops all votes, keys and reports.
+
+The voting window is half-open. The server samples time inside each write transaction, including retries. Only valid submissions before the deadline can change counts. No background timer is needed. After closure the report is a deterministic projection of the frozen totals. A late wake cannot reopen the poll. The browser countdown is informational.
+
+Each consultation uses an independent random signing key persisted privately in SQLite. The browser receives an HTTP-only, SameSite Lax cookie, also Secure and host-prefixed outside development and tests. Form tokens and participation markers use separate HMAC contexts. No candidate is attached to an individual marker. SQLite atomically inserts the unique marker and updates aggregates. A repeated marker increments the duplicate counter without changing the vote. Invalid choices do not spend voting rights.
+
+Only authenticated form submissions reaching the open ballot count toward reconciliation. The action caps bodies at 2 KiB and throttles verified requests per process in 60-second windows (five per marker, 300 total). Invalid credentials, late requests and throttled traffic are excluded. This is a browser-level control. It cannot establish human identity.
+
+The report flags every accepted vote within a fixed ten-second interval containing at least six accepted votes, measured from opening. It recalculates the winner without those votes, using the original ranking for ties. This is a sensitivity analysis, not a fraud estimate. No flagged ballot is removed from the official count.
+
+## One executable, four commands
 
 - `select-topic` prepares an ordered shortlist for the following day.
+- `consult` opens the selected edition or reads its existing result.
 
 Run one Swift project on a [Sprite 2 with a durable root disk](https://docs.fly.io/sprites/sprites-2/disks). Verify persistence across sleep, restart and cold shutdown. Keep the deployment self-contained, with no secondary Machine or PostgreSQL server.
 
 - `serve` runs an [HTTP service that wakes on demand](https://docs.fly.io/sprites/concepts/services). Vapor, Leaf and Tailwind present cases, decrees, revisions, evidence and history. Public requests cannot start an investigation or invoke a model.
 - `investigate` runs once per scheduled wake through [Fly Automations](https://docs.fly.io/sprites/sprites-2/automations), with a timeout and `sleep_if_woken`. Resume an open case first, otherwise select an eligible mission. Exit when no work is available. The agent needs no continuously running process.
 
-The [frontend and backend contract](ENGINEERING.md#frontend-and-backend) separates templates and assets from Swift controllers. View controllers render Leaf using dedicated view models. Action controllers have separate routes and never render views. The public interface exposes read-only pages and reserves case operations for the CLI.
+The [frontend and backend contract](ENGINEERING.md#frontend-and-backend) separates templates and assets from Swift controllers. View controllers render Leaf using dedicated view models. Action controllers have separate routes and never render views. The only public write route is `POST /consultations/:day/vote`. Case operations remain private to the CLI.
 
 ## Decision cycle
 

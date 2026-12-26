@@ -19,6 +19,11 @@ func configure(_ app: Application) async throws {
     app.migrations.add(AddInvestigationUsage())
     app.migrations.add(CreateResearchBudgets())
     app.migrations.add(CreateTopicEditions())
+    app.migrations.add(CreateConsultations())
+
+    if app.environment == .development {
+        try await app.autoMigrate()
+    }
 
     let store = FluentInvestigationStore(database: app.db)
     app.http.client.configuration.redirectConfiguration = .disallow
@@ -84,6 +89,12 @@ func configure(_ app: Application) async throws {
 
     app.views.use(.leaf)
     app.middleware.use(FileMiddleware(publicDirectory: app.directory.publicDirectory))
+
+    let consultations = FluentConsultations(database: app.db)
+    let secure = app.environment != .development && app.environment != .testing
+    app.asyncCommands.use(OpenConsultationCommand(open: consultations.open), as: "consult")
+    try app.register(collection: ConsultationViewController(reader: consultations, secure: secure))
+    try app.register(collection: VoteActionController(reader: consultations, writer: consultations, secure: secure))
 
     let reader = FluentPublishedDecreeReader(database: app.db)
     let register = ReadDecreeRegister(reader: reader)

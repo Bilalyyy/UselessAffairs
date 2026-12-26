@@ -1,0 +1,20 @@
+// Measure elapsed time from the server's estimate. The database enforces
+// the deadline even if the browser clock is wrong or the tab is suspended.
+const clock = document.querySelector("[data-seconds]");
+if (clock) {
+  const deadline = performance.now() + Number(clock.dataset.seconds) * 1000;
+  function update() {
+    const remaining = Math.max(0, Math.ceil((deadline - performance.now()) / 1000));
+    if (!remaining) {
+      clock.textContent = "Consultation closed";
+      document.querySelector("form button")?.setAttribute("disabled", "");
+      // The latest consultation may have changed while this tab was open.
+      window.location.replace("/consultations/" + encodeURIComponent(clock.dataset.day));
+      return;
+    }
+    const fields = [Math.floor(remaining / 3600), Math.floor(remaining / 60) % 60, remaining % 60];
+    clock.textContent = fields.map(value => String(value).padStart(2, "0")).join(":") + " remaining";
+    window.setTimeout(update, 1000);
+  }
+  update();
+}

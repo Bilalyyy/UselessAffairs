@@ -1,0 +1,43 @@
+import Vapor
+
+struct ConsultationViewController: RouteCollection, Sendable {
+    let reader: any ConsultationReader
+    let secure: Bool
+
+    func boot(routes: any RoutesBuilder) throws {
+        routes.get("consultations", use: page)
+        routes.get("consultations", ":day", use: page)
+    }
+
+    private func page(_ request: Request) async throws -> Response {
+        let day = request.parameters.get("day", as: Int.self)
+        if request.parameters.get("day") != nil && day == nil { throw Abort(.notFound) }
+        let snapshot = try await reader.read(day: day)
+        if day != nil && snapshot == nil { throw Abort(.notFound) }
+        let now = Date().timeIntervalSince1970
+        var identity: BallotIdentity?
+        var voted = false
+        if let snapshot, snapshot.poll.isOpen(at: now) {
+            let name = BallotIdentity.cookieName(day: snapshot.poll.day, secure: secure)
+            let voter = BallotIdentity(snapshot: snapshot, secure: secure, value: request.cookies[name]?.string)
+            voted = try await reader.participated(voter.marker)
+            identity = voter
+        }
+        let archive = try await reader.archive().filter { $0 != snapshot?.poll.day }
+        let model = ConsultationViewModel(poll: snapshot?.poll, now: now, token: identity?.token, voted: voted, archive: archive)
+        let view = try await request.view.render("PublicConsultations/index", model)
+        let response = try await view.encodeResponse(for: request)
+        response.headers.replaceOrAdd(name: .cacheControl, value: "private, no-store")
+        response.headers.replaceOrAdd(name: "Content-Security-Policy",
+            value: "default-src 'none'; style-src 'self'; script-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+        // Lax preserves the credential on top-level links from other sites.
+        // The POST also requires a signed form token and checks Fetch Metadata.
+        if let identity, let snapshot, request.cookies[identity.name]?.string != identity.cookie {
+            response.cookies[identity.name] = .init(
+                string: identity.cookie, expires: Date(timeIntervalSince1970: snapshot.poll.closes),
+                isSecure: secure, isHTTPOnly: true, sameSite: .lax
+            )
+        }
+        return response
+    }
+}

@@ -1,0 +1,224 @@
+import Fluent
+import FluentSQLiteDriver
+import Foundation
+import NIOCore
+import NIOHTTP1
+import Testing
+import VaporTesting
+@testable import UselessAffairs
+
+struct ConsultationTests {
+    private let options = [7, 2, 5].map { BallotOption(id: $0, question: "Question \($0)") }
+
+    private func prepare(_ app: Application) async throws {
+        try await configure(app)
+        try await app.autoMigrate()
+    }
+
+    private func seed(_ db: any Database, day: Int = 21000, ids: [Int] = [2, 0, 1]) async throws {
+        var edition = TopicEdition(day: day)
+        edition.topics = ["A <script>alert(1)</script>", "B", "C"].map {
+            Topic(question: $0, subject: "private subject", domain: "test", method: "test", angle: "test", query: "secret query")
+        }
+        edition.shortlist = ids
+        let row = TopicRecord()
+        row.id = day
+        row.edition = edition
+        row.slate = edition.slate
+        row.busyUntil = 0
+        try await row.create(on: db)
+    }
+
+    @Test func boundsAndDefaults() throws {
+        let policy = try ConsultationPolicy()
+        #expect(policy.duration == 86400)
+        #expect(policy.firstDuration == 86400)
+        for invalid in ["0", "-1", "one", "604801"] {
+            #expect(throws: ConsultationError.configuration) { try ConsultationPolicy(duration: invalid) }
+        }
+        #expect(throws: ConsultationError.configuration) { try ConsultationPolicy(enabled: "maybe") }
+    }
+
+    @Test func priorRankingBreaksTiesOnlyAmongLeaders() throws {
+        var poll = try Consultation(day: 1, options: options, now: 100, duration: 60)
+        #expect(poll.report(at: 159.9) == nil)
+        #expect(poll.report(at: 160)?.winner.id == 7)
+        _ = try poll.cast(5, duplicate: false, at: 100)
+        _ = try poll.cast(2, duplicate: false, at: 159.9)
+        let report = try #require(poll.report(at: 160))
+        #expect(report.winner.id == 2)
+        #expect(report.margin == 0)
+        #expect(throws: ConsultationError.closed) { try poll.cast(5, duplicate: false, at: 160) }
+    }
+
+    @Test func sensitivityUsesActualDistributionAndPreservesAllVotes() throws {
+        var poll = try Consultation(day: 1, options: options, now: 0, duration: 60)
+        _ = try poll.cast(7, duplicate: false, at: 0)
+        for _ in 0..<5 { _ = try poll.cast(2, duplicate: false, at: 10) }
+        #expect(poll.flagged.isEmpty)
+        _ = try poll.cast(5, duplicate: false, at: 19)
+        _ = try poll.cast(2, duplicate: true, at: 19)
+        _ = try poll.cast(99, duplicate: false, at: 19)
+        let report = try #require(poll.report(at: 60))
+        #expect(report.winner.id == 2)
+        #expect(report.accepted == 7)
+        #expect(report.margin == 4)
+        #expect(report.unusual == 6)
+        #expect(report.sensitive)
+        #expect(poll.duplicates == 1 && poll.invalid == 1)
+        for _ in 0..<2 { _ = try poll.cast(2, duplicate: false, at: 20) }
+        #expect(poll.report(at: 60)?.sensitive == false)
+    }
+
+    @Test func durableDeadlinesAndIdempotentOpening() async throws {
+        try await withApp(configure: prepare) { app in
+            try await seed(app.db)
+            try await seed(app.db, day: 21001)
+            let policy = try ConsultationPolicy(firstDuration: "60")
+            let store = FluentConsultations(database: app.db, now: { 100 })
+            let first = try await store.open(day: 21000, policy: policy)
+            #expect(first.closes == 160)
+            let again = try await store.open(day: 21000, policy: .init(duration: "90"))
+            #expect(again.closes == first.closes)
+            await #expect(throws: ConsultationError.overlapping) { try await store.open(day: 21001, policy: policy) }
+            let after = FluentConsultations(database: app.db, now: { 160 })
+            await #expect(throws: ConsultationError.closed) { try await after.vote(day: 21000, candidate: 1, marker: "late") }
+            let next = try await after.open(day: 21001, policy: policy)
+            #expect(next.closes == 160 + 86400)
+            #expect(try await after.archive() == [21001, 21000])
+        }
+    }
+
+    @Test func singleCandidateAndDisabledVotingUseTheRecommendation() async throws {
+        try await withApp(configure: prepare) { app in
+            try await seed(app.db, ids: [1])
+            try await seed(app.db, day: 21001)
+            let store = FluentConsultations(database: app.db, now: { 0 })
+            let single = try await store.open(day: 21000, policy: .init())
+            #expect(single.report(at: 0)?.winner.id == 1)
+            let disabled = try await store.open(day: 21001, policy: .init(enabled: "false"))
+            #expect(disabled.report(at: 0)?.winner.id == 2)
+        }
+    }
+
+    @Test func concurrentSubmissionsCountOnce() async throws {
+        try await withApp(configure: prepare) { app in
+            try await seed(app.db)
+            let store = FluentConsultations(database: app.db)
+            _ = try await store.open(day: 21000, policy: .init())
+            async let first = store.vote(day: 21000, candidate: 0, marker: "same")
+            async let second = store.vote(day: 21000, candidate: 1, marker: "same")
+            let outcomes = try await [first, second]
+            #expect(outcomes.filter { $0 == .accepted }.count == 1)
+            let poll = try await store.read(day: 21000)?.poll
+            #expect(poll?.duplicates == 1)
+            #expect(poll?.counts.values.reduce(0, +) == 1)
+        }
+    }
+
+    @Test func publicBallotRequiresMatchingCookieAndForm() async throws {
+        try await withApp(configure: prepare) { app in
+            let client = try app.testing()
+            let empty = try await client.sendRequest(.GET, "/consultations")
+            #expect(empty.body.string.contains("No consultation"))
+            try await seed(app.db)
+            let store = FluentConsultations(database: app.db)
+            _ = try await store.open(day: 21000, policy: .init())
+            let response = try await client.sendRequest(.GET, "/consultations")
+            let html = response.body.string
+            #expect(response.status == .ok)
+            #expect(html.contains("&lt;script&gt;"))
+            #expect(!html.contains("secret query"))
+            #expect(!html.contains("Official count"))
+            #expect(html.components(separatedBy: "type=\"radio\"").count == 4)
+            let header = try #require(response.headers.first(name: "Set-Cookie"))
+            #expect(header.lowercased().contains("samesite=lax"))
+            #expect(html.contains("data-day=\"21000\""))
+            let cookie = try #require(header.split(separator: ";").first)
+            let token = try #require(html.components(separatedBy: "name=\"token\" value=\"").last?.split(separator: "\"").first)
+            let path = "/consultations/21000/vote"
+            func post(_ value: String, candidate: Int = 1) async throws -> HTTPResponseStatus {
+                let encoded = value.replacingOccurrences(of: "+", with: "%2B")
+                let headers: HTTPHeaders = ["Cookie": String(cookie), "Content-Type": "application/x-www-form-urlencoded"]
+                let result = try await client.sendRequest(.POST, path, headers: headers,
+                    body: ByteBuffer(string: "candidate=\(candidate)&token=\(encoded)"))
+                return result.status
+            }
+            let forged = try await client.sendRequest(.POST, path,
+                headers: ["Cookie": String(cookie) + "x", "Content-Type": "application/x-www-form-urlencoded"],
+                body: ByteBuffer(string: "candidate=1&token=\(token)"))
+            #expect(forged.status == .forbidden)
+            let crossSite = try await client.sendRequest(.POST, path,
+                headers: ["Cookie": String(cookie), "Sec-Fetch-Site": "cross-site"])
+            #expect(crossSite.status == .forbidden)
+            #expect(try await post("forged") == .forbidden)
+            #expect(try await post(String(token), candidate: 77) == .badRequest)
+            #expect(try await post(String(token)) == .seeOther)
+            #expect(try await post(String(token)) == .seeOther)
+            let receipt = try await client.sendRequest(.GET, "/consultations/21000", headers: ["Cookie": String(cookie)])
+            #expect(receipt.body.string.contains("Ballot recorded"))
+            let returning = try await client.sendRequest(.GET, "/consultations",
+                headers: ["Cookie": String(cookie), "Sec-Fetch-Site": "cross-site"])
+            #expect(returning.body.string.contains("Ballot recorded"))
+            #expect(returning.headers.first(name: "Set-Cookie") == nil)
+            let poll = try await store.read(day: 21000)?.poll
+            #expect(poll?.invalid == 1 && poll?.duplicates == 1)
+        }
+    }
+
+    @Test func reportAppearsAfterClosureWithoutWritingOnRead() async throws {
+        try await withApp(configure: prepare) { app in
+            try await seed(app.db)
+            let store = FluentConsultations(database: app.db, now: { 100 })
+            _ = try await store.open(day: 21000, policy: .init())
+            _ = try await store.vote(day: 21000, candidate: 0, marker: "one")
+            let page = try await app.testing().sendRequest(.GET, "/consultations/21000")
+            #expect(page.body.string.contains("Electoral integrity report"))
+            #expect(page.body.string.contains("Highest number of valid ballots"))
+            #expect(!page.body.string.contains("<form"))
+            #expect(page.headers.first(name: "Set-Cookie") == nil)
+        }
+    }
+}
+
+extension ConsultationTests {
+    @Test func rateLimitsApplyBeforeCountingAttempts() async {
+        let throttle = BallotThrottle()
+        for _ in 0..<5 { #expect(await throttle.allow("voter")) }
+        #expect(await !throttle.allow("voter"))
+        for index in 0..<295 { #expect(await throttle.allow("other-\(index)")) }
+        #expect(await !throttle.allow("another"))
+    }
+
+    @Test func reopeningDatabasePreservesCredentialsAndDeadline() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let path = directory.appendingPathComponent("ballot.sqlite").path
+        func prepareDatabase(_ app: Application) async throws {
+            app.databases.use(.sqlite(.file(path)), as: .sqlite)
+            app.migrations.add(CreateTopicEditions())
+            app.migrations.add(CreateConsultations())
+            try await app.autoMigrate()
+        }
+        let cookie = try await withApp(configure: prepareDatabase) { app in
+            try await seed(app.db)
+            let store = FluentConsultations(database: app.db, now: { 10 })
+            _ = try await store.open(day: 21000, policy: .init(duration: "60"))
+            let snapshot = try #require(try await store.read(day: nil))
+            let voter = BallotIdentity(snapshot: snapshot, secure: true, value: nil)
+            _ = try await store.vote(day: 21000, candidate: 1, marker: voter.marker)
+            return voter.cookie
+        }
+        try await withApp(configure: prepareDatabase) { app in
+            let store = FluentConsultations(database: app.db, now: { 30 })
+            let snapshot = try #require(try await store.read(day: nil))
+            let voter = BallotIdentity(snapshot: snapshot, secure: true, value: cookie)
+            #expect(voter.cookie == cookie)
+            #expect(try await store.vote(day: 21000, candidate: 2, marker: voter.marker) == .duplicate)
+            let after = try #require(try await store.read(day: nil))
+            #expect(after.poll.closes == 70)
+            #expect(after.poll.report(at: 70)?.winner.id == 1)
+        }
+    }
+}

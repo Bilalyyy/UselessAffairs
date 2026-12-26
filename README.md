@@ -2,7 +2,7 @@
 
 *Solving problems nobody has.*
 
-A fictional institution created for satire. The current Swift application serves a read-only register of the 20 most recently published decrees at `/`. A new database has no entries. The investigation CLI runs a synthetic case offline by default and supports an opt-in OpenRouter planner on Sprites 2. Publication is not yet implemented.
+A fictional institution created for satire. The current Swift application serves a read-only register of the 20 most recently published decrees at `/`. Public ballots and electoral integrity reports are available at `/consultations`. A new database has no entries. The investigation CLI runs a synthetic case offline by default and supports an opt-in OpenRouter planner on Sprites 2. Publication is not yet implemented.
 
 ## Local development
 
@@ -122,7 +122,27 @@ Scripts/select-topic "$MUA_MODEL"
 
 Append `--one-step` to commit one editorial checkpoint. Repeat the command on the same UTC day to resume. After a crash, allow 150 seconds for an outstanding request reservation to expire. A finished edition returns the same ordered shortlist without new provider calls. The first topic is the ministry's recommendation. There can be fewer than three qualifying topics, including none.
 
-The command only prepares a private slate. Scheduling, public ballots and automatic opening of the winning investigation are separate steps. It neither accepts votes nor publishes content.
+The command only prepares a private slate. A separate operator command opens voting. Scheduling and opening the winning investigation remain separate tasks.
+
+## Open a consultation
+
+After migrations and a completed selection, run the following from the package root.
+
+```sh
+swift run UselessAffairs consult
+```
+
+The command uses today's UTC selection by default. Pass `--day 21000` to use the day number from a specific MUA reference. Repeating the command returns the original deadline or the winning reference. A new ballot cannot overlap the previous one. Open the next edition once the previous deadline has passed.
+
+| Setting | Default | Effect at opening |
+| --- | --- | --- |
+| `PUBLIC_CONSULTATION_ENABLED` | `true` | Set to `false` to select the ministry's first choice immediately. |
+| `PUBLIC_CONSULTATION_DURATION_SECONDS` | `86400` | Voting period from actual opening, in seconds (1–604800). |
+| `PUBLIC_CONSULTATION_FIRST_DURATION_SECONDS` | Same as the regular duration | Override the first consultation, for example with `60` for a demo. |
+
+Visit `/consultations` for the latest ballot or `/consultations/<day>` for a specific one. Two or three qualifying topics open a vote. One qualifies directly. An empty shortlist cannot open. The highest vote count wins. The prior ranking resolves ties among leaders and determines the result if nobody votes.
+
+The server accepts one vote per signed browser credential. Clearing cookies or switching browsers can permit additional votes. Live totals remain hidden. At the deadline the same URL displays the integrity report, including rejected submissions and sensitivity to bursts of activity. No model or search is invoked by a public request. Run Vapor in production mode behind HTTPS for secure cookies.
 
 ## Optional Docker Compose setup
 

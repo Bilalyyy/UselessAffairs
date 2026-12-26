@@ -1,5 +1,4 @@
 import Fluent
-import FluentSQLiteDriver
 import Foundation
 
 struct FluentInvestigationStore: InvestigationStore {
@@ -18,7 +17,7 @@ struct FluentInvestigationStore: InvestigationStore {
     }
 
     func acquire(_ seed: Investigation) async throws -> InvestigationSession {
-        try await transaction { db in
+        try await sqliteTransaction(on: database) { db in
             let record: InvestigationRecord
             if let existing = try await InvestigationRecord.find(seed.id, on: db) {
                 if existing.progress.isComplete {
@@ -44,7 +43,7 @@ struct FluentInvestigationStore: InvestigationStore {
     }
 
     func renew(_ session: InvestigationSession) async throws {
-        try await transaction { db in
+        try await sqliteTransaction(on: database) { db in
             let record = try await ownedRecord(session, on: db)
             record.leaseUntil = now() + leaseDuration
             try await record.update(on: db)
@@ -52,14 +51,14 @@ struct FluentInvestigationStore: InvestigationStore {
     }
 
     func reconcile(_ quota: SearchQuota, in session: InvestigationSession) async throws -> Int {
-        try await transaction { db in
+        try await sqliteTransaction(on: database) { db in
             _ = try await ownedRecord(session, on: db)
             return try await updateBudget(on: db, timestamp: now()) { budget, _ in budget.reconcile(quota) }
         }
     }
 
     func updateUsage(from expected: ModelUsage, to usage: ModelUsage, in session: InvestigationSession) async throws {
-        try await transaction { db in
+        try await sqliteTransaction(on: database) { db in
             let record = try await ownedRecord(session, on: db, including: .usage)
             guard (record.modelUsage ?? .zero) == expected else { throw InvestigationError.leaseLost }
             // Settlement only reduces the token reservation. Each outgoing
@@ -97,7 +96,7 @@ struct FluentInvestigationStore: InvestigationStore {
     }
 
     func save(_ progress: InvestigationProgress, in session: InvestigationSession) async throws {
-        try await transaction { db in
+        try await sqliteTransaction(on: database) { db in
             let record = try await ownedRecord(session, on: db, including: .progress)
             guard record.progress.canAdvance(to: progress, for: session.investigation) else {
                 throw InvestigationError.invalidCheckpoint
@@ -115,34 +114,13 @@ struct FluentInvestigationStore: InvestigationStore {
     func release(_ session: InvestigationSession) async throws {
         guard !session.token.isEmpty else { return }
         // A delayed cleanup must never clear the next worker's lease.
-        try await transaction { db in
+        try await sqliteTransaction(on: database) { db in
             try await InvestigationRecord.query(on: db)
                 .filter(\.$id == session.investigation.id)
                 .filter(\.$leaseToken == session.token)
                 .set(\.$leaseUntil, to: 0)
                 .set(\.$leaseToken, to: "")
                 .update()
-        }
-    }
-
-    // SQLite can reject a concurrent read-to-write upgrade. Retry the whole
-    // short transaction against a fresh snapshot, never a planner or tool call.
-    private func transaction<T: Sendable>(
-        _ operation: @escaping @Sendable (any Database) async throws -> T
-    ) async throws -> T {
-        var retries = 0
-        while true {
-            do {
-                return try await database.transaction(operation)
-            } catch let error as SQLiteError where retries < 5 {
-                switch error.reason {
-                case .busy, .busyInRecovery, .busyInSnapshot, .busyTimeout, .locked, .lockedBySharedCache:
-                    try await Task.sleep(for: .milliseconds(10 << retries))
-                    retries += 1
-                default:
-                    throw error
-                }
-            }
         }
     }
 }
