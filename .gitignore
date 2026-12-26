@@ -10,3 +10,23 @@ db.sqlite
 .env.*
 !.env.example
 default.profraw
+
+# Secrets locaux
+/secrets/
+/.api-keys
+/.api-keys.*
+!/.api-keys.example
+
+# Données, journaux et sauvegardes produits par le ministère
+/runtime/
+/db.sqlite-wal
+/db.sqlite-shm
+/db.sqlite-journal
+
+# État utilisateur Xcode
+.xcuserdata/
+*.xcuserstate
+
+# Internal project documentation
+/AGENTS.md
+/docs/HACKMAS_PLAN.md

@@ -1,0 +1,28 @@
+# Ministry of Useless Affairs
+
+*Solving problems nobody has.*
+
+The Ministry of Useless Affairs is a fictional institution that investigates absurd questions with administrative rigor. Its public record is designed to let readers follow a decision from the original question through the evidence, calculation and any subsequent appeal.
+
+## How a case works
+
+1. **Define the question.** Identify the subject, geographic scope, reference date and eligibility criteria.
+2. **Examine the evidence.** The agent selects an authorized tool. Swift code checks its inputs and performs a reproducible calculation against a specific version of the source data.
+3. **Issue a decree.** Publish the decision alongside the rule, sources, exclusions and limitations. Preserve ties and allow an inconclusive finding when the evidence is insufficient.
+4. **Review an appeal.** If an objection challenges the rule, record the objection and explain whether the rule should change. Recalculate against the same snapshot when comparing rules. Keep the original decree accessible alongside the reasoned decision on appeal.
+
+## Illustrative case
+
+Which municipality has the highest number of roundabouts? The answer depends on what qualifies. An appeal might challenge whether two junction types with different priority rules belong in the same count.
+
+A reproducible analysis would identify the relevant categories in [Le Sens Giratoire](https://www.data.gouv.fr/datasets/ronds-points-et-carrefours-a-sens-giratoire-de-france), document the inclusion rule and report records without a municipality separately. The result would apply only to the observations covered by that dataset. No ranking is asserted here.
+
+A rate per 1,000 residents would also require [INSEE municipal population figures](https://www.insee.fr/fr/statistiques/9178186?sommaire=9180920). Match reference years, preserve five-character municipality codes as text and disclose unmatched records. Publish the denominator and any minimum population threshold.
+
+Source attribution for this example — © OpenStreetMap contributors and Le Sens Giratoire. Check the applicable ODbL obligations before redistributing data.
+
+## Public presentation
+
+The subject supplies the absurdity. Decrees, forms, empty states and error messages use a formal, precise voice. A visible disclosure identifies the Ministry as a fictional institution created for satire. Its visual identity must remain distinct from real public authorities.
+
+Each decree leads with its reference, date, status and decision. Readers can then inspect the method, sources and revision history. Pages must support small screens, keyboard navigation, visible focus, adequate contrast and status indicators that work without color.
