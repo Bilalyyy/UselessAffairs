@@ -30,7 +30,7 @@ struct OpenRouterResponse: Decodable {
     private let usage: Usage
     private let choices: [OpenRouterChoice]
 
-    static func decision(from data: Data, expected: InvestigationAction, allowance: ModelUsage) throws -> PlannerDecision {
+    static func decision(from data: Data, allowed: [InvestigationAction], allowance: ModelUsage) throws -> PlannerDecision {
         guard let response = try? JSONDecoder().decode(Self.self, from: data),
               response.error == nil, response.choices.allSatisfy({ $0.error == nil }),
               response.usage.total_tokens > 0 else { throw OpenRouterError.invalidResponse }
@@ -41,10 +41,11 @@ struct OpenRouterResponse: Decodable {
         guard response.choices.count == 1, let choice = response.choices.first,
               choice.finish_reason == "tool_calls",
               choice.message.tool_calls.count == 1, let call = choice.message.tool_calls.first,
-              call.type == "function", call.function.name == expected.rawValue,
+              call.type == "function", let action = InvestigationAction(rawValue: call.function.name),
+              allowed.contains(action),
               call.function.arguments.wholeMatch(of: /[ \t\r\n]*\{[ \t\r\n]*\}[ \t\r\n]*/) != nil else {
             throw OpenRouterError.invalidToolCall
         }
-        return PlannerDecision(expected, usage: ModelUsage(tokens: response.usage.total_tokens, microUSD: 0))
+        return PlannerDecision(action, usage: ModelUsage(tokens: response.usage.total_tokens, microUSD: 0))
     }
 }

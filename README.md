@@ -35,11 +35,32 @@ swift run UselessAffairs investigate
 
 Without `--one-step`, the command runs all remaining steps. The output marks each step as `committed` or `restored`. The sample has a stable ID, `municipal-hyphens-sample-v1`. Subsequent invocations retain its original input snapshot. No model credentials are needed.
 
-The two-step limit applies across runs. After an abrupt exit, an active lease may delay recovery for up to 60 seconds. Rerun the command after expiry. Only committed steps are guaranteed to survive. The command does not publish a decree, and HTTP requests cannot start investigations.
+The case budget applies across runs. After an abrupt exit, an active lease may delay recovery for up to 60 seconds. Rerun the command after expiry. Only committed steps are guaranteed to survive. The command does not publish a decree, and HTTP requests cannot start investigations.
+
+### Select a different investigation
+
+```sh
+swift run UselessAffairs investigate --sample umbrellas
+```
+
+The lost property case asks which weekday accounts for the most surrendered umbrellas. It uses a general frequency tally over synthetic categorical observations. The same tool can handle any question about the most frequent categories in a supplied dataset. The default municipality case uses a separate method. Both share the runner, budget enforcement, checkpoint storage and planner adapters.
+
+The CLI currently selects curated samples. New subjects can reuse existing methods when their evidence fits. A question requiring new computations or sources needs a corresponding implementation and tests.
+
+### Review a disputed result
+
+```sh
+swift run UselessAffairs investigate --disputed --one-step
+swift run UselessAffairs investigate --disputed
+```
+
+This separate synthetic case challenges the use of ASCII hyphens alone. The planner may inspect the names, establish a baseline, test an alternative counting rule, confirm the result or withhold the title. The available choices change with the evidence and remaining budget.
+
+The offline planner first checks for typographic hyphens when capacity permits. If none are found, it skips the second calculation. In this fixture, counting U+2010 and U+2011 alongside ASCII hyphens changes the leaders. The agent retains both rankings and withholds the title. The ordinary sample still finishes in two steps.
 
 ### Execution limits
 
-Limits are ceilings. The agent should finish as soon as the evidence is sufficient. The defaults in `InvestigationLimits` allow 15 minutes per invocation and 5 minutes per planner call, capped by the remaining execution time. The offline case allows two validated steps and one counting tool call. Its model allowance is zero tokens and zero dollars.
+Limits are ceilings. The agent should finish as soon as the evidence is sufficient. The defaults in `InvestigationLimits` allow 15 minutes per invocation and 5 minutes per planner call, capped by the remaining execution time. Each sample allows up to four committed steps, including at most three local tool calls. Its model allowance is zero tokens and zero dollars.
 
 A heartbeat extends the lease every 20 seconds during a long step. A timeout stops new work and leaves the last committed checkpoint available. An exhausted case budget carries over to the next invocation. See [lease and budget enforcement](docs/ARCHITECTURE.md#lease-and-budget-enforcement).
 
@@ -57,7 +78,7 @@ Scripts/investigate-openrouter "$MUA_MODEL"
 
 The script defaults to `./UselessAffairs` for a staged binary. It runs `sprite-env connectors find openrouter` on each invocation and passes the discovery JSON to the CLI via a process-local environment variable. Never log or commit discovery output. The command exits on discovery failure, a rejected route, exhausted allowance or an invalid response. It does not retry with another model.
 
-Each model ID has its own persistent sample case, distinct from the offline case. Reuse the same model to resume. The planner receives the question and a summary of any computed evidence. The counting tool runs locally. No decree is published. See [connector and cost controls](docs/ARCHITECTURE.md#connector-and-cost-controls) for limits and failure handling.
+Append `--disputed` for the review or `--sample umbrellas` for the frequency example. Each model and sample pair has its own persistent case, distinct from the offline case. Reuse the same model to resume. The planner receives the question and a summary of any computed evidence. The counting tool runs locally. No decree is published. See [connector and cost controls](docs/ARCHITECTURE.md#connector-and-cost-controls) for limits and failure handling.
 
 ## Optional Docker Compose setup
 

@@ -6,9 +6,30 @@ The package declares Vapor, Leaf, Fluent and FluentSQLiteDriver. The read-only r
 
 The `Investigations` feature keeps `InvestigateCommand` in Controller/CLI. The composition root injects a synthetic case and a `RunInvestigation` use case. Application owns the `InvestigationPlanner` port, the allowed transitions and the deterministic counting tool. Data supplies the offline and OpenRouter planners. The planner receives the question, any computed ranking and a refreshed budget with the resource policy. The counting tool processes the full list locally. The `InvestigationStore` port isolates the use case from Fluent.
 
+### Mission boundaries
+
+A case freezes its question, source, observations and method. The method selects an `InvestigationMission` in Application. A mission defines admissible transitions, local computations, aggregate facts and guidance. The offline planner follows its ordered preferences. The OpenRouter adapter translates the offered actions into tool schemas and checks the returned selection. Neither the runner nor the provider adapter needs dataset-specific logic.
+
+The frequency method counts categorical observations, including tied leaders. The hyphen method tests a spelling rule. Extending the set of questions that use either method requires only another source and case. A new method needs a mission implementation, registration, any new typed actions and evidence, presentation and tests. Legacy snapshots without a method use the original hyphen method.
+
+### Decision policy
+
+Application builds an `InvestigationPlan` for each decision. The planner sees the question, review status, aggregate evidence, budget and eligible actions. It chooses one action. Application validates the choice before invoking any local tool. The store checks that the new journal extends the exact committed history by one legal transition.
+
+| Action | Effect and eligibility |
+| --- | --- |
+| `tallyCategories` | Count observations per category for a frequency investigation. |
+| `inspectNames` | Count names containing U+2010 or U+2011 once, before or after the baseline. Skip optional inspection when it would displace the baseline. |
+| `countHyphens` | Establish the ASCII ranking once. Preserve ties. |
+| `compareHyphens` | Recalculate including both typographic hyphens after the baseline, unless inspection already excluded them. |
+| `conclude` | Confirm the baseline. A challenged result requires a clean inspection or unchanged leaders after comparison. |
+| `withhold` | Close without awarding the title if leaders changed or an identified ambiguity remains unresolved in a challenged case. |
+
+The final available step is reserved for a verdict when one is admissible. A changed set of leaders rules out confirmation. A changed maximum alone does not. The offline planner uses deterministic preferences. OpenRouter may choose a different admissible path based on the same observations.
+
 ### Local recovery guarantees
 
-The private `investigations` table uses a stable case ID as its primary key. The first acquisition freezes the question, source and names. A single tagged value represents pending, counted with evidence, or completed with evidence. This linear workflow derives its action history and consumed steps from the saved state. New cases require distinct IDs. Changes to the persisted state encoding require a migration.
+The private `investigations` table uses a stable case ID as its primary key. The first acquisition freezes the case including any objection. The progress column contains an ordered journal of typed steps and their evidence. The original pending, counted and completed JSON representations are decoded into equivalent histories. Subsequent checkpoints write the new format. New cases require distinct IDs.
 
 A short SQLite transaction acquires a 60-second lease with a unique ownership token. Planning and computation run outside the transaction. Each successful transition checks ownership, expiry and step order before committing the evidence and state together. A checkpoint renews the lease. Completion clears it atomically. A pause or handled error releases it by token. After a crash another invocation can take over after expiry. Completed cases require no lease or planner calls.
 
@@ -55,7 +76,7 @@ Restrict the [OpenRouter API key connector](https://docs.fly.io/sprites/api/2026
 
 The startup configuration injects a planner factory into the CLI. Only an explicit `--openrouter owner/model:free` selects the network adapter. The launcher supplies `MUA_SPRITE_DISCOVERY` for that process. The adapter accepts connected discovery records on `sprite.internal/v1/gateway/`, derives the chat completions path from the gateway and usage example, and never executes example code. Redirects are disabled. Status errors omit the URL and response body.
 
-Each decision exposes only the function valid in the current state. [Tool calls](https://openrouter.ai/docs/guides/features/tool-calling) must contain exactly one function and an empty argument object. The adapter rejects truncated output, unexpected actions, malformed usage, nonzero charges and oversized responses. Application independently checks transitions. This sample exercises tool dispatch in a fixed sequence. It does not yet select among multiple missions.
+Each decision exposes all eligible functions within the current budget. [Tool calls](https://openrouter.ai/docs/guides/features/tool-calling) must contain exactly one function and an empty argument object. The adapter rejects truncated output, unexpected actions, malformed usage, nonzero charges and oversized responses. Application independently checks transitions. The operator still selects the case. The planner selects its investigative actions.
 
 The connected sample allows 16,384 tokens per case and reserves 4,096 per attempt. The request is capped at 3,072 UTF-8 bytes, with 256 output tokens and a 64 KiB response limit. Input bytes are a conservative size check, not an exact provider token count. Successful calls settle against reported total tokens. A failed or ambiguous response retains the reservation. No automatic retry is issued.
 

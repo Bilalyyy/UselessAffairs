@@ -11,7 +11,7 @@ struct RunInvestigationTests {
         let maximumUsagePerCall = ModelUsage.zero
 
         func nextAction(
-            for question: String, evidence: HyphenRanking?, budget: InvestigationBudget
+            for plan: InvestigationPlan, budget: InvestigationBudget
         ) async throws -> PlannerDecision {
             PlannerDecision(action)
         }
@@ -29,13 +29,13 @@ struct RunInvestigationTests {
             let run = RunInvestigation(planner: OfflineInvestigationPlanner(), store: store, limits: .init(maximumSteps: 2))
             let report = try await run(.sample)
             #expect(report.progress.actions == [.countHyphens, .conclude])
-            #expect(report.progress.ranking == HyphenRanking(leaders: ["West-on-Alder", "Upper-Ash-Vale"], maximum: 2))
+            #expect(report.progress.ranking == Ranking(leaders: ["West-on-Alder", "Upper-Ash-Vale"], maximum: 2))
         }
     }
 
     @Test func higherCountReplacesEarlierTie() throws {
         let ranking = try CountHyphens()(["A-B", "C-D", "E-F-G", "H"])
-        #expect(ranking == HyphenRanking(leaders: ["E-F-G"], maximum: 2))
+        #expect(ranking == Ranking(leaders: ["E-F-G"], maximum: 2))
     }
 
     @Test func cancelledCalculationStopsBeforeReturningEvidence() async {
@@ -50,14 +50,14 @@ struct RunInvestigationTests {
 
     @Test func otherDashesDoNotCount() throws {
         let names = ["A–B", "A—B", "AB"]
-        #expect(try CountHyphens()(names) == HyphenRanking(leaders: names, maximum: 0))
+        #expect(try CountHyphens()(names) == Ranking(leaders: names, maximum: 0))
     }
 
     @Test func emptyInputCannotProduceAVerdict() async throws {
         try await withStore { store in
             // A premature conclusion would produce a different error if the planner ran.
             let run = RunInvestigation(planner: ConstantPlanner(action: .conclude), store: store, limits: .init(maximumSteps: 2))
-            let empty = Investigation(id: "empty", question: "Test", source: "Empty sample", names: [])
+            let empty = Investigation(id: "empty", question: "Test", source: "Empty sample", observations: [])
             await #expect(throws: InvestigationError.noObservations) {
                 try await run(empty)
             }

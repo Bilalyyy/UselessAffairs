@@ -1,54 +1,41 @@
+enum InvestigationObjection: String, Codable, Sendable {
+    case excludedTypographicHyphens
+}
+
 struct Investigation: Codable, Sendable {
+    // Keep the original SQLite snapshot key for existing cases.
+    private enum CodingKeys: String, CodingKey {
+        case id, question, source, objection, method
+        case observations = "names"
+    }
+
     let id: String
     let question: String
     let source: String
-    let names: [String]
+    let observations: [String]
+    // Missing method identifies snapshots created before mission dispatch.
+    var method: InvestigationMethod? = nil
+    var objection: InvestigationObjection? = nil
 }
 
-struct HyphenRanking: Codable, Equatable, Sendable {
+struct Ranking: Codable, Equatable, Sendable {
     let leaders: [String]
     let maximum: Int
 }
 
-enum InvestigationAction: String, Sendable {
+enum InvestigationAction: String, Codable, Sendable {
+    case tallyCategories
+    case inspectNames
     case countHyphens
+    case compareHyphens
     case conclude
-}
+    case withhold
 
-// Each state contains exactly the evidence needed to resume the next step.
-// The action history is unambiguous for this linear, two-step workflow.
-enum InvestigationProgress: Codable, Equatable, Sendable {
-    case pending
-    case counted(HyphenRanking)
-    case completed(HyphenRanking)
-
-    var ranking: HyphenRanking? {
+    var usesTool: Bool {
         switch self {
-        case .pending: nil
-        case .counted(let ranking), .completed(let ranking): ranking
+        case .tallyCategories, .inspectNames, .countHyphens, .compareHyphens: true
+        case .conclude, .withhold: false
         }
-    }
-
-    var actions: [InvestigationAction] {
-        switch self {
-        case .pending: []
-        case .counted: [.countHyphens]
-        case .completed: [.countHyphens, .conclude]
-        }
-    }
-
-    /// A conclusion must preserve the evidence committed by the counting step.
-    func canAdvance(to next: Self) -> Bool {
-        switch (self, next) {
-        case (.pending, .counted): true
-        case (.counted(let evidence), .completed(let verdict)): evidence == verdict
-        default: false
-        }
-    }
-
-    var isComplete: Bool {
-        if case .completed = self { return true }
-        return false
     }
 }
 

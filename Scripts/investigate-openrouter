@@ -4,9 +4,8 @@ set -eu
 # Resolve the current Sprite's connector on every wake. Never evaluate a
 # usage snippet or pass provider credentials as arguments.
 # Do not forward arbitrary Vapor flags from the scheduler.
-if [ "$#" -lt 1 ] || [ "$#" -gt 2 ] ||
-   { [ "$#" -eq 2 ] && [ "$2" != "--one-step" ]; }; then
-    echo 'Usage: investigate-openrouter owner/model:free [--one-step]' >&2
+if [ "$#" -lt 1 ] || [ "$#" -gt 4 ]; then
+    echo 'Usage: investigate-openrouter owner/model:free [--sample umbrellas | --disputed] [--one-step]' >&2
     exit 64
 fi
 case "$1" in
@@ -14,6 +13,19 @@ case "$1" in
 esac
 model=$1
 shift
+if [ "${1:-}" = "--sample" ]; then
+    [ "${2:-}" = "umbrellas" ] || exit 64
+    shift 2
+    sample=umbrellas
+else
+    sample=hyphens
+fi
+for option in "$@"; do
+    case "$option" in
+        --one-step|--disputed) ;;
+        *) echo 'Unexpected investigation option.' >&2; exit 64 ;;
+    esac
+done
 MUA_SPRITE_DISCOVERY=$(sprite-env connectors find openrouter)
 export MUA_SPRITE_DISCOVERY
-exec "${MUA_EXECUTABLE:-./UselessAffairs}" investigate --openrouter "$model" "$@"
+exec "${MUA_EXECUTABLE:-./UselessAffairs}" investigate --openrouter "$model" --sample "$sample" "$@"

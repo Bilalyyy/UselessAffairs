@@ -27,7 +27,7 @@ struct FluentInvestigationStore: InvestigationStore {
                 guard existing.leaseUntil <= now() else { throw InvestigationError.alreadyRunning }
                 record = existing
             } else {
-                guard !seed.names.isEmpty else { throw InvestigationError.noObservations }
+                guard !seed.observations.isEmpty else { throw InvestigationError.noObservations }
                 record = InvestigationRecord()
                 record.id = seed.id
                 record.snapshot = seed
@@ -87,7 +87,7 @@ struct FluentInvestigationStore: InvestigationStore {
     func save(_ progress: InvestigationProgress, in session: InvestigationSession) async throws {
         try await transaction { db in
             let record = try await ownedRecord(session, on: db, including: .progress)
-            guard record.progress.canAdvance(to: progress) else {
+            guard record.progress.canAdvance(to: progress, for: session.investigation) else {
                 throw InvestigationError.invalidCheckpoint
             }
             record.progress = progress

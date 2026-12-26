@@ -52,10 +52,14 @@ struct RunInvestigation: Sendable {
         from progress: InvestigationProgress, spent: ModelUsage, watchdog: InvestigationWatchdog
     ) async throws -> (progress: InvestigationProgress, usage: ModelUsage) {
         let session = watchdog.session
-        guard !session.investigation.names.isEmpty else { throw InvestigationError.noObservations }
+        guard !session.investigation.observations.isEmpty else { throw InvestigationError.noObservations }
         guard progress.actions.count < limits.maximumSteps else { throw InvestigationError.stepLimitReached }
-        let calls = progress.actions.count { $0 == .countHyphens }
-        if progress == .pending && calls >= limits.maximumToolCalls { throw InvestigationError.toolLimitReached }
+        let calls = progress.actions.count { $0.usesTool }
+        let remainingTools = max(0, limits.maximumToolCalls - calls)
+        let eligible = session.investigation.mission.eligibleActions(in: progress)
+        guard remainingTools > 0 || eligible.contains(where: { !$0.usesTool }) else {
+            throw InvestigationError.toolLimitReached
+        }
         guard limits.maximumPlannerDuration > .zero else { throw InvestigationError.plannerTimedOut }
 
         // Reserve the worst case before a request. If the process dies or usage
@@ -71,24 +75,23 @@ struct RunInvestigation: Sendable {
             limits: limits,
             remainingExecutionDuration: ContinuousClock.now.duration(to: watchdog.deadline),
             remainingSteps: limits.maximumSteps - progress.actions.count,
-            remainingToolCalls: max(0, limits.maximumToolCalls - calls),
+            remainingToolCalls: remainingTools,
             remainingModelUsage: try limits.maximumModelUsage.subtracting(spent)
         )
         guard budget.remainingExecutionDuration > .zero else { throw InvestigationError.executionTimedOut }
-        let decision = try await watchdog.plan(with: planner, evidence: progress.ranking, budget: budget)
+        let plan = InvestigationPlan(session.investigation, progress: progress, budget: budget)
+        let decision = try await watchdog.plan(with: planner, plan: plan, budget: budget)
         let unused = try allowance.subtracting(decision.usage)
         let charged = try reserved.subtracting(unused)
         if charged != reserved {
             try await store.updateUsage(from: reserved, to: charged, in: session)
         }
         try watchdog.checkDeadline()
-        switch (decision.action, progress) {
-        case (.countHyphens, .pending):
-            return (.counted(try CountHyphens()(session.investigation.names)), charged)
-        case (.conclude, .counted(let ranking)):
-            return (.completed(ranking), charged)
-        default:
+        guard plan.choices.contains(decision.action) else {
             throw InvestigationError.invalidAction(decision.action)
         }
+
+        let step = try session.investigation.mission.execute(decision.action, on: session.investigation.observations)
+        return (InvestigationProgress(steps: progress.steps + [step]), charged)
     }
 }

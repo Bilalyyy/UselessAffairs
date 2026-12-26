@@ -34,7 +34,7 @@ struct InvestigationWatchdog: Sendable {
     }
 
     func plan(
-        with planner: any InvestigationPlanner, evidence: HyphenRanking?, budget: InvestigationBudget
+        with planner: any InvestigationPlanner, plan: InvestigationPlan, budget: InvestigationBudget
     ) async throws -> PlannerDecision {
         let callDeadline = ContinuousClock.now.advanced(by: budget.limits.maximumPlannerDuration)
         let request: @Sendable () async throws -> PlannerDecision = {
@@ -42,7 +42,7 @@ struct InvestigationWatchdog: Sendable {
             try checkDeadline()
             guard ContinuousClock.now < callDeadline else { throw InvestigationError.plannerTimedOut }
             let decision = try await planner.nextAction(
-                for: session.investigation.question, evidence: evidence, budget: budget
+                for: plan, budget: budget
             )
             try checkDeadline()
             guard ContinuousClock.now < callDeadline else { throw InvestigationError.plannerTimedOut }

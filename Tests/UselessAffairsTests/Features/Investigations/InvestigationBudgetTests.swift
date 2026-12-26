@@ -18,7 +18,7 @@ struct InvestigationBudgetTests {
         }
 
         func nextAction(
-            for question: String, evidence: HyphenRanking?, budget: InvestigationBudget
+            for plan: InvestigationPlan, budget: InvestigationBudget
         ) async throws -> PlannerDecision {
             budgets.append(budget)
             do {
@@ -27,7 +27,7 @@ struct InvestigationBudgetTests {
                 cancelled = true
                 throw error
             }
-            return PlannerDecision(evidence == nil ? .countHyphens : .conclude, usage: usage)
+            return PlannerDecision(plan.facts["asciiMaximum"] == nil ? .countHyphens : .conclude, usage: usage)
         }
     }
 
@@ -52,7 +52,7 @@ struct InvestigationBudgetTests {
             let budgets = await planner.budgets
             try #require(budgets.count == 2)
             #expect(budgets.map(\.remainingSteps) == [10, 9])
-            #expect(budgets.map(\.remainingToolCalls) == [1, 0])
+            #expect(budgets.map(\.remainingToolCalls) == [3, 2])
             #expect(budgets[0].maximumCallDuration == .seconds(300))
             #expect(budgets[1].remainingExecutionDuration < budgets[0].remainingExecutionDuration)
             #expect(budgets[1].remainingModelUsage == ModelUsage(tokens: 880, microUSD: 170))

@@ -26,8 +26,8 @@ struct ModelUsage: Codable, Equatable, Sendable {
 struct InvestigationLimits: Sendable {
     var maximumExecutionDuration: Duration = .seconds(900)
     var maximumPlannerDuration: Duration = .seconds(300)
-    var maximumSteps = 2
-    var maximumToolCalls = 1
+    var maximumSteps = 4
+    var maximumToolCalls = 3
     var maximumModelUsage: ModelUsage = .zero
 }
 

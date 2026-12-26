@@ -14,6 +14,6 @@ protocol InvestigationPlanner: Sendable {
     var maximumUsagePerCall: ModelUsage { get }
 
     func nextAction(
-        for question: String, evidence: HyphenRanking?, budget: InvestigationBudget
+        for plan: InvestigationPlan, budget: InvestigationBudget
     ) async throws -> PlannerDecision
 }

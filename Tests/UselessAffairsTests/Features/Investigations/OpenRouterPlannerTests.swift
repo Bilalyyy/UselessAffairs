@@ -50,6 +50,11 @@ struct OpenRouterPlannerTests {
         )
     }
 
+    private func plan(question: String = "Test", steps: [InvestigationStep] = []) -> InvestigationPlan {
+        let sample = Investigation(id: "test", question: question, source: "Test", observations: ["Private name"])
+        return InvestigationPlan(sample, progress: .init(steps: steps), budget: budget())
+    }
+
     @Test func resolvesOnlyConnectedInternalGateways() throws {
         for base in [Self.base, Self.base + "/", Self.base + "/api/v1"] {
             let connector = try SpriteOpenRouterConnector(discovery: Self.discovery(base: base))
@@ -75,9 +80,9 @@ struct OpenRouterPlannerTests {
     @Test func requestRestrictsRoutingToolsAndPrivateData() throws {
         let adapter = try planner()
         let body = try adapter.makeRequest(
-            question: "Test", evidence: .init(leaders: ["Private name"], maximum: 2),
+            plan: plan(steps: [.counted(.init(leaders: ["Private name"], maximum: 2))]),
             budget: budget()
-        ).body
+        )
         let payload = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
         #expect(payload["model"] as? String == Self.model)
         #expect(payload["max_tokens"] as? Int == 256)
@@ -99,10 +104,10 @@ struct OpenRouterPlannerTests {
         }
         let adapter = try planner()
         await #expect(throws: InvestigationError.modelBudgetExceeded) {
-            try await adapter.nextAction(for: "Test", evidence: nil, budget: budget(tokens: 4095))
+            try await adapter.nextAction(for: plan(), budget: budget(tokens: 4095))
         }
         await #expect(throws: OpenRouterError.requestTooLarge) {
-            try await adapter.nextAction(for: String(repeating: "X", count: 4000), evidence: nil, budget: budget())
+            try await adapter.nextAction(for: plan(question: String(repeating: "X", count: 4000)), budget: budget())
         }
     }
 
@@ -115,7 +120,7 @@ struct OpenRouterPlannerTests {
             #expect(timeout == .seconds(17))
             return (200, try Self.response())
         }
-        let decision = try await adapter.nextAction(for: "Test", evidence: nil, budget: budget())
+        let decision = try await adapter.nextAction(for: plan(), budget: budget())
         #expect(decision.action == .countHyphens)
         #expect(decision.usage == ModelUsage(tokens: 123, microUSD: 0))
     }
@@ -133,7 +138,7 @@ struct OpenRouterPlannerTests {
         let body = try JSONSerialization.data(withJSONObject: payload)
         let adapter = try planner { _, _ in (200, body) }
         await #expect(throws: OpenRouterError.invalidResponse) {
-            try await adapter.nextAction(for: "Test", evidence: nil, budget: budget())
+            try await adapter.nextAction(for: plan(), budget: budget())
         }
     }
 
@@ -144,18 +149,18 @@ struct OpenRouterPlannerTests {
         ] {
             let adapter = try planner { _, _ in (200, body) }
             await #expect(throws: OpenRouterError.invalidToolCall) {
-                try await adapter.nextAction(for: "Test", evidence: nil, budget: budget())
+                try await adapter.nextAction(for: plan(), budget: budget())
             }
         }
         for body in try [Self.response(cost: 0.0000001), Self.response(tokens: 4097)] {
             let adapter = try planner { _, _ in (200, body) }
             await #expect(throws: InvestigationError.modelBudgetExceeded) {
-                try await adapter.nextAction(for: "Test", evidence: nil, budget: budget())
+                try await adapter.nextAction(for: plan(), budget: budget())
             }
         }
         let malformed = try planner { _, _ in (200, Data("{}".utf8)) }
         await #expect(throws: OpenRouterError.invalidResponse) {
-            try await malformed.nextAction(for: "Test", evidence: nil, budget: budget())
+            try await malformed.nextAction(for: plan(), budget: budget())
         }
     }
 
@@ -163,18 +168,18 @@ struct OpenRouterPlannerTests {
     func failsClosedOnGatewayErrors(status: Int) async throws {
         let adapter = try planner { _, _ in (status, Data("untrusted response".utf8)) }
         await #expect(throws: OpenRouterError.gatewayStatus(status)) {
-            try await adapter.nextAction(for: "Test", evidence: nil, budget: budget())
+            try await adapter.nextAction(for: plan(), budget: budget())
         }
     }
 
     @Test func transportPreservesCancellationAndRedactsFailures() async throws {
         let cancelled = try planner { _, _ in throw CancellationError() }
         await #expect(throws: CancellationError.self) {
-            try await cancelled.nextAction(for: "Test", evidence: nil, budget: budget())
+            try await cancelled.nextAction(for: plan(), budget: budget())
         }
         let unavailable = try planner { _, _ in throw URLError(.cannotConnectToHost) }
         await #expect(throws: OpenRouterError.transportFailure) {
-            try await unavailable.nextAction(for: "Test", evidence: nil, budget: budget())
+            try await unavailable.nextAction(for: plan(), budget: budget())
         }
     }
 
@@ -190,6 +195,58 @@ struct OpenRouterPlannerTests {
             let saved = try await store.acquire(.sample)
             #expect(saved.progress == .pending)
             #expect(saved.modelUsage == adapter.maximumUsagePerCall)
+        }
+    }
+
+    @Test func sendsAllAndOnlyEligibleTools() throws {
+        let adapter = try planner()
+        let allowance = InvestigationBudget(
+            limits: .init(maximumModelUsage: OpenRouterPlanner.caseAllowance),
+            remainingExecutionDuration: .seconds(899), remainingSteps: 3, remainingToolCalls: 2,
+            remainingModelUsage: OpenRouterPlanner.caseAllowance
+        )
+        let ranking = Ranking(leaders: ["Private name"], maximum: 2)
+        let cases: [(Investigation, InvestigationProgress, Set<String>)] = [
+            (.umbrellas, .pending, ["tallyCategories"]),
+            (.disputedSample, .pending, ["inspectNames", "countHyphens"]),
+            (.disputedSample, .init(steps: [.counted(ranking)]), ["inspectNames", "compareHyphens"]),
+            (.sample, .init(steps: [.counted(ranking)]), ["inspectNames", "compareHyphens", "conclude"])
+        ]
+        for (sample, state, expected) in cases {
+            let context = InvestigationPlan(sample, progress: state, budget: allowance)
+            let body = try adapter.makeRequest(plan: context, budget: allowance)
+            let json = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
+            let tools = try #require(json["tools"] as? [[String: Any]])
+            let names = tools.compactMap { ($0["function"] as? [String: Any])?["name"] as? String }
+            #expect(Set(names) == expected)
+            if sample.method == .frequency {
+                let text = String(decoding: body, as: UTF8.self)
+                #expect(!text.lowercased().contains("hyphen"))
+                #expect(!text.contains("Thursday"))
+            }
+            #expect(!String(decoding: body, as: UTF8.self).contains("Private name"))
+        }
+    }
+
+    @Test func modelMayChooseDifferentValidPathsForTheSameCase() async throws {
+        let paths = [
+            ["countHyphens", "compareHyphens", "withhold"],
+            ["inspectNames", "countHyphens", "compareHyphens", "withhold"],
+            ["countHyphens", "inspectNames", "withhold"]
+        ]
+        for path in paths {
+            try await withApp(configure: configure) { app in
+                try await app.autoMigrate()
+                let store = FluentInvestigationStore(database: app.db)
+                let limits = InvestigationLimits(maximumModelUsage: OpenRouterPlanner.caseAllowance)
+                for (index, action) in path.enumerated() {
+                    let adapter = try planner { _, _ in (200, try Self.response(action: action)) }
+                    let run = RunInvestigation(planner: adapter, store: store, limits: limits)
+                    let report = try await run(.disputedSample, oneStep: true)
+                    #expect(report.progress.actions.map(\.rawValue) == Array(path.prefix(index + 1)))
+                    #expect(report.progress.isComplete == (index == path.count - 1))
+                }
+            }
         }
     }
 

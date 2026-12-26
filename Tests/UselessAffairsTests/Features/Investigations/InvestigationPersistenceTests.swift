@@ -12,9 +12,9 @@ struct InvestigationPersistenceTests {
         let maximumUsagePerCall = ModelUsage.zero
 
         func nextAction(
-            for question: String, evidence: HyphenRanking?, budget: InvestigationBudget
+            for plan: InvestigationPlan, budget: InvestigationBudget
         ) async throws -> PlannerDecision {
-            guard evidence == nil else { throw Failure.interrupted }
+            guard plan.facts["asciiMaximum"] == nil else { throw Failure.interrupted }
             return PlannerDecision(.countHyphens)
         }
     }
@@ -23,10 +23,10 @@ struct InvestigationPersistenceTests {
         let maximumUsagePerCall = ModelUsage.zero
 
         func nextAction(
-            for question: String, evidence: HyphenRanking?, budget: InvestigationBudget
+            for plan: InvestigationPlan, budget: InvestigationBudget
         ) async throws -> PlannerDecision {
-            #expect(question == Investigation.sample.question)
-            #expect(evidence?.maximum == 2)
+            #expect(plan.question == Investigation.sample.question)
+            #expect(plan.facts["asciiMaximum"] == 2)
             return PlannerDecision(.conclude)
         }
     }
@@ -75,10 +75,10 @@ struct InvestigationPersistenceTests {
             let store = FluentInvestigationStore(database: app.db)
             let run = RunInvestigation(planner: ResumePlanner(), store: store, limits: .init(maximumSteps: 2))
             // A changed input with the same identity must not replace the frozen snapshot.
-            let changed = Investigation(id: Investigation.sample.id, question: "Changed", source: "Other", names: ["A"])
+            let changed = Investigation(id: Investigation.sample.id, question: "Changed", source: "Other", observations: ["A"])
             let report = try await run(changed)
             #expect(report.previousStepCount == 1)
-            #expect(report.investigation.names == Investigation.sample.names)
+            #expect(report.investigation.observations == Investigation.sample.observations)
             #expect(report.progress.isComplete)
             #expect(report.progress.ranking?.maximum == 2)
         }
@@ -99,18 +99,18 @@ struct InvestigationPersistenceTests {
             try await app.autoMigrate()
             let store = FluentInvestigationStore(database: app.db)
             let session = try await store.acquire(.sample)
-            let evidence = try CountHyphens()(session.investigation.names)
-            let altered = HyphenRanking(leaders: ["Other"], maximum: 9)
+            let evidence = try CountHyphens()(session.investigation.observations)
+            let altered = Ranking(leaders: ["Other"], maximum: 9)
             await #expect(throws: InvestigationError.invalidCheckpoint) {
-                try await store.save(.completed(evidence), in: session)
+                try await store.save(.init(steps: [.counted(evidence), .concluded]), in: session)
             }
-            try await store.save(.counted(evidence), in: session)
+            try await store.save(.init(steps: [.counted(evidence)]), in: session)
             await #expect(throws: InvestigationError.invalidCheckpoint) {
-                try await store.save(.completed(altered), in: session)
+                try await store.save(.init(steps: [.counted(altered), .concluded]), in: session)
             }
-            try await store.save(.completed(evidence), in: session)
+            try await store.save(.init(steps: [.counted(evidence), .concluded]), in: session)
             let completed = try await store.acquire(.sample)
-            #expect(completed.progress == .completed(evidence))
+            #expect(completed.progress.steps == [.counted(evidence), .concluded])
             await #expect(throws: InvestigationError.leaseLost) { try await store.renew(completed) }
         }
     }
@@ -125,13 +125,13 @@ struct InvestigationPersistenceTests {
             let second = FluentInvestigationStore(database: app.db, now: { 161 })
             await #expect(throws: InvestigationError.leaseLost) { try await second.renew(expired) }
             let current = try await second.acquire(.sample)
-            let ranking = try CountHyphens()(Investigation.sample.names)
+            let ranking = try CountHyphens()(Investigation.sample.observations)
             await #expect(throws: InvestigationError.leaseLost) {
-                try await second.save(.counted(ranking), in: expired)
+                try await second.save(.init(steps: [.counted(ranking)]), in: expired)
             }
             try await first.release(expired)
             await #expect(throws: InvestigationError.alreadyRunning) { try await second.acquire(.sample) }
-            try await second.save(.counted(ranking), in: current)
+            try await second.save(.init(steps: [.counted(ranking)]), in: current)
             try await second.release(current)
             let run = RunInvestigation(planner: ResumePlanner(), store: second, limits: .init(maximumSteps: 2))
             let report = try await run(.sample)

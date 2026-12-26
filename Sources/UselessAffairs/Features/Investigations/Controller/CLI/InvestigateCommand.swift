@@ -1,20 +1,38 @@
 import Vapor
 
 struct InvestigateCommand: AsyncCommand {
+    enum Sample: Sendable { case hyphens, disputed, umbrellas }
+    private enum CommandError: Error { case invalidSample }
+
     struct Signature: CommandSignature {
         @Flag(name: "one-step", help: "Stop after committing one new action.")
         var oneStep: Bool
+
+        @Flag(name: "disputed", help: "Review a separate case with conflicting hyphen conventions.")
+        var disputed: Bool
+
+        @Option(name: "sample", help: "Select hyphens (default) or umbrellas.")
+        var sample: String?
 
         @Option(name: "openrouter", help: "Use a specific owner/model:free through the Sprite connector.")
         var openRouter: String?
     }
 
     let help = "Start or resume the sample investigation without publishing a decree."
-    let makeInvestigation: @Sendable (String?) throws -> (RunInvestigation, Investigation)
+    let makeInvestigation: @Sendable (String?, Sample) throws -> (RunInvestigation, Investigation)
 
     func run(using context: CommandContext, signature: Signature) async throws {
         let console = context.console
-        let (investigate, investigation) = try makeInvestigation(signature.openRouter)
+        let sample: Sample
+        switch (signature.sample ?? "hyphens", signature.disputed) {
+        case ("hyphens", false): sample = .hyphens
+        case ("hyphens", true): sample = .disputed
+        case ("umbrellas", false): sample = .umbrellas
+        default:
+            console.error("Choose hyphens or umbrellas. Only hyphens accepts --disputed.")
+            throw CommandError.invalidSample
+        }
+        let (investigate, investigation) = try makeInvestigation(signature.openRouter, sample)
         let mode = signature.openRouter == nil ? "Offline simulation" : "OpenRouter via Fly Sprites"
         console.info("\(mode) — synthetic data, no publication")
         let report: InvestigationReport
@@ -43,11 +61,7 @@ struct InvestigateCommand: AsyncCommand {
             let status = index < report.previousStepCount ? "restored" : "committed"
             console.print("Step \(index + 1): \(action.rawValue) (\(status))")
         }
-        if let ranking = report.progress.ranking {
-            console.print("Maximum hyphens: \(ranking.maximum)")
-            let label = ranking.leaders.count == 1 ? "Leader" : "Joint leaders"
-            console.print("\(label): \(ranking.leaders.joined(separator: ", "))")
-        }
+        for line in report.findings { console.print(line) }
         console.info(report.progress.isComplete ? "Case complete." : "Checkpoint saved. Run investigate to resume.")
     }
 }
