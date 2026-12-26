@@ -1,0 +1,201 @@
+import Fluent
+import Foundation
+import Testing
+import VaporTesting
+@testable import UselessAffairs
+
+struct TopicSelectionTests {
+    private let day = 21000
+
+    private struct Desk: EditorialDesk {
+        var repeatOne = false
+        var reject = false
+        var invalidCitation = false
+        var rejectFirst = false
+
+        func propose(day: Int, avoid: [String]) async throws -> [Topic] {
+            let labels = ["umbrellas", "socks", "clouds", "doors", "hats", "spoons", "snails", "pigeons"]
+            return labels.map { label in
+                let word = repeatOne ? "umbrellas" : label
+                return Topic(question: "Can \(word) qualify for honorary \(word) status?", subject: word,
+                             domain: word, method: word, angle: word, query: "history of \(word)")
+            }
+        }
+
+        func review(_ topics: [Topic], precedents: [[String]]) async throws -> [TopicReview] {
+            topics.indices.map { id in
+                TopicReview(id: id, safe: !reject, duplicate: false, scores: [25, 20, 20, 15, 10, 10], reason: "Admissible")
+            }
+        }
+
+        func verify(_ edition: TopicEdition, ids: [Int]) async throws -> [EvidenceReview] {
+            ids.map { id in
+                EvidenceReview(id: id, source: invalidCitation ? 9 : (rejectFirst && id == 0 ? 0 : 1), reason: "Reviewed")
+            }
+        }
+    }
+
+    private struct Search: WebSearch {
+        var used = 0
+        func quota(timeout: Duration) async throws -> SearchQuota {
+            try SearchQuota(limit: 1000, used: used, keyLimit: nil, keyUsed: 0)
+        }
+
+        func search(_ query: String, timeout: Duration) async throws -> SearchEvidence {
+            SearchEvidence(retrievedAt: Date(), sources: [.init(url: "https://example.org/a", excerpt: query)])
+        }
+    }
+
+    private func store(_ app: Application, day: Int) -> FluentTopicStore {
+        FluentTopicStore(database: app.db, now: { Double(day * 86400) + 60 })
+    }
+
+    @Test func resumesRanksTiesAndSkipsPastBallots() async throws {
+        try await withApp(configure: configure) { app in
+            try await app.autoMigrate()
+            let store = store(app, day: day)
+            let select = SelectDailyTopics(store: store, desk: Desk(), search: Search())
+            for _ in 0..<3 { _ = try await select(day: day, oneStep: true) }
+            let partial = try await store.load(day: day)
+            #expect(partial.checks.count == 1)
+            let result = try await select(day: day)
+            #expect(result.shortlist == [0, 1, 2])
+            let replay = try await select(day: day)
+            #expect(replay.revision == result.revision)
+            let ledger = try await ResearchBudgetRecord.query(on: app.db).first()
+            #expect(ledger?.ledger.modelCallsToday == 3)
+            #expect(ledger?.ledger.searchesToday == 3)
+            let tomorrow = SelectDailyTopics(store: self.store(app, day: day + 1), desk: Desk(), search: Search())
+            let next = try await tomorrow(day: day + 1)
+            #expect(next.shortlist == [3, 4, 5])
+        }
+    }
+
+    @Test func repeatedTopicsAndRejectionsNeverFillTheBallotArtificially() async throws {
+        try await withApp(configure: configure) { app in
+            try await app.autoMigrate()
+            for (index, desk) in [Desk(repeatOne: true), Desk(reject: true)].enumerated() {
+                let select = SelectDailyTopics(store: store(app, day: day + index), desk: desk, search: Search())
+                let result = try await select(day: day + index)
+                #expect(result.topics.count == 16)
+                #expect(result.slate.count == (index == 0 ? 1 : 0))
+                #expect(result.checks.count == result.slate.count)
+            }
+        }
+    }
+
+    @Test func exhaustedQuotaStillAllowsReviewOfPaidEvidenceAfterRestart() async throws {
+        try await withApp(configure: configure) { app in
+            try await app.autoMigrate()
+            let store = store(app, day: day)
+            let initial = SelectDailyTopics(store: store, desk: Desk(), search: Search())
+            for _ in 0..<3 { _ = try await initial(day: day, oneStep: true) }
+            let limited = SelectDailyTopics(store: store, desk: Desk(), search: Search(used: 900))
+            let partial = try await limited(day: day, oneStep: true)
+            #expect(partial.quotaExhausted)
+            let result = try await initial(day: day)
+            #expect(result.shortlist == [0])
+            #expect(result.searchesUsed == 1)
+            #expect(result.attempts == 3)
+        }
+    }
+
+    @Test func noEvidenceAndNoQuotaLeavesEditionResumable() async throws {
+        try await withApp(configure: configure) { app in
+            try await app.autoMigrate()
+            let store = store(app, day: day)
+            let limited = SelectDailyTopics(store: store, desk: Desk(), search: Search(used: 900))
+            await #expect(throws: InvestigationError.searchBudgetExceeded) { try await limited(day: day) }
+            let partial = try await store.load(day: day)
+            #expect(partial.shortlist == nil)
+            #expect(partial.searchesUsed == 0)
+            #expect(partial.attempts == 2)
+        }
+    }
+
+    @Test func rejectedEvidencePromotesNextRankedTopic() async throws {
+        try await withApp(configure: configure) { app in
+            try await app.autoMigrate()
+            let select = SelectDailyTopics(store: store(app, day: day), desk: Desk(rejectFirst: true), search: Search())
+            let result = try await select(day: day)
+            #expect(result.shortlist == [1, 2, 3])
+            #expect(result.checks.count == 4)
+        }
+    }
+
+    @Test func inventedEvidenceCannotEnterBallot() async throws {
+        try await withApp(configure: configure) { app in
+            try await app.autoMigrate()
+            let select = SelectDailyTopics(store: store(app, day: day), desk: Desk(invalidCitation: true), search: Search())
+            await #expect(throws: EditorialError.invalidOutput) { try await select(day: day) }
+            let record = try await TopicRecord.find(day, on: app.db)
+            #expect(record?.edition.shortlist == nil)
+        }
+    }
+
+    @Test func staleWorkersCannotSpendTwiceOrOverwriteTheCurrentRun() async throws {
+        try await withApp(configure: configure) { app in
+            try await app.autoMigrate()
+            let store = store(app, day: day)
+            let seed = TopicEdition(day: day)
+            let first = try await store.reserve(seed, search: nil, quota: nil)
+            await #expect(throws: EditorialError.busy) { try await store.reserve(seed, search: nil, quota: nil) }
+            let later = FluentTopicStore(database: app.db, now: { Double(day * 86400 + 300) })
+            let resumed = try await later.load(day: day)
+            _ = try await later.reserve(resumed, search: nil, quota: nil)
+            await #expect(throws: EditorialError.staleEdition) { try await store.save(first) }
+        }
+    }
+
+    @Test func scoringRejectsMalformedAndSemanticDuplicates() async throws {
+        let topic = try await Desk().propose(day: day, avoid: [])[0]
+        let policy = EditorialPolicy(day: day, history: [])
+        let bad = TopicReview(id: 0, safe: true, duplicate: false, scores: [26, 20, 20, 15, 10, 10], reason: "Bad")
+        #expect(throws: EditorialError.invalidOutput) { try bad.validate() }
+        let duplicate = TopicReview(id: 0, safe: true, duplicate: true, scores: [25, 20, 20, 15, 10, 10], reason: "Seen")
+        #expect(policy.score(topic, review: duplicate) == nil)
+        #expect(Topic.key(" L’été, À Paris? ") == Topic.key("l ete a paris"))
+    }
+}
+
+extension TopicSelectionTests {
+    @Test func unknownOutcomeIsChargedAndAnotherCandidateIsChecked() async throws {
+        try await withApp(configure: configure) { app in
+            try await app.autoMigrate()
+            let store = store(app, day: day)
+            let start = SelectDailyTopics(store: store, desk: Desk(), search: Search())
+            _ = try await start(day: day, oneStep: true)
+            let edition = try await start(day: day, oneStep: true)
+            let quota = try await Search().quota(timeout: .seconds(1))
+            _ = try await store.reserve(edition, search: 0, quota: quota)
+            let later = FluentTopicStore(database: app.db, now: { Double(day * 86400 + 300) })
+            let resume = SelectDailyTopics(store: later, desk: Desk(), search: Search())
+            let result = try await resume(day: day)
+            #expect(result.shortlist == [1, 2, 3])
+            #expect(result.checks[0] == nil)
+            #expect(result.remainingInvestigationCredits == 21)
+            let ledger = try await ResearchBudgetRecord.query(on: app.db).first()
+            #expect(ledger?.ledger.searchesToday == 4)
+        }
+    }
+
+    @Test func noCreditIsSpentWithoutAReviewCall() async throws {
+        var edition = TopicEdition(day: day)
+        edition.topics = try await Desk().propose(day: day, avoid: [])
+        edition.reviews = try await Desk().review(edition.topics, precedents: [])
+        edition.scores = [0: 95, 1: 92, 2: 90]
+        edition.attempts = TopicEdition.modelLimit
+        guard case .finalize = edition.next else { Issue.record("Expected a closed desk"); return }
+    }
+
+    @Test func penaltiesExpireAndOnlyApplyOncePerDimension() async throws {
+        let candidate = try await Desk().propose(day: day, avoid: [])[0]
+        let previous = Topic(question: "How many days may a misplaced object remain unclaimed?",
+                             subject: "lost property", domain: candidate.domain, method: candidate.method,
+                             angle: candidate.angle, query: "unclaimed objects")
+        let review = TopicReview(id: 0, safe: true, duplicate: false, scores: [25, 20, 20, 15, 10, 10], reason: "OK")
+        let archive = [1, 2].map { ArchivedTopic(day: day - $0, topic: previous) }
+        #expect(EditorialPolicy(day: day, history: archive).score(candidate, review: review) == 82)
+        #expect(EditorialPolicy(day: day + 30, history: archive).score(candidate, review: review) == 100)
+    }
+}

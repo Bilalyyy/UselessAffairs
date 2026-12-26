@@ -17,11 +17,7 @@ struct OpenRouterPlanner: InvestigationPlanner {
     private let maximumRequestBytes: Int
 
     init(model: String, connector: SpriteGateway, transport: SpriteTransport, research: Bool = false) throws {
-        guard connector.provider == .openrouter else { throw ConnectorError.connectorUnavailable }
-        guard model.utf8.count <= 160,
-              model.wholeMatch(of: /[A-Za-z0-9][A-Za-z0-9_.-]*\/[A-Za-z0-9][A-Za-z0-9_.-]*:free/) != nil else {
-            throw ConnectorError.freeModelRequired
-        }
+        try connector.validateFreeModel(model)
         let tokens = research ? Self.researchTokens : 4_096
         maximumUsagePerCall = ModelUsage(tokens: tokens, microUSD: 0)
         maximumRequestBytes = Int(tokens) - 1_024

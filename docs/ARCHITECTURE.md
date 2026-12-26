@@ -49,7 +49,23 @@ The planner receives maximum and remaining durations, steps, tool calls, tokens 
 
 The offline adapter declares zero model usage. Before a metered request, the application reserves the adapter's declared upper bound against the case in SQLite. Token counts include input and output. Cost uses integer millionths of a US dollar. Confirmed usage releases unused capacity. An interrupted request with unknown usage retains its reservation. Reported usage above the reservation fails the step. A real provider adapter must independently enforce the reserved maximum before sending a request. Database accounting alone cannot prevent an external charge.
 
-## One executable, two commands
+## Daily topic selection
+
+`TopicSelection` assigns one edition to each UTC selection day. The following day is the target investigation date. Stable candidate references combine the selection day and the zero-based candidate index. The immutable ranked shortlist preserves the recommendation for a future vote. Only finalists enter the repetition archive, including those that never win.
+
+The editorial desk requests eight proposals without a fixed subject catalogue. An independent model call compares each proposal with its peers and the two nearest earlier questions by token overlap and subject. The generator also sees the latest 24 finalists. The store reads historical slates in batches of 64 without loading archived research payloads. Semantic screening is heuristic and may miss paraphrases.
+
+Swift rejects normalized token overlap of 80% or more, unsafe proposals and model-flagged duplicates. Scores cover practical uselessness (25), comedy (20), originality (20), feasibility (15), decree potential (10) and accessibility (10). The respective minimums for uselessness, originality and feasibility are 18, 14 and 9. Repeated subject, domain, comic angle and method deduct 15, 6, 8 and 4 points once each over 30, 7, 14 and 5 days. The final threshold is 75. Ties favor the earlier candidate ID.
+
+Tavily checks the leading distinct candidates. A separate review must identify a supporting source for each finalist. These are research leads, not findings. Rejecting a lead promotes the next candidate. If the shared quota runs out after a search, the desk evaluates the evidence already collected. Without any search results it pauses for a later invocation that UTC day. One additional batch is possible when capacity permits. The journal retains all proposals, scores, reviews and evidence. It exposes remaining investigation credits after screening for the eventual handoff.
+
+The daily edition shares the SQLite research ledger. At most six model attempts (16,384 tokens each including up to 3,072 output tokens) and five basic searches can be reserved. Each reservation and corresponding ledger debit commit together. A 150-second reservation protects a model call limited to 120 seconds or a search limited to 15 seconds. Revision checks fence late results. An interrupted search remains charged and its candidate is skipped. No remote work runs inside a database transaction.
+
+The additive `CreateTopicEditions` migration leaves existing cases intact. Back up SQLite before migrating. Reverting drops the editorial archive. Restore the matching ledger and archive together before re-enabling selection.
+
+## One executable, three commands
+
+- `select-topic` prepares an ordered shortlist for the following day.
 
 Run one Swift project on a [Sprite 2 with a durable root disk](https://docs.fly.io/sprites/sprites-2/disks). Verify persistence across sleep, restart and cold shutdown. Keep the deployment self-contained, with no secondary Machine or PostgreSQL server.
 
@@ -88,7 +104,7 @@ The adapter requires a free model variant and sets [provider routing](https://op
 
 ### Adaptive web research
 
-Both the launcher and the executable require an explicit `--tavily` flag. The launcher resolves `sprite-env connectors find tavily` only with `--tavily` and passes the discovery document as `MUA_TAVILY_DISCOVERY`. Use the [Sprites gateway](https://docs.fly.io/sprites/sprites-2/connectors) with the Tavily API key connector. Restrict access to the intended Sprite, `GET /usage` and `POST /search`. The shared transport rejects redirects, caps responses at 64 KiB and omits provider payloads from errors. The [search adapter](https://docs.tavily.com/documentation/api-reference/endpoint/search) posts only to the discovered gateway's `/search` path. It selects basic depth, up to two results, no generated answer and a timeout of at most 15 seconds.
+For `investigate`, both the launcher and the executable require an explicit `--tavily` flag. The launcher resolves `sprite-env connectors find tavily` only with `--tavily` and passes the discovery document as `MUA_TAVILY_DISCOVERY`. Use the [Sprites gateway](https://docs.fly.io/sprites/sprites-2/connectors) with the Tavily API key connector. Restrict access to the intended Sprite, `GET /usage` and `POST /search`. The shared transport rejects redirects, caps responses at 64 KiB and omits provider payloads from errors. The [search adapter](https://docs.tavily.com/documentation/api-reference/endpoint/search) posts only to the discovered gateway's `/search` path. It selects basic depth, up to two results, no generated answer and a timeout of at most 15 seconds.
 
 Application allows a web mission only after explicit opt-in and admission. Each search consumes two journal entries. A committed reservation precedes the HTTP request. A second checkpoint retains the outcome. If the process loses a response, the next invocation records the uncertainty and never automatically repeats the request. Normalized duplicate queries are rejected. Up to 52 journal entries allow intake, 25 basic searches and a terminal decision.
 

@@ -67,3 +67,13 @@ struct SpriteGateway: Sendable {
         }
     }
 }
+
+extension SpriteGateway {
+    func validateFreeModel(_ model: String) throws {
+        guard provider == .openrouter else { throw ConnectorError.connectorUnavailable }
+        guard model.utf8.count <= 160,
+              model.wholeMatch(of: /[A-Za-z0-9][A-Za-z0-9_.-]*\/[A-Za-z0-9][A-Za-z0-9_.-]*:free/) != nil else {
+            throw ConnectorError.freeModelRequired
+        }
+    }
+}

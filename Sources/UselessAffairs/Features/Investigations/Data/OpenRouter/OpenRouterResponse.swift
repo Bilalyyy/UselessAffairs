@@ -30,7 +30,7 @@ struct OpenRouterResponse: Decodable {
     private let usage: Usage
     private let choices: [OpenRouterChoice]
 
-    static func decision(from data: Data, allowed: [InvestigationAction], allowance: ModelUsage) throws -> PlannerDecision {
+    static func toolCall(from data: Data, allowance: ModelUsage) throws -> (name: String, arguments: String, usage: ModelUsage) {
         guard let response = try? JSONDecoder().decode(Self.self, from: data),
               response.error == nil, response.choices.allSatisfy({ $0.error == nil }),
               response.usage.total_tokens > 0 else { throw ConnectorError.invalidResponse }
@@ -41,11 +41,18 @@ struct OpenRouterResponse: Decodable {
         guard response.choices.count == 1, let choice = response.choices.first,
               choice.finish_reason == "tool_calls",
               choice.message.tool_calls.count == 1, let call = choice.message.tool_calls.first,
-              call.type == "function", let action = InvestigationAction(rawValue: call.function.name),
-              allowed.contains(action) else { throw ConnectorError.invalidToolCall }
-        let usage = ModelUsage(tokens: response.usage.total_tokens, microUSD: 0)
+              call.type == "function" else { throw ConnectorError.invalidToolCall }
+        return (call.function.name, call.function.arguments, ModelUsage(tokens: response.usage.total_tokens, microUSD: 0))
+    }
+
+    static func decision(from data: Data, allowed: [InvestigationAction], allowance: ModelUsage) throws -> PlannerDecision {
+        let call = try toolCall(from: data, allowance: allowance)
+        guard let action = InvestigationAction(rawValue: call.name), allowed.contains(action) else {
+            throw ConnectorError.invalidToolCall
+        }
+        let usage = call.usage
         if action == .searchWeb || action == .citeSources {
-            let data = Data(call.function.arguments.utf8)
+            let data = Data(call.arguments.utf8)
             guard data.count <= 2_048,
                   let fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
                 throw ConnectorError.invalidToolCall
@@ -60,7 +67,7 @@ struct OpenRouterResponse: Decodable {
             throw ConnectorError.invalidToolCall
         }
         if action == .assessQuestion {
-            let data = Data(call.function.arguments.utf8)
+            let data = Data(call.arguments.utf8)
             guard data.count <= 1_024,
                   let fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   Set(fields.keys) == ["verdict", "reason", "tools"],
@@ -70,7 +77,7 @@ struct OpenRouterResponse: Decodable {
             guard (try? assessment.validate()) != nil else { throw ConnectorError.invalidToolCall }
             return PlannerDecision(assessment: assessment, usage: usage)
         }
-        guard call.function.arguments.wholeMatch(of: /[ \t\r\n]*\{[ \t\r\n]*\}[ \t\r\n]*/) != nil else {
+        guard call.arguments.wholeMatch(of: /[ \t\r\n]*\{[ \t\r\n]*\}[ \t\r\n]*/) != nil else {
             throw ConnectorError.invalidToolCall
         }
         return PlannerDecision(action, usage: usage)

@@ -112,6 +112,18 @@ Allow both `GET /usage` and `POST /search` on the Tavily gateway. SQLite tracks 
 
 Tavily receives model-generated queries. OpenRouter receives the four most recent queries, source hosts and short excerpts. The private journal retains the query, retrieval date, source URL and excerpt. Review the sources before relying on a finding. The application checks citation IDs but cannot establish that a source supports the model's interpretation.
 
+## Prepare tomorrow's ballot
+
+Run migrations first. On an authorized Sprite with both connectors, run the following command once per UTC day. It uses a free tool-calling OpenRouter model and can spend up to five included Tavily credits.
+
+```sh
+Scripts/select-topic "$MUA_MODEL"
+```
+
+Append `--one-step` to commit one editorial checkpoint. Repeat the command on the same UTC day to resume. After a crash, allow 150 seconds for an outstanding request reservation to expire. A finished edition returns the same ordered shortlist without new provider calls. The first topic is the ministry's recommendation. There can be fewer than three qualifying topics, including none.
+
+The command only prepares a private slate. Scheduling, public ballots and automatic opening of the winning investigation are separate steps. It neither accepts votes nor publishes content.
+
 ## Optional Docker Compose setup
 
 ```sh

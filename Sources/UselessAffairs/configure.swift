@@ -18,6 +18,7 @@ func configure(_ app: Application) async throws {
     app.migrations.add(CreateInvestigations())
     app.migrations.add(AddInvestigationUsage())
     app.migrations.add(CreateResearchBudgets())
+    app.migrations.add(CreateTopicEditions())
 
     let store = FluentInvestigationStore(database: app.db)
     app.http.client.configuration.redirectConfiguration = .disallow
@@ -67,6 +68,19 @@ func configure(_ app: Application) async throws {
         return (RunInvestigation(planner: planner, store: store, limits: limits, webSearch: search), connected)
     }
     app.asyncCommands.use(command, as: "investigate")
+
+    let editions = FluentTopicStore(database: app.db)
+    let select = SelectTopicCommand { [client = app.http.client.shared] model in
+        guard let router = Environment.get("MUA_SPRITE_DISCOVERY"),
+              let tavily = Environment.get("MUA_TAVILY_DISCOVERY") else { throw ConnectorError.connectorUnavailable }
+        let transport = SpriteTransport(client: client)
+        return try SelectDailyTopics(
+            store: editions,
+            desk: OpenRouterEditorialDesk(model: model, gateway: SpriteGateway(discovery: router), transport: transport),
+            search: TavilySearch(discovery: tavily, transport: transport)
+        )
+    }
+    app.asyncCommands.use(select, as: "select-topic")
 
     app.views.use(.leaf)
     app.middleware.use(FileMiddleware(publicDirectory: app.directory.publicDirectory))
