@@ -1,11 +1,30 @@
 enum InvestigationMethod: String, Codable, Sendable {
+    case question
     case hyphens
     case frequency
 }
 
 extension Investigation {
+    func mission(for progress: InvestigationProgress) -> any InvestigationMission {
+        guard method == .question, let assessment = progress.assessment else { return mission }
+        switch assessment.method {
+        case .frequency: return FrequencyMission()
+        case .hyphens: return HyphenMission(review: assessment.requiresReview)
+        default: return QuestionMission()
+        }
+    }
+
+    func allowedActions(in progress: InvestigationProgress) -> [InvestigationAction] {
+        let eligible = mission(for: progress).eligibleActions(in: progress)
+        guard let assessment = progress.assessment else { return eligible }
+        let remaining = assessment.tools.filter { !progress.actions.contains($0) }
+        if let next = remaining.first(where: eligible.contains) { return [next] }
+        return eligible.filter { !$0.usesTool }
+    }
+
     var mission: any InvestigationMission {
         switch method ?? .hyphens {
+        case .question: QuestionMission()
         case .hyphens: HyphenMission(review: objection == .excludedTypographicHyphens)
         case .frequency: FrequencyMission()
         }
@@ -31,6 +50,7 @@ extension InvestigationMission {
 extension InvestigationAction {
     var description: String {
         switch self {
+        case .assessQuestion: "Assess the question and propose an ordered plan."
         case .inspectNames: "Check how many names use typographic hyphens."
         case .countHyphens: "Rank names using ASCII hyphens only."
         case .compareHyphens: "Recount with typographic hyphens and compare leaders."

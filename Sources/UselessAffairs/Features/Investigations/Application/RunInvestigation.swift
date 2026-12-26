@@ -1,4 +1,7 @@
 enum InvestigationError: Error, Equatable {
+    case invalidPlan
+    case invalidQuestion
+    case invalidObservations
     case noObservations
     case invalidAction(InvestigationAction)
     case stepLimitReached
@@ -52,11 +55,11 @@ struct RunInvestigation: Sendable {
         from progress: InvestigationProgress, spent: ModelUsage, watchdog: InvestigationWatchdog
     ) async throws -> (progress: InvestigationProgress, usage: ModelUsage) {
         let session = watchdog.session
-        guard !session.investigation.observations.isEmpty else { throw InvestigationError.noObservations }
+        guard session.investigation.canStart else { throw InvestigationError.noObservations }
         guard progress.actions.count < limits.maximumSteps else { throw InvestigationError.stepLimitReached }
         let calls = progress.actions.count { $0.usesTool }
         let remainingTools = max(0, limits.maximumToolCalls - calls)
-        let eligible = session.investigation.mission.eligibleActions(in: progress)
+        let eligible = session.investigation.allowedActions(in: progress)
         guard remainingTools > 0 || eligible.contains(where: { !$0.usesTool }) else {
             throw InvestigationError.toolLimitReached
         }
@@ -91,7 +94,15 @@ struct RunInvestigation: Sendable {
             throw InvestigationError.invalidAction(decision.action)
         }
 
-        let step = try session.investigation.mission.execute(decision.action, on: session.investigation.observations)
+        let step: InvestigationStep
+        if decision.action == .assessQuestion {
+            guard let assessment = decision.assessment else { throw InvestigationError.invalidPlan }
+            try session.investigation.validate(assessment, budget: budget)
+            step = .assessed(assessment, hasObservations: !session.investigation.observations.isEmpty)
+        } else {
+            let mission = session.investigation.mission(for: progress)
+            step = try mission.execute(decision.action, on: session.investigation.observations)
+        }
         return (InvestigationProgress(steps: progress.steps + [step]), charged)
     }
 }

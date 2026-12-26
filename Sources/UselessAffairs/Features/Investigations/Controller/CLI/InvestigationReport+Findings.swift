@@ -3,6 +3,12 @@ extension InvestigationReport {
         var lines: [String] = []
         for step in progress.steps {
             switch step {
+            case .assessed(let assessment, _):
+                lines.append("Mandate decision: \(assessment.verdict.rawValue). \(assessment.reason)")
+                if !assessment.tools.isEmpty {
+                    let sequence = assessment.tools.map(\.rawValue).joined(separator: " → ")
+                    lines.append("Proposed plan: \(sequence) → review evidence")
+                }
             case .inspected(let count):
                 lines.append("Names containing typographic hyphens: \(count)")
             case .counted(let result):

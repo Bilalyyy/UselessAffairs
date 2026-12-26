@@ -3,29 +3,36 @@ set -eu
 
 # Resolve the current Sprite's connector on every wake. Never evaluate a
 # usage snippet or pass provider credentials as arguments.
-# Do not forward arbitrary Vapor flags from the scheduler.
-if [ "$#" -lt 1 ] || [ "$#" -gt 4 ]; then
-    echo 'Usage: investigate-openrouter owner/model:free [--sample umbrellas | --disputed] [--one-step]' >&2
+usage() {
+    echo 'Usage: investigate-openrouter owner/model:free [--sample umbrellas | --disputed | --question TEXT [--observations JSON]] [--one-step]' >&2
     exit 64
-fi
-case "$1" in
-    ""|-*) echo 'Expected a model ID.' >&2; exit 64 ;;
-esac
+}
+
+[ "$#" -ge 1 ] && [ "$#" -le 6 ] || usage
+case "$1" in ""|-*) usage ;; esac
 model=$1
 shift
-if [ "${1:-}" = "--sample" ]; then
-    [ "${2:-}" = "umbrellas" ] || exit 64
-    shift 2
-    sample=umbrellas
-else
-    sample=hyphens
-fi
-for option in "$@"; do
-    case "$option" in
-        --one-step|--disputed) ;;
-        *) echo 'Unexpected investigation option.' >&2; exit 64 ;;
+
+# Validate the entire argument list before discovery. Never forward unrelated
+# Vapor options from a scheduled job, including through a missing option value.
+validate_options() {
+    case "${1:-}" in
+        --question)
+            [ "$#" -ge 2 ] || usage
+            case "$2" in ""|-*) usage ;; esac
+            shift 2
+            if [ "${1:-}" = "--observations" ]; then
+                case "${2:-}" in "["*) shift 2 ;; *) usage ;; esac
+            fi ;;
+        --sample)
+            [ "${2:-}" = "umbrellas" ] || usage
+            shift 2 ;;
+        --disputed) shift ;;
     esac
-done
+    if [ "${1:-}" = "--one-step" ]; then shift; fi
+    [ "$#" -eq 0 ] || usage
+}
+validate_options "$@"
 MUA_SPRITE_DISCOVERY=$(sprite-env connectors find openrouter)
 export MUA_SPRITE_DISCOVERY
-exec "${MUA_EXECUTABLE:-./UselessAffairs}" investigate --openrouter "$model" --sample "$sample" "$@"
+exec "${MUA_EXECUTABLE:-./UselessAffairs}" investigate --openrouter "$model" "$@"

@@ -18,6 +18,21 @@ Open [the register](http://127.0.0.1:8080/). Apply pending migrations before sta
 
 Run `swift test` to exercise the register and investigation recovery against isolated SQLite databases. Tests require no external services or credentials.
 
+## Submit a question
+
+After migrating the database, run the assessment alone, then resume with the same input.
+
+```sh
+swift run UselessAffairs investigate --question "Which sock color is most common?" --observations '["blue","green","blue"]' --one-step
+swift run UselessAffairs investigate --question "Which sock color is most common?" --observations '["blue","green","blue"]'
+```
+
+The Ministry admits harmless curiosities with little practical value, declines consequential requests or asks for clarification. Admission and feasibility are separate. Try `--question "Should pigeons have a national anthem?"` without observations. A case can close without a finding if evidence or a suitable tool is missing. The agent cannot fetch external evidence yet.
+
+Offline assessment uses limited English and French keyword rules. On a configured Sprite, pass the same question options to `Scripts/investigate-openrouter "$MUA_MODEL"` for model-based assessment and planning. Both modes can tally categories or inspect and compare hyphen counts. A free question allows up to five steps including assessment and at most three local tool calls.
+
+Use non-sensitive inputs only. Arguments can appear in shell history and process listings. SQLite retains the inputs. The connected planner receives the question and aggregate facts. Raw observations stay local. Questions accept up to 480 UTF-8 bytes and observations accept a JSON array of up to 500 strings of up to 128 bytes each. Changing the question or ordered observations opens a separate case.
+
 ## Start or resume an offline investigation
 
 Run the migrations first, including when upgrading an existing installation. To observe a checkpoint on a fresh database, run the following commands in order.
@@ -45,7 +60,7 @@ swift run UselessAffairs investigate --sample umbrellas
 
 The lost property case asks which weekday accounts for the most surrendered umbrellas. It uses a general frequency tally over synthetic categorical observations. The same tool can handle any question about the most frequent categories in a supplied dataset. The default municipality case uses a separate method. Both share the runner, budget enforcement, checkpoint storage and planner adapters.
 
-The CLI currently selects curated samples. New subjects can reuse existing methods when their evidence fits. A question requiring new computations or sources needs a corresponding implementation and tests.
+New subjects can reuse existing methods when their evidence fits. A question requiring new computations or sources needs a corresponding implementation and tests.
 
 ### Review a disputed result
 

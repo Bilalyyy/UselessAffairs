@@ -6,13 +6,13 @@ struct InvestigationPlan: Sendable {
     let choices: [InvestigationAction]
 
     init(_ investigation: Investigation, progress: InvestigationProgress, budget: InvestigationBudget) {
-        let mission = investigation.mission
+        let mission = investigation.mission(for: progress)
         question = investigation.question
         guidance = mission.guidance
         var summary = mission.facts(in: progress)
         summary["observations"] = investigation.observations.count
         facts = summary
-        let eligible = mission.eligibleActions(in: progress)
+        let eligible = investigation.allowedActions(in: progress)
         let affordable = mission.preferences(in: progress, budget: budget).filter {
             eligible.contains($0) && (!$0.usesTool || budget.remainingToolCalls > 0)
         }

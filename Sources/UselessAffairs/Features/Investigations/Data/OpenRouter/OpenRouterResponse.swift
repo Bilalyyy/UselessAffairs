@@ -42,10 +42,22 @@ struct OpenRouterResponse: Decodable {
               choice.finish_reason == "tool_calls",
               choice.message.tool_calls.count == 1, let call = choice.message.tool_calls.first,
               call.type == "function", let action = InvestigationAction(rawValue: call.function.name),
-              allowed.contains(action),
-              call.function.arguments.wholeMatch(of: /[ \t\r\n]*\{[ \t\r\n]*\}[ \t\r\n]*/) != nil else {
+              allowed.contains(action) else { throw OpenRouterError.invalidToolCall }
+        let usage = ModelUsage(tokens: response.usage.total_tokens, microUSD: 0)
+        if action == .assessQuestion {
+            let data = Data(call.function.arguments.utf8)
+            guard data.count <= 1_024,
+                  let fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  Set(fields.keys) == ["verdict", "reason", "tools"],
+                  let assessment = try? JSONDecoder().decode(QuestionAssessment.self, from: data) else {
+                throw OpenRouterError.invalidToolCall
+            }
+            guard (try? assessment.validate()) != nil else { throw OpenRouterError.invalidToolCall }
+            return PlannerDecision(assessment: assessment, usage: usage)
+        }
+        guard call.function.arguments.wholeMatch(of: /[ \t\r\n]*\{[ \t\r\n]*\}[ \t\r\n]*/) != nil else {
             throw OpenRouterError.invalidToolCall
         }
-        return PlannerDecision(action, usage: ModelUsage(tokens: response.usage.total_tokens, microUSD: 0))
+        return PlannerDecision(action, usage: usage)
     }
 }

@@ -1,6 +1,7 @@
 /// Each committed event carries its own evidence. A verdict refers to the
 /// existing rankings and cannot substitute a new winner.
 enum InvestigationStep: Codable, Equatable, Sendable {
+    case assessed(QuestionAssessment, hasObservations: Bool)
     case tallied(Ranking)
     case inspected(variantNames: Int)
     case counted(Ranking)
@@ -10,6 +11,7 @@ enum InvestigationStep: Codable, Equatable, Sendable {
 
     var action: InvestigationAction {
         switch self {
+        case .assessed: .assessQuestion
         case .tallied: .tallyCategories
         case .inspected: .inspectNames
         case .counted: .countHyphens
@@ -25,7 +27,18 @@ struct InvestigationProgress: Codable, Equatable, Sendable {
     static let pending = Self(steps: [])
 
     var actions: [InvestigationAction] { steps.map(\.action) }
-    var isComplete: Bool { steps.last?.action.usesTool == false }
+    var assessment: QuestionAssessment? {
+        guard case .assessed(let result, _) = steps.first else { return nil }
+        return result
+    }
+
+    var isComplete: Bool {
+        switch steps.last {
+        case .concluded, .withheld: true
+        case .assessed(let result, let hasObservations): !hasObservations || result.tools.isEmpty
+        default: false
+        }
+    }
     var ranking: Ranking? {
         for step in steps {
             switch step {
@@ -51,7 +64,11 @@ struct InvestigationProgress: Codable, Equatable, Sendable {
     func canAdvance(to next: Self, for investigation: Investigation) -> Bool {
         guard next.steps.count == steps.count + 1, next.steps.starts(with: steps),
               let action = next.actions.last else { return false }
-        return investigation.mission.eligibleActions(in: self).contains(action)
+        if case .assessed(let assessment, let hasObservations) = next.steps.last {
+            guard hasObservations == !investigation.observations.isEmpty,
+                  (try? assessment.validate()) != nil else { return false }
+        }
+        return !isComplete && investigation.allowedActions(in: self).contains(action)
     }
 
     init(steps: [InvestigationStep]) {

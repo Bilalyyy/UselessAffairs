@@ -4,7 +4,7 @@ The package declares Vapor, Leaf, Fluent and FluentSQLiteDriver. The read-only r
 
 ## Investigation agent
 
-The `Investigations` feature keeps `InvestigateCommand` in Controller/CLI. The composition root injects a synthetic case and a `RunInvestigation` use case. Application owns the `InvestigationPlanner` port, the allowed transitions and the deterministic counting tool. Data supplies the offline and OpenRouter planners. The planner receives the question, any computed ranking and a refreshed budget with the resource policy. The counting tool processes the full list locally. The `InvestigationStore` port isolates the use case from Fluent.
+The `Investigations` feature keeps `InvestigateCommand` in Controller/CLI. The composition root provides sample cases and a `RunInvestigation` use case. Application owns the `InvestigationPlanner` port, the allowed transitions and the deterministic counting tool. Data supplies the offline and OpenRouter planners. The planner receives the question, aggregate evidence and a refreshed budget with the resource policy. The counting tool processes the full list locally. The `InvestigationStore` port isolates the use case from Fluent.
 
 ### Mission boundaries
 
@@ -13,6 +13,10 @@ A case freezes its question, source, observations and method. The method selects
 The frequency method counts categorical observations, including tied leaders. The hyphen method tests a spelling rule. Extending the set of questions that use either method requires only another source and case. A new method needs a mission implementation, registration, any new typed actions and evidence, presentation and tests. Legacy snapshots without a method use the original hyphen method.
 
 ### Decision policy
+
+For free questions, `QuestionSnapshot` derives a stable case identifier from the normalized question and ordered observations using SHA-256. Connected cases also distinguish the model. The first checkpoint records the verdict, public reason and ordered tool list. Application validates the plan against the available methods and their prerequisites. Refusal, clarification, missing observations and unsupported methods end the case at intake. A revised submission gets its own history.
+
+On resume, the stored assessment selects the mission and restricts subsequent actions. The agent can skip a redundant comparison when inspection finds no typographic hyphens. Intake counts toward the step and model budgets. Only executed computations consume local tool calls.
 
 Application builds an `InvestigationPlan` for each decision. The planner sees the question, review status, aggregate evidence, budget and eligible actions. It chooses one action. Application validates the choice before invoking any local tool. The store checks that the new journal extends the exact committed history by one legal transition.
 
@@ -76,8 +80,8 @@ Restrict the [OpenRouter API key connector](https://docs.fly.io/sprites/api/2026
 
 The startup configuration injects a planner factory into the CLI. Only an explicit `--openrouter owner/model:free` selects the network adapter. The launcher supplies `MUA_SPRITE_DISCOVERY` for that process. The adapter accepts connected discovery records on `sprite.internal/v1/gateway/`, derives the chat completions path from the gateway and usage example, and never executes example code. Redirects are disabled. Status errors omit the URL and response body.
 
-Each decision exposes all eligible functions within the current budget. [Tool calls](https://openrouter.ai/docs/guides/features/tool-calling) must contain exactly one function and an empty argument object. The adapter rejects truncated output, unexpected actions, malformed usage, nonzero charges and oversized responses. Application independently checks transitions. The operator still selects the case. The planner selects its investigative actions.
+Each decision exposes all eligible functions within the current budget. [Tool calls](https://openrouter.ai/docs/guides/features/tool-calling) must contain exactly one function. Only `assessQuestion` accepts structured arguments (`verdict`, `reason`, `tools`). All subsequent calls require an empty argument object. The adapter rejects truncated output, unexpected actions, malformed usage, nonzero charges and oversized responses. Application independently checks transitions. The operator still selects the case. The planner selects its investigative actions.
 
-The connected sample allows 16,384 tokens per case and reserves 4,096 per attempt. The request is capped at 3,072 UTF-8 bytes, with 256 output tokens and a 64 KiB response limit. Input bytes are a conservative size check, not an exact provider token count. Successful calls settle against reported total tokens. A failed or ambiguous response retains the reservation. No automatic retry is issued.
+Each connected case allows 16,384 tokens per case and reserves 4,096 per attempt. The request is capped at 3,072 UTF-8 bytes, with 256 output tokens and a 64 KiB response limit. Input bytes are a conservative size check, not an exact provider token count. Successful calls settle against reported total tokens. A failed or ambiguous response retains the reservation. No automatic retry is issued.
 
 The adapter requires a free model variant and sets [provider routing](https://openrouter.ai/docs/guides/routing/provider-selection) maximum prompt, completion and request prices to zero. Provider fallback is disabled. The request timeout is bounded by the remaining execution window and the per-call limit. A provider-side quota or pricing mismatch stops the case. These controls do not limit separate Sprite infrastructure charges.

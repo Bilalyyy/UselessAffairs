@@ -27,7 +27,7 @@ struct FluentInvestigationStore: InvestigationStore {
                 guard existing.leaseUntil <= now() else { throw InvestigationError.alreadyRunning }
                 record = existing
             } else {
-                guard !seed.observations.isEmpty else { throw InvestigationError.noObservations }
+                guard seed.canStart else { throw InvestigationError.noObservations }
                 record = InvestigationRecord()
                 record.id = seed.id
                 record.snapshot = seed

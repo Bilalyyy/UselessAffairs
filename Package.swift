@@ -7,6 +7,8 @@ let package = Package(
        .macOS(.v13)
     ],
     dependencies: [
+        // Stable identifiers for local question snapshots.
+        .package(url: "https://github.com/apple/swift-crypto.git", from: "5.2.0"),
         // Stream bounded connector responses with explicit deadlines and redirect control.
         .package(url: "https://github.com/swift-server/async-http-client.git", from: "1.37.1"),
         // HTTP request types, byte buffers and deadlines used by the connector transport.
@@ -27,6 +29,7 @@ let package = Package(
                 .product(name: "AsyncHTTPClient", package: "async-http-client"),
                 .product(name: "NIOCore", package: "swift-nio"),
                 .product(name: "NIOHTTP1", package: "swift-nio"),
+                .product(name: "Crypto", package: "swift-crypto"),
                 .product(name: "Fluent", package: "fluent"),
                 .product(name: "FluentSQLiteDriver", package: "fluent-sqlite-driver"),
                 .product(name: "Leaf", package: "leaf"),

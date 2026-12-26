@@ -25,9 +25,14 @@ func configure(_ app: Application) async throws {
         case .hyphens: .sample
         case .disputed: .disputedSample
         case .umbrellas: .umbrellas
+        case .question(let text, let observations):
+            try QuestionSnapshot.make(question: text, observations: observations)
         }
+        // Intake is a separate committed decision. Keep the existing tool and spending caps.
+        var limits = InvestigationLimits()
+        if sample.method == .question { limits.maximumSteps += 1 }
         guard let model else {
-            return (RunInvestigation(planner: OfflineInvestigationPlanner(), store: store, limits: .init()), sample)
+            return (RunInvestigation(planner: OfflineInvestigationPlanner(), store: store, limits: limits), sample)
         }
         guard let discovery = Environment.get("MUA_SPRITE_DISCOVERY") else {
             throw OpenRouterError.connectorUnavailable
@@ -36,7 +41,7 @@ func configure(_ app: Application) async throws {
             model: model, connector: SpriteOpenRouterConnector(discovery: discovery),
             transport: OpenRouterTransport(client: client)
         )
-        let limits = InvestigationLimits(maximumModelUsage: OpenRouterPlanner.caseAllowance)
+        limits.maximumModelUsage = OpenRouterPlanner.caseAllowance
         let connected = Investigation(
             id: "\(sample.id)-openrouter-\(planner.model)", question: sample.question,
             source: sample.source, observations: sample.observations, method: sample.method, objection: sample.objection

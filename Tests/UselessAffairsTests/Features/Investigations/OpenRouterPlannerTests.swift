@@ -55,6 +55,40 @@ struct OpenRouterPlannerTests {
         return InvestigationPlan(sample, progress: .init(steps: steps), budget: budget())
     }
 
+    @Test func openQuestionUsesStructuredIntakeWithoutRawObservations() async throws {
+        let seed = try QuestionSnapshot.make(
+            question: "Which biscuit is most often left behind?", observations: ["Private row"]
+        )
+        let context = InvestigationPlan(seed, progress: .pending, budget: budget())
+        #expect(context.choices == [.assessQuestion])
+        let arguments = #"{"verdict":"admit","reason":"A trivial ceremonial distinction.","tools":["tallyCategories"]}"#
+        let adapter = try planner { _, _ in (200, try Self.response(action: "assessQuestion", arguments: arguments)) }
+        let request = try adapter.makeRequest(plan: context, budget: budget())
+        let text = String(decoding: request, as: UTF8.self)
+        #expect(text.contains("assessQuestion"))
+        #expect(text.contains("tallyCategories"))
+        #expect(!text.contains("Private row"))
+        let decision = try await adapter.nextAction(for: context, budget: budget())
+        #expect(decision.assessment?.tools == [.tallyCategories])
+        #expect(decision.usage.tokens == 123)
+    }
+
+    @Test func rejectsIntakePayloadsWithUnknownToolsOrInjectedArguments() async throws {
+        let seed = try QuestionSnapshot.make(question: "Which spoon?", observations: [])
+        let context = InvestigationPlan(seed, progress: .pending, budget: budget())
+        for arguments in [
+            #"{"verdict":"admit","reason":"Test","tools":["download"]}"#,
+            #"{"verdict":"admit","reason":"Test","tools":[],"url":"https://example.invalid"}"#,
+            #"{"verdict":"decline","reason":"Test","tools":["tallyCategories"]}"#,
+            #"{"verdict":"admit","reason":"Test","tools":["conclude"]}"#
+        ] {
+            let adapter = try planner { _, _ in (200, try Self.response(action: "assessQuestion", arguments: arguments)) }
+            await #expect(throws: OpenRouterError.invalidToolCall) {
+                try await adapter.nextAction(for: context, budget: budget())
+            }
+        }
+    }
+
     @Test func resolvesOnlyConnectedInternalGateways() throws {
         for base in [Self.base, Self.base + "/", Self.base + "/api/v1"] {
             let connector = try SpriteOpenRouterConnector(discovery: Self.discovery(base: base))
@@ -247,6 +281,31 @@ struct OpenRouterPlannerTests {
                     #expect(report.progress.isComplete == (index == path.count - 1))
                 }
             }
+        }
+    }
+
+    @Test func connectedQuestionRestoresItsMethodAndSettlesEachDecisionOnce() async throws {
+        try await withApp(configure: configure) { app in
+            try await app.autoMigrate()
+            let store = FluentInvestigationStore(database: app.db)
+            let seed = try QuestionSnapshot.make(
+                question: "Which biscuit is most often left behind?", observations: ["A", "A", "B"]
+            )
+            let limits = InvestigationLimits(maximumSteps: 5, maximumModelUsage: OpenRouterPlanner.caseAllowance)
+            let intake = #"{"verdict":"admit","reason":"A purely ceremonial distinction.","tools":["tallyCategories"]}"#
+            let path = [("assessQuestion", intake), ("tallyCategories", "{}"), ("conclude", "{}")]
+            for (index, (action, arguments)) in path.enumerated() {
+                let adapter = try planner { _, _ in
+                    (200, try Self.response(action: action, arguments: arguments))
+                }
+                let run = RunInvestigation(planner: adapter, store: store, limits: limits)
+                let report = try await run(seed, oneStep: true)
+                #expect(report.previousStepCount == index)
+            }
+            let saved = try await store.acquire(seed)
+            #expect(saved.progress.isComplete)
+            #expect(saved.progress.ranking == Ranking(leaders: ["A"], maximum: 2))
+            #expect(saved.modelUsage.tokens == 369)
         }
     }
 

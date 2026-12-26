@@ -24,6 +24,7 @@ struct Ranking: Codable, Equatable, Sendable {
 }
 
 enum InvestigationAction: String, Codable, Sendable {
+    case assessQuestion
     case tallyCategories
     case inspectNames
     case countHyphens
@@ -34,7 +35,7 @@ enum InvestigationAction: String, Codable, Sendable {
     var usesTool: Bool {
         switch self {
         case .tallyCategories, .inspectNames, .countHyphens, .compareHyphens: true
-        case .conclude, .withhold: false
+        case .assessQuestion, .conclude, .withhold: false
         }
     }
 }
