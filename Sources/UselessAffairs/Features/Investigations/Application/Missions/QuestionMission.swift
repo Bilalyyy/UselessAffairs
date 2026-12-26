@@ -1,6 +1,6 @@
 /// The first decision selects a method and a sequence of local tools.
 /// Evidence can make a planned operation redundant, but cannot authorize
-/// a different tool or expand the original scope.
+/// a different method or expand the original scope. Web research can refine its query.
 struct QuestionMission: InvestigationMission {
     let guidance = """
     Judge the Ministry's remit. Admit harmless, absurd curiosities with little practical value.

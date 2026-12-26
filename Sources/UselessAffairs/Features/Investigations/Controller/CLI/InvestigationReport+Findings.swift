@@ -9,6 +9,20 @@ extension InvestigationReport {
                     let sequence = assessment.tools.map(\.rawValue).joined(separator: " → ")
                     lines.append("Proposed plan: \(sequence) → review evidence")
                 }
+            case .requested(let query):
+                lines.append("Research query: \(query)")
+            case .received(let evidence):
+                if let evidence {
+                    lines.append("Retrieved \(evidence.sources.count) sources at \(evidence.retrievedAt).")
+                } else {
+                    lines.append("Search outcome unknown. The request was not repeated.")
+                }
+            case .cited(let finding):
+                lines.append("Provisional finding: \(finding.summary)")
+                let sources = progress.sources
+                for id in finding.citations where id > 0 && id <= sources.count {
+                    lines.append("[\(id)] \(sources[id - 1].url)")
+                }
             case .inspected(let count):
                 lines.append("Names containing typographic hyphens: \(count)")
             case .counted(let result):
@@ -18,6 +32,10 @@ extension InvestigationReport {
             case .tallied(let result):
                 lines.append("Most frequent: \(result.leaders.joined(separator: ", ")) (\(result.maximum) of \(investigation.observations.count))")
             case .withheld:
+                if progress.assessment?.usesWeb == true {
+                    lines.append("Finding withheld. Public evidence was insufficient.")
+                    continue
+                }
                 lines.append(progress.leadersChanged == true
                     ? "Title withheld. The choice of counting rule changes the leaders."
                     : "Title withheld. The effect of typographic hyphens remains unresolved.")

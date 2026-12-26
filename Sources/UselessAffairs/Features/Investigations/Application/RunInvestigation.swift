@@ -1,4 +1,6 @@
 enum InvestigationError: Error, Equatable {
+    case invalidQuota
+    case searchBudgetExceeded
     case invalidPlan
     case invalidQuestion
     case invalidObservations
@@ -18,6 +20,7 @@ struct RunInvestigation: Sendable {
     let planner: any InvestigationPlanner
     let store: any InvestigationStore
     let limits: InvestigationLimits
+    var webSearch: (any WebSearch)? = nil
 
     func callAsFunction(_ seed: Investigation, oneStep: Bool = false) async throws -> InvestigationReport {
         try Task.checkCancellation()
@@ -38,6 +41,18 @@ struct RunInvestigation: Sendable {
                 try await store.save(result.progress, in: session)
                 progress = result.progress
                 usage = result.usage
+                // The reservation must be durable before a credit can be spent.
+                // Finish the result checkpoint even in single-decision mode.
+                if case .requested(let query) = progress.steps.last {
+                    guard let webSearch else { throw InvestigationError.invalidPlan }
+                    let evidence = try await watchdog.protect {
+                        try watchdog.checkDeadline()
+                        return try await webSearch.search(query, timeout: ContinuousClock.now.duration(to: deadline))
+                    }
+                    try watchdog.checkDeadline()
+                    progress = InvestigationProgress(steps: progress.steps + [.received(evidence)])
+                    try await store.save(progress, in: session)
+                }
                 if oneStep { break }
             }
         } catch {
@@ -57,6 +72,11 @@ struct RunInvestigation: Sendable {
         let session = watchdog.session
         guard session.investigation.canStart else { throw InvestigationError.noObservations }
         guard progress.actions.count < limits.maximumSteps else { throw InvestigationError.stepLimitReached }
+        // A recovered reservation may already have reached the provider.
+        // Record the unknown outcome without replaying the request.
+        if case .requested = progress.steps.last {
+            return (InvestigationProgress(steps: progress.steps + [.received(nil)]), spent)
+        }
         let calls = progress.actions.count { $0.usesTool }
         let remainingTools = max(0, limits.maximumToolCalls - calls)
         let eligible = session.investigation.allowedActions(in: progress)
@@ -65,10 +85,23 @@ struct RunInvestigation: Sendable {
         }
         guard limits.maximumPlannerDuration > .zero else { throw InvestigationError.plannerTimedOut }
 
-        // Reserve the worst case before a request. If the process dies or usage
-        // is unknown the reservation remains charged across subsequent wakes.
         let allowance = planner.maximumUsagePerCall
         let reserved = try spent.reserving(allowance, within: limits.maximumModelUsage)
+        // Failed attempts can leave less capacity than the step count suggests.
+        // Keep one full model call for evaluating any newly purchased evidence.
+        let canReview = (try? reserved.reserving(allowance, within: limits.maximumModelUsage)) != nil
+        var searchCredits = 0
+        if canReview, progress.assessment?.usesWeb == true, eligible.contains(.searchWeb),
+           remainingTools > 0, limits.maximumSteps - progress.actions.count >= 3 {
+            guard let webSearch else { throw InvestigationError.invalidPlan }
+            let quota = try await webSearch.quota(timeout: ContinuousClock.now.duration(to: watchdog.deadline))
+            try watchdog.checkDeadline()
+            searchCredits = try await store.reconcile(quota, in: session)
+            if searchCredits == 0 && progress.sources.isEmpty { throw InvestigationError.searchBudgetExceeded }
+        }
+
+        // Reserve the worst case before a request. If the process dies or usage
+        // is unknown the reservation remains charged across subsequent wakes.
         if reserved != spent {
             try await store.updateUsage(from: spent, to: reserved, in: session)
         }
@@ -79,7 +112,8 @@ struct RunInvestigation: Sendable {
             remainingExecutionDuration: ContinuousClock.now.duration(to: watchdog.deadline),
             remainingSteps: limits.maximumSteps - progress.actions.count,
             remainingToolCalls: remainingTools,
-            remainingModelUsage: try limits.maximumModelUsage.subtracting(spent)
+            remainingModelUsage: try limits.maximumModelUsage.subtracting(spent),
+            searchCredits: searchCredits
         )
         guard budget.remainingExecutionDuration > .zero else { throw InvestigationError.executionTimedOut }
         let plan = InvestigationPlan(session.investigation, progress: progress, budget: budget)
@@ -95,7 +129,13 @@ struct RunInvestigation: Sendable {
         }
 
         let step: InvestigationStep
-        if decision.action == .assessQuestion {
+        if decision.action == .searchWeb {
+            guard let query = decision.query, webSearch != nil else { throw InvestigationError.invalidPlan }
+            step = .requested(query)
+        } else if decision.action == .citeSources {
+            guard let finding = decision.finding else { throw InvestigationError.invalidPlan }
+            step = .cited(finding)
+        } else if decision.action == .assessQuestion {
             guard let assessment = decision.assessment else { throw InvestigationError.invalidPlan }
             try session.investigation.validate(assessment, budget: budget)
             step = .assessed(assessment, hasObservations: !session.investigation.observations.isEmpty)
@@ -103,6 +143,7 @@ struct RunInvestigation: Sendable {
             let mission = session.investigation.mission(for: progress)
             step = try mission.execute(decision.action, on: session.investigation.observations)
         }
+        guard progress.acceptsWebEvidence(step) else { throw InvestigationError.invalidPlan }
         return (InvestigationProgress(steps: progress.steps + [step]), charged)
     }
 }

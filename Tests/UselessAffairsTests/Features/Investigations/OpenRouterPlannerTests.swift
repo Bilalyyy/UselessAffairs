@@ -31,14 +31,14 @@ struct OpenRouterPlannerTests {
 
     private func planner(
         model: String = model,
-        send: @escaping OpenRouterTransport.Send = { _, _ in
+        send: @escaping SpriteTransport.Send = { _, _ in
             Issue.record("Unexpected network attempt")
             return (500, Data())
         }
     ) throws -> OpenRouterPlanner {
         try OpenRouterPlanner(
-            model: model, connector: SpriteOpenRouterConnector(discovery: Self.discovery()),
-            transport: OpenRouterTransport(send: send)
+            model: model, connector: SpriteGateway(discovery: Self.discovery()),
+            transport: SpriteTransport(send: send)
         )
     }
 
@@ -83,7 +83,7 @@ struct OpenRouterPlannerTests {
             #"{"verdict":"admit","reason":"Test","tools":["conclude"]}"#
         ] {
             let adapter = try planner { _, _ in (200, try Self.response(action: "assessQuestion", arguments: arguments)) }
-            await #expect(throws: OpenRouterError.invalidToolCall) {
+            await #expect(throws: ConnectorError.invalidToolCall) {
                 try await adapter.nextAction(for: context, budget: budget())
             }
         }
@@ -91,13 +91,13 @@ struct OpenRouterPlannerTests {
 
     @Test func resolvesOnlyConnectedInternalGateways() throws {
         for base in [Self.base, Self.base + "/", Self.base + "/api/v1"] {
-            let connector = try SpriteOpenRouterConnector(discovery: Self.discovery(base: base))
+            let connector = try SpriteGateway(discovery: Self.discovery(base: base))
             #expect(connector.endpoint == Self.base + "/api/v1/chat/completions")
         }
-        let short = try SpriteOpenRouterConnector(discovery: Self.discovery(snippet: "POST /chat/completions"))
+        let short = try SpriteGateway(discovery: Self.discovery(snippet: "POST /chat/completions"))
         #expect(short.endpoint == Self.base + "/chat/completions")
         for json in ["{}", "{\"match\":\"restricted\"}", Self.discovery().replacingOccurrences(of: "openrouter", with: "other")] {
-            #expect(throws: OpenRouterError.connectorUnavailable) { try SpriteOpenRouterConnector(discovery: json) }
+            #expect(throws: ConnectorError.connectorUnavailable) { try SpriteGateway(discovery: json) }
         }
         for url in [
             "http://%73prite.internal/v1/gateway/openrouter/test",
@@ -105,8 +105,8 @@ struct OpenRouterPlannerTests {
             "http://sprite.internal.evil.invalid/v1/gateway/test", Self.base + "?key=x",
             Self.base + "/../other", Self.base + "/%2e%2e/other", "http://user@sprite.internal/v1/gateway/test"
         ] {
-            #expect(throws: OpenRouterError.unsupportedGateway) {
-                try SpriteOpenRouterConnector(discovery: Self.discovery(base: url))
+            #expect(throws: ConnectorError.unsupportedGateway) {
+                try SpriteGateway(discovery: Self.discovery(base: url))
             }
         }
     }
@@ -134,13 +134,13 @@ struct OpenRouterPlannerTests {
 
     @Test func refusesPaidRoutesOversizePromptsAndInsufficientAllowance() async throws {
         for name in ["owner/paid", "openrouter/auto", "a/b:free:other", "a/b:free,other/model:free"] {
-            #expect(throws: OpenRouterError.freeModelRequired) { try planner(model: name) }
+            #expect(throws: ConnectorError.freeModelRequired) { try planner(model: name) }
         }
         let adapter = try planner()
         await #expect(throws: InvestigationError.modelBudgetExceeded) {
             try await adapter.nextAction(for: plan(), budget: budget(tokens: 4095))
         }
-        await #expect(throws: OpenRouterError.requestTooLarge) {
+        await #expect(throws: ConnectorError.requestTooLarge) {
             try await adapter.nextAction(for: plan(question: String(repeating: "X", count: 4000)), budget: budget())
         }
     }
@@ -171,7 +171,7 @@ struct OpenRouterPlannerTests {
         }
         let body = try JSONSerialization.data(withJSONObject: payload)
         let adapter = try planner { _, _ in (200, body) }
-        await #expect(throws: OpenRouterError.invalidResponse) {
+        await #expect(throws: ConnectorError.invalidResponse) {
             try await adapter.nextAction(for: plan(), budget: budget())
         }
     }
@@ -182,7 +182,7 @@ struct OpenRouterPlannerTests {
             Self.response(arguments: "{\"path\":\"file\"}"), Self.response(count: 0), Self.response(count: 2)
         ] {
             let adapter = try planner { _, _ in (200, body) }
-            await #expect(throws: OpenRouterError.invalidToolCall) {
+            await #expect(throws: ConnectorError.invalidToolCall) {
                 try await adapter.nextAction(for: plan(), budget: budget())
             }
         }
@@ -193,7 +193,7 @@ struct OpenRouterPlannerTests {
             }
         }
         let malformed = try planner { _, _ in (200, Data("{}".utf8)) }
-        await #expect(throws: OpenRouterError.invalidResponse) {
+        await #expect(throws: ConnectorError.invalidResponse) {
             try await malformed.nextAction(for: plan(), budget: budget())
         }
     }
@@ -201,7 +201,7 @@ struct OpenRouterPlannerTests {
     @Test(arguments: [302, 401, 403, 429, 503])
     func failsClosedOnGatewayErrors(status: Int) async throws {
         let adapter = try planner { _, _ in (status, Data("untrusted response".utf8)) }
-        await #expect(throws: OpenRouterError.gatewayStatus(status)) {
+        await #expect(throws: ConnectorError.gatewayStatus(status)) {
             try await adapter.nextAction(for: plan(), budget: budget())
         }
     }
@@ -212,7 +212,7 @@ struct OpenRouterPlannerTests {
             try await cancelled.nextAction(for: plan(), budget: budget())
         }
         let unavailable = try planner { _, _ in throw URLError(.cannotConnectToHost) }
-        await #expect(throws: OpenRouterError.transportFailure) {
+        await #expect(throws: ConnectorError.transportFailure) {
             try await unavailable.nextAction(for: plan(), budget: budget())
         }
     }
@@ -224,7 +224,7 @@ struct OpenRouterPlannerTests {
             let adapter = try planner { _, _ in (200, Data("{}".utf8)) }
             let limits = InvestigationLimits(maximumModelUsage: adapter.maximumUsagePerCall)
             let run = RunInvestigation(planner: adapter, store: store, limits: limits)
-            await #expect(throws: OpenRouterError.invalidResponse) { try await run(.sample) }
+            await #expect(throws: ConnectorError.invalidResponse) { try await run(.sample) }
             await #expect(throws: InvestigationError.modelBudgetExceeded) { try await run(.sample) }
             let saved = try await store.acquire(.sample)
             #expect(saved.progress == .pending)
@@ -324,6 +324,89 @@ struct OpenRouterPlannerTests {
             #expect(report.progress.isComplete)
             let session = try await store.acquire(.sample)
             #expect(session.modelUsage == ModelUsage(tokens: 246, microUSD: 0))
+        }
+    }
+}
+
+extension OpenRouterPlannerTests {
+    @Test func fullWebContextFitsTheRequestAndPreservesSourceIDs() throws {
+        var seed = try QuestionSnapshot.make(question: String(repeating: "q", count: 480), observations: [])
+        seed.webEnabled = true
+        let assessment = QuestionAssessment(verdict: .admit, reason: "Test", tools: [.searchWeb])
+        let adapter = try OpenRouterPlanner(
+            model: Self.model, connector: SpriteGateway(discovery: Self.discovery()),
+            transport: SpriteTransport { _, _ in throw ConnectorError.transportFailure }, research: true
+        )
+        let capacity = InvestigationBudget(
+            limits: .init(maximumSteps: 52), remainingExecutionDuration: .seconds(800),
+            remainingSteps: 3, remainingToolCalls: 2, remainingModelUsage: OpenRouterPlanner.researchAllowance
+        )
+        var steps: [InvestigationStep] = [.assessed(assessment, hasObservations: false)]
+        for round in 1...25 {
+            let sources = (1...2).map { index in
+                SearchSource(url: "https://example.org/\(round)/\(index)", excerpt: String(repeating: "été ", count: 60))
+            }
+            steps += [.requested("round \(round)"), .received(.init(retrievedAt: Date(), sources: sources))]
+            let plan = InvestigationPlan(seed, progress: .init(steps: steps), budget: capacity)
+            let request = try adapter.makeRequest(plan: plan, budget: capacity)
+            #expect(request.count <= 15_360)
+            let body = try #require(JSONSerialization.jsonObject(with: request) as? [String: Any])
+            let messages = try #require(body["messages"] as? [[String: String]])
+            let content = try #require(messages.last?["content"])
+            let data = try #require(JSONSerialization.jsonObject(with: Data(content.utf8)) as? [String: Any])
+            let rows = try #require(data["sources"] as? [[String: Any]])
+            #expect(rows.compactMap { $0["id"] as? Int } == Array(1...(round * 2)))
+        }
+    }
+
+    @Test func adaptsSearchAfterAnEmptyResultAndCitesOnlyReturnedEvidence() async throws {
+        try await withApp(configure: configure) { app in
+            try await app.autoMigrate()
+            let store = FluentInvestigationStore(database: app.db)
+            var seed = try QuestionSnapshot.make(question: "Do clouds wear hats?", observations: [])
+            seed.webEnabled = true
+            let limits = InvestigationLimits(maximumSteps: 6, maximumModelUsage: OpenRouterPlanner.caseAllowance)
+            let discovery = """
+            {"match":"connected","connector":{"provider":"tavily","gateway_base_url":"http://sprite.internal/v1/gateway/tavily/test"}}
+            """
+            let path = [
+                ("assessQuestion", #"{"verdict":"admit","reason":"Ceremonial.","tools":["searchWeb"]}"#),
+                ("searchWeb", #"{"query":"cloud hats"}"#),
+                ("searchWeb", #"{"query":"pileus cloud formation"}"#),
+                ("citeSources", #"{"summary":"Pileus clouds resemble hats.","citations":[1]}"#)
+            ]
+            for (index, (action, arguments)) in path.enumerated() {
+                let adapter = try planner { _, _ in (200, try Self.response(action: action, arguments: arguments)) }
+                let search = try TavilySearch(discovery: discovery, transport: SpriteTransport { request, _ in
+                    if request.method == .GET { return (200, WebResearchTests.usage) }
+                    #expect(index == 1 || index == 2)
+                    let result = #"{"results":[{"url":"https://example.org/pileus","content":"Cap cloud"}]}"#
+                    return (200, Data((index == 1 ? #"{"results":[]}"# : result).utf8))
+                })
+                let run = RunInvestigation(planner: adapter, store: store, limits: limits, webSearch: search)
+                let report = try await run(seed, oneStep: true)
+                let progress = report.progress
+                #expect(progress.isComplete == (index == 3))
+                if index == 1 {
+                    #expect(progress.sources.isEmpty)
+                    #expect(seed.allowedActions(in: progress).contains(.searchWeb))
+                }
+                if index == 2 {
+                    #expect(progress.queries == ["cloud hats", "pileus cloud formation"])
+                    #expect(!InvestigationPlan(seed, progress: progress, budget: budget()).choices.contains(.searchWeb))
+                    let context = InvestigationPlan(seed, progress: progress, budget: budget())
+                    let text = String(decoding: try adapter.makeRequest(plan: context, budget: budget()), as: UTF8.self)
+                    #expect(text.contains("Cap cloud"))
+                    #expect(!text.contains("https://example.org"))
+                }
+                if index == 3 {
+                    #expect(report.findings.contains("[1] https://example.org/pileus"))
+                    let replay = try await run(seed)
+                    #expect(replay.previousStepCount == 6)
+                }
+            }
+            let saved = try await store.acquire(seed)
+            #expect(saved.modelUsage.tokens == 492)
         }
     }
 }

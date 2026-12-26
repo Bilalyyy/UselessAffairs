@@ -2,6 +2,18 @@ struct PlannerDecision: Sendable {
     let action: InvestigationAction
     let usage: ModelUsage
     let assessment: QuestionAssessment?
+    private(set) var query: String?
+    private(set) var finding: WebFinding?
+
+    init(query: String, usage: ModelUsage) {
+        self.init(.searchWeb, usage: usage)
+        self.query = query
+    }
+
+    init(finding: WebFinding, usage: ModelUsage) {
+        self.init(.citeSources, usage: usage)
+        self.finding = finding
+    }
 
     init(_ action: InvestigationAction, usage: ModelUsage = .zero) {
         self.assessment = nil

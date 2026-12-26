@@ -35,12 +35,8 @@ struct InvestigationLimits: Sendable {
 /// the policy and current allowances in their request and enforce the call cap.
 struct InvestigationBudget: Sendable {
     let policy = """
-    All limits are ceilings, never targets. Conclude as soon as reliable evidence
-    supports a decision. Only request work that serves a clear purpose. Avoid
-    redundant calls and unnecessary reasoning. Prefer the least expensive reliable
-    approach. As time runs short, prioritize essential checks and avoid starting
-    work that cannot finish in time. Never sacrifice accuracy to save resources.
-    Unused capacity is welcome.
+    Limits are ceilings, never targets. Stop once evidence suffices. Prefer low-cost
+    reliable checks. Avoid redundant work or calls that cannot finish in time.
     """
 
     let limits: InvestigationLimits
@@ -48,6 +44,7 @@ struct InvestigationBudget: Sendable {
     let remainingSteps: Int
     let remainingToolCalls: Int
     let remainingModelUsage: ModelUsage
+    var searchCredits: Int = ResearchBudget.maximumCredits
 
     var maximumCallDuration: Duration {
         min(limits.maximumPlannerDuration, remainingExecutionDuration)

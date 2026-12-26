@@ -8,7 +8,7 @@ struct InvestigateCommand: AsyncCommand {
     private enum CommandError: Error { case invalidSample }
 
     struct Signature: CommandSignature {
-        @Flag(name: "one-step", help: "Stop after committing one new action.")
+        @Flag(name: "one-step", help: "Stop after one decision and its evidence checkpoint.")
         var oneStep: Bool
 
         @Flag(name: "disputed", help: "Review a separate case with conflicting hyphen conventions.")
@@ -17,21 +17,28 @@ struct InvestigateCommand: AsyncCommand {
         @Option(name: "sample", help: "Select hyphens (default) or umbrellas.")
         var sample: String?
 
-        @Option(name: "question", help: "Assess a public, non-sensitive question and propose a local investigation.")
+        @Option(name: "question", help: "Assess a public, non-sensitive question and propose an investigation.")
         var question: String?
 
         @Option(name: "observations", help: "A JSON array of strings, one observation per entry.")
         var observations: String?
+
+        @Flag(name: "tavily", help: "Allow public searches for a question with OpenRouter.")
+        var tavily: Bool
 
         @Option(name: "openrouter", help: "Use a specific owner/model:free through the Sprite connector.")
         var openRouter: String?
     }
 
     let help = "Start or resume an investigation without publishing a decree."
-    let makeInvestigation: @Sendable (String?, Selection) throws -> (RunInvestigation, Investigation)
+    let makeInvestigation: @Sendable (String?, Selection, Bool) throws -> (RunInvestigation, Investigation)
 
     func run(using context: CommandContext, signature: Signature) async throws {
         let console = context.console
+        guard !signature.tavily || (signature.openRouter != nil && signature.question != nil) else {
+            console.error("--tavily requires --openrouter and --question.")
+            throw InvestigationError.invalidQuestion
+        }
         let selection: Selection
         if let question = signature.question {
             guard signature.sample == nil, !signature.disputed else { throw CommandError.invalidSample }
@@ -53,7 +60,7 @@ struct InvestigateCommand: AsyncCommand {
             default: throw CommandError.invalidSample
             }
         }
-        let (investigate, investigation) = try makeInvestigation(signature.openRouter, selection)
+        let (investigate, investigation) = try makeInvestigation(signature.openRouter, selection, signature.tavily)
         let mode = signature.openRouter == nil ? "Offline rules" : "OpenRouter via Fly Sprites"
         console.info("\(mode) — no publication")
         let report: InvestigationReport
@@ -66,6 +73,8 @@ struct InvestigateCommand: AsyncCommand {
             switch error {
             case .executionTimedOut, .plannerTimedOut:
                 console.warning("Time limit reached. Run investigate to resume from the last checkpoint.")
+            case .searchBudgetExceeded:
+                console.warning("No search credits available today. Resume after the next UTC budget refresh.")
             case .modelBudgetExceeded, .toolLimitReached, .stepLimitReached:
                 console.warning("Case budget exhausted. Review the limits before retrying.")
             case .leaseLost:
@@ -85,10 +94,10 @@ struct InvestigateCommand: AsyncCommand {
         for line in report.findings { console.print(line) }
         if let assessment = report.progress.assessment, assessment.verdict == .admit {
             if assessment.tools.isEmpty {
-                console.info("No compatible local method. No finding issued.")
+                console.info("No compatible method. No finding issued.")
                 return
             }
-            if report.investigation.observations.isEmpty {
+            if !assessment.usesWeb && report.investigation.observations.isEmpty {
                 console.info("Evidence required. Submit the question with --observations to open a sourced case.")
                 return
             }

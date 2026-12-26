@@ -1,7 +1,7 @@
 import Foundation
 
 // Errors must never include discovery output, gateway URLs or provider payloads.
-enum OpenRouterError: Error, Equatable {
+enum ConnectorError: Error, Equatable {
     case connectorUnavailable
     case unsupportedGateway
     case freeModelRequired
@@ -12,7 +12,7 @@ enum OpenRouterError: Error, Equatable {
     case invalidToolCall
 }
 
-struct SpriteOpenRouterConnector: Sendable {
+struct SpriteGateway: Sendable {
     private struct Discovery: Decodable {
         struct Connector: Decodable {
             let provider: String?
@@ -24,13 +24,17 @@ struct SpriteOpenRouterConnector: Sendable {
     }
 
     let endpoint: String
+    let provider: Provider
 
-    init(discovery: String) throws {
+    enum Provider: String { case openrouter, tavily }
+
+    init(discovery: String, provider: Provider = .openrouter) throws {
+        self.provider = provider
         guard discovery.utf8.count <= 65_536,
               let result = try? JSONDecoder().decode(Discovery.self, from: Data(discovery.utf8)),
               result.match == "connected", let connector = result.connector,
-              connector.provider == nil || connector.provider == "openrouter" else {
-            throw OpenRouterError.connectorUnavailable
+              connector.provider == nil || connector.provider == provider.rawValue else {
+            throw ConnectorError.connectorUnavailable
         }
 
         // Accept only the Sprite's internal gateway. Treat the usage example as
@@ -43,13 +47,17 @@ struct SpriteOpenRouterConnector: Sendable {
               base == "\(scheme)://sprite.internal\(url.percentEncodedPath)",
               url.path.hasPrefix("/v1/gateway/"), url.path.count > "/v1/gateway/".count,
               !url.path.contains("//"),
-              connector.provider == "openrouter" || url.path.split(separator: "/").contains("openrouter"),
+              connector.provider == provider.rawValue || url.path.split(separator: "/").contains(Substring(provider.rawValue)),
               url.percentEncodedPath.wholeMatch(of: /[A-Za-z0-9_\/.~-]+/) != nil,
               !url.path.split(separator: "/").contains(where: { $0 == "." || $0 == ".." }) else {
-            throw OpenRouterError.unsupportedGateway
+            throw ConnectorError.unsupportedGateway
         }
 
         let root = base.hasSuffix("/") ? String(base.dropLast()) : base
+        if provider == .tavily {
+            endpoint = root + "/search"
+            return
+        }
         let suffix = root.hasSuffix("/api/v1") ? "/chat/completions" : "/api/v1/chat/completions"
         if let example = connector.usage_snippet, example.contains("/chat/completions"),
            !example.contains("/api/v1/chat/completions") {

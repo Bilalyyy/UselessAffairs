@@ -17,10 +17,11 @@ func configure(_ app: Application) async throws {
     app.migrations.add(CreatePublishedDecrees())
     app.migrations.add(CreateInvestigations())
     app.migrations.add(AddInvestigationUsage())
+    app.migrations.add(CreateResearchBudgets())
 
     let store = FluentInvestigationStore(database: app.db)
     app.http.client.configuration.redirectConfiguration = .disallow
-    let command = InvestigateCommand { [client = app.http.client.shared] model, selection in
+    let command = InvestigateCommand { [client = app.http.client.shared] model, selection, tavily in
         let sample: Investigation = switch selection {
         case .hyphens: .sample
         case .disputed: .disputedSample
@@ -35,18 +36,35 @@ func configure(_ app: Application) async throws {
             return (RunInvestigation(planner: OfflineInvestigationPlanner(), store: store, limits: limits), sample)
         }
         guard let discovery = Environment.get("MUA_SPRITE_DISCOVERY") else {
-            throw OpenRouterError.connectorUnavailable
+            throw ConnectorError.connectorUnavailable
+        }
+        let transport = SpriteTransport(client: client)
+        let search: TavilySearch?
+        if tavily {
+            guard let data = Environment.get("MUA_TAVILY_DISCOVERY") else {
+                throw ConnectorError.connectorUnavailable
+            }
+            search = try TavilySearch(discovery: data, transport: transport)
+        } else {
+            search = nil
         }
         let planner = try OpenRouterPlanner(
-            model: model, connector: SpriteOpenRouterConnector(discovery: discovery),
-            transport: OpenRouterTransport(client: client)
+            model: model, connector: SpriteGateway(discovery: discovery),
+            transport: transport, research: tavily
         )
         limits.maximumModelUsage = OpenRouterPlanner.caseAllowance
+        if tavily {
+            // Intake and a final decision surround one pair of checkpoints per search.
+            limits.maximumModelUsage = OpenRouterPlanner.researchAllowance
+            limits.maximumToolCalls = ResearchBudget.maximumCredits
+            limits.maximumSteps = 2 + 2 * WebResearchMission.maximumSearches
+        }
         let connected = Investigation(
-            id: "\(sample.id)-openrouter-\(planner.model)", question: sample.question,
-            source: sample.source, observations: sample.observations, method: sample.method, objection: sample.objection
+            id: "\(sample.id)-openrouter-\(planner.model)\(search == nil ? "" : ":tavily")", question: sample.question,
+            source: sample.source, observations: sample.observations, method: sample.method,
+            webEnabled: search == nil ? nil : true, objection: sample.objection
         )
-        return (RunInvestigation(planner: planner, store: store, limits: limits), connected)
+        return (RunInvestigation(planner: planner, store: store, limits: limits, webSearch: search), connected)
     }
     app.asyncCommands.use(command, as: "investigate")
 

@@ -7,6 +7,7 @@ struct InvestigationSession: Sendable {
 
 protocol InvestigationStore: Sendable {
     var heartbeatInterval: Duration { get }
+    func reconcile(_ quota: SearchQuota, in session: InvestigationSession) async throws -> Int
     func renew(_ session: InvestigationSession) async throws
     func updateUsage(from expected: ModelUsage, to usage: ModelUsage, in session: InvestigationSession) async throws
 

@@ -51,10 +51,39 @@ struct FluentInvestigationStore: InvestigationStore {
         }
     }
 
+    // Both case and account reservations use the same short SQLite transaction.
+    // Read the provider before entering this transaction, never during a retry.
+    private func updateBudget(
+        on db: any Database, _ change: (inout ResearchBudget, BudgetPeriod) throws -> Void
+    ) async throws -> Int {
+        let period = BudgetPeriod(Date(timeIntervalSince1970: now()))
+        let existing = try await ResearchBudgetRecord.find(period.month, on: db)
+        let record = existing ?? ResearchBudgetRecord()
+        var budget = existing?.ledger ?? ResearchBudget()
+        try budget.start(period)
+        try change(&budget, period)
+        record.id = period.month
+        record.ledger = budget
+        try await record.save(on: db)
+        return budget.remaining(period)
+    }
+
+    func reconcile(_ quota: SearchQuota, in session: InvestigationSession) async throws -> Int {
+        try await transaction { db in
+            _ = try await ownedRecord(session, on: db)
+            return try await updateBudget(on: db) { budget, _ in budget.reconcile(quota) }
+        }
+    }
+
     func updateUsage(from expected: ModelUsage, to usage: ModelUsage, in session: InvestigationSession) async throws {
         try await transaction { db in
             let record = try await ownedRecord(session, on: db, including: .usage)
             guard (record.modelUsage ?? .zero) == expected else { throw InvestigationError.leaseLost }
+            // Settlement only reduces the token reservation. Each outgoing
+            // model attempt counts once even if the response is lost.
+            if usage.tokens > expected.tokens {
+                _ = try await updateBudget(on: db) { budget, _ in try budget.reserveModelCall() }
+            }
             record.modelUsage = usage
             try await record.update(on: db)
         }
@@ -89,6 +118,9 @@ struct FluentInvestigationStore: InvestigationStore {
             let record = try await ownedRecord(session, on: db, including: .progress)
             guard record.progress.canAdvance(to: progress, for: session.investigation) else {
                 throw InvestigationError.invalidCheckpoint
+            }
+            if case .requested = progress.steps.last {
+                _ = try await updateBudget(on: db) { budget, period in try budget.reserveSearch(period) }
             }
             record.progress = progress
             record.leaseUntil = progress.isComplete ? 0 : now() + leaseDuration

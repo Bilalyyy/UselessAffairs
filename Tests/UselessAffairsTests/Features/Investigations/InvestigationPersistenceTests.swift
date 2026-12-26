@@ -152,3 +152,55 @@ struct InvestigationPersistenceTests {
         }
     }
 }
+
+extension InvestigationPersistenceTests {
+    @Test func upgradeAndReopenPreserveBothTheSearchAndItsDebit() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let path = directory.appendingPathComponent("budget.sqlite").path
+        let seed = Investigation(id: "web", question: "Cloud hats?", source: "Test", observations: [],
+                                 method: .question, webEnabled: true)
+        let assessment = QuestionAssessment(verdict: .admit, reason: "Ceremonial.", tools: [.searchWeb])
+        let intake = InvestigationStep.assessed(assessment, hasObservations: false)
+        let quota = try SearchQuota(limit: 1000, used: 0, keyLimit: nil, keyUsed: 0)
+        let date = try Date("2027-01-01T12:00:00Z", strategy: .iso8601)
+
+        func open(_ app: Application) async throws {
+            app.databases.use(.sqlite(.file(path)), as: .sqlite)
+            app.migrations.add(CreateInvestigations())
+            app.migrations.add(AddInvestigationUsage())
+            try await app.autoMigrate()
+        }
+
+        try await withApp(configure: open) { app in
+            let store = FluentInvestigationStore(database: app.db, now: { date.timeIntervalSince1970 })
+            let session = try await store.acquire(seed)
+            try await store.save(.init(steps: [intake]), in: session)
+            try await store.release(session)
+        }
+
+        try await withApp(configure: open) { app in
+            app.migrations.add(CreateResearchBudgets())
+            try await app.autoMigrate()
+            let store = FluentInvestigationStore(database: app.db, now: { date.timeIntervalSince1970 })
+            let session = try await store.acquire(seed)
+            #expect(session.progress.steps == [intake])
+            let capacity = try await store.reconcile(quota, in: session)
+            #expect(capacity == 29)
+            try await store.save(.init(steps: [intake, .requested("cloud hats")]), in: session)
+            try await store.release(session)
+        }
+
+        try await withApp(configure: open) { app in
+            app.migrations.add(CreateResearchBudgets())
+            try await app.autoMigrate()
+            let store = FluentInvestigationStore(database: app.db, now: { date.timeIntervalSince1970 })
+            let session = try await store.acquire(seed)
+            #expect(session.progress.queries == ["cloud hats"])
+            let capacity = try await store.reconcile(quota, in: session)
+            #expect(capacity == 28)
+            try await store.release(session)
+        }
+    }
+}

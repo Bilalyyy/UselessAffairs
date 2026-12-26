@@ -7,6 +7,7 @@ enum InvestigationMethod: String, Codable, Sendable {
 extension Investigation {
     func mission(for progress: InvestigationProgress) -> any InvestigationMission {
         guard method == .question, let assessment = progress.assessment else { return mission }
+        if assessment.usesWeb { return WebResearchMission() }
         switch assessment.method {
         case .frequency: return FrequencyMission()
         case .hyphens: return HyphenMission(review: assessment.requiresReview)
@@ -16,7 +17,7 @@ extension Investigation {
 
     func allowedActions(in progress: InvestigationProgress) -> [InvestigationAction] {
         let eligible = mission(for: progress).eligibleActions(in: progress)
-        guard let assessment = progress.assessment else { return eligible }
+        guard let assessment = progress.assessment, !assessment.usesWeb else { return eligible }
         let remaining = assessment.tools.filter { !progress.actions.contains($0) }
         if let next = remaining.first(where: eligible.contains) { return [next] }
         return eligible.filter { !$0.usesTool }
@@ -50,6 +51,9 @@ extension InvestigationMission {
 extension InvestigationAction {
     var description: String {
         switch self {
+        case .searchWeb: "Search public sources with a new query."
+        case .citeSources: "Give a tentative finding with source IDs."
+        case .recordSearch: "Record the gateway response."
         case .assessQuestion: "Assess the question and propose an ordered plan."
         case .inspectNames: "Check how many names use typographic hyphens."
         case .countHyphens: "Rank names using ASCII hyphens only."

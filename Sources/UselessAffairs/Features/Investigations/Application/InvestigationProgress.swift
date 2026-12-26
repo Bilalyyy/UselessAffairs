@@ -1,6 +1,9 @@
 /// Each committed event carries its own evidence. A verdict refers to the
 /// existing rankings and cannot substitute a new winner.
 enum InvestigationStep: Codable, Equatable, Sendable {
+    case requested(String)
+    case received(SearchEvidence?)
+    case cited(WebFinding)
     case assessed(QuestionAssessment, hasObservations: Bool)
     case tallied(Ranking)
     case inspected(variantNames: Int)
@@ -11,6 +14,9 @@ enum InvestigationStep: Codable, Equatable, Sendable {
 
     var action: InvestigationAction {
         switch self {
+        case .requested: .searchWeb
+        case .received: .recordSearch
+        case .cited: .citeSources
         case .assessed: .assessQuestion
         case .tallied: .tallyCategories
         case .inspected: .inspectNames
@@ -34,8 +40,8 @@ struct InvestigationProgress: Codable, Equatable, Sendable {
 
     var isComplete: Bool {
         switch steps.last {
-        case .concluded, .withheld: true
-        case .assessed(let result, let hasObservations): !hasObservations || result.tools.isEmpty
+        case .cited, .concluded, .withheld: true
+        case .assessed(let result, let hasObservations): (!hasObservations && !result.usesWeb) || result.tools.isEmpty
         default: false
         }
     }
@@ -65,9 +71,11 @@ struct InvestigationProgress: Codable, Equatable, Sendable {
         guard next.steps.count == steps.count + 1, next.steps.starts(with: steps),
               let action = next.actions.last else { return false }
         if case .assessed(let assessment, let hasObservations) = next.steps.last {
-            guard hasObservations == !investigation.observations.isEmpty,
+            guard !assessment.usesWeb || investigation.webEnabled == true,
+                  hasObservations == !investigation.observations.isEmpty,
                   (try? assessment.validate()) != nil else { return false }
         }
+        if let step = next.steps.last, !acceptsWebEvidence(step) { return false }
         return !isComplete && investigation.allowedActions(in: self).contains(action)
     }
 

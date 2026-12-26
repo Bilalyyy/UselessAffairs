@@ -19,7 +19,7 @@ struct QuestionAssessment: Codable, Equatable, Sendable {
               Set(tools).count == tools.count,
               tools.allSatisfy(Self.catalog.contains) else { throw InvestigationError.invalidPlan }
         guard !tools.isEmpty else { return }
-        if tools.contains(.tallyCategories) {
+        if tools.contains(.searchWeb) || tools.contains(.tallyCategories) {
             guard tools.count == 1 else { throw InvestigationError.invalidPlan }
         } else {
             // Inspection alone cannot decide a ranking. Comparisons need a
@@ -31,7 +31,7 @@ struct QuestionAssessment: Codable, Equatable, Sendable {
         }
     }
 
-    static let catalog: [InvestigationAction] = [.tallyCategories, .inspectNames, .countHyphens, .compareHyphens]
+    static let catalog: [InvestigationAction] = [.searchWeb, .tallyCategories, .inspectNames, .countHyphens, .compareHyphens]
 
     static func isPlainText(_ value: String, maximumBytes: Int) -> Bool {
         value.utf8.count <= maximumBytes &&
@@ -39,8 +39,10 @@ struct QuestionAssessment: Codable, Equatable, Sendable {
         value.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil
     }
 
+    var usesWeb: Bool { tools == [.searchWeb] }
+
     var method: InvestigationMethod? {
-        guard !tools.isEmpty else { return nil }
+        guard !tools.isEmpty, !usesWeb else { return nil }
         return tools.contains(.tallyCategories) ? .frequency : .hyphens
     }
 
@@ -52,9 +54,11 @@ extension Investigation {
 
     func validate(_ assessment: QuestionAssessment, budget: InvestigationBudget) throws {
         try assessment.validate()
-        guard !observations.isEmpty, !assessment.tools.isEmpty else { return }
+        guard !assessment.usesWeb || webEnabled == true else { throw InvestigationError.invalidPlan }
+        guard assessment.usesWeb || !observations.isEmpty, !assessment.tools.isEmpty else { return }
         guard assessment.tools.count <= budget.remainingToolCalls else { throw InvestigationError.toolLimitReached }
-        // Reserve one decision for intake and another for the final finding.
-        guard assessment.tools.count + 2 <= budget.remainingSteps else { throw InvestigationError.stepLimitReached }
+        // Include intake and a finding. Search also needs a result checkpoint.
+        let requiredSteps = 2 + assessment.tools.count + (assessment.usesWeb ? 1 : 0)
+        guard requiredSteps <= budget.remainingSteps else { throw InvestigationError.stepLimitReached }
     }
 }

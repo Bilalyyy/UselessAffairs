@@ -27,9 +27,9 @@ swift run UselessAffairs investigate --question "Which sock color is most common
 swift run UselessAffairs investigate --question "Which sock color is most common?" --observations '["blue","green","blue"]'
 ```
 
-The Ministry admits harmless curiosities with little practical value, declines consequential requests or asks for clarification. Admission and feasibility are separate. Try `--question "Should pigeons have a national anthem?"` without observations. A case can close without a finding if evidence or a suitable tool is missing. The agent cannot fetch external evidence yet.
+The Ministry admits harmless curiosities with little practical value, declines consequential requests or asks for clarification. Admission and feasibility are separate. Try `--question "Should pigeons have a national anthem?"` without observations. A case can close without a finding if evidence or a suitable tool is missing. Enable Tavily explicitly to let the agent seek public evidence.
 
-Offline assessment uses limited English and French keyword rules. On a configured Sprite, pass the same question options to `Scripts/investigate-openrouter "$MUA_MODEL"` for model-based assessment and planning. Both modes can tally categories or inspect and compare hyphen counts. A free question allows up to five steps including assessment and at most three local tool calls.
+Offline assessment uses limited English and French keyword rules. On a configured Sprite, pass the same question options to `Scripts/investigate-openrouter "$MUA_MODEL"` for model-based assessment and planning. Both modes can tally categories or inspect and compare hyphen counts. Without web access, a free question allows up to five steps including assessment and at most three local tool calls.
 
 Use non-sensitive inputs only. Arguments can appear in shell history and process listings. SQLite retains the inputs. The connected planner receives the question and aggregate facts. Raw observations stay local. Questions accept up to 480 UTF-8 bytes and observations accept a JSON array of up to 500 strings of up to 128 bytes each. Changing the question or ordered observations opens a separate case.
 
@@ -94,6 +94,23 @@ Scripts/investigate-openrouter "$MUA_MODEL"
 The script defaults to `./UselessAffairs` for a staged binary. It runs `sprite-env connectors find openrouter` on each invocation and passes the discovery JSON to the CLI via a process-local environment variable. Never log or commit discovery output. The command exits on discovery failure, a rejected route, exhausted allowance or an invalid response. It does not retry with another model.
 
 Append `--disputed` for the review or `--sample umbrellas` for the frequency example. Each model and sample pair has its own persistent case, distinct from the offline case. Reuse the same model to resume. The planner receives the question and a summary of any computed evidence. The counting tool runs locally. No decree is published. See [connector and cost controls](docs/ARCHITECTURE.md#connector-and-cost-controls) for limits and failure handling.
+
+## Optional public research with Tavily
+
+On a Sprite with both OpenRouter and the [Tavily Community API key connector](https://fly.io/sprites/ecosystem/) authorized, enable search for a single question. Use only public topics. Confirm the account has sufficient included credits and billing settings are appropriate before running.
+
+```sh
+Scripts/investigate-openrouter "$MUA_MODEL" --tavily --question "Do clouds wear hats?" --one-step
+Scripts/investigate-openrouter "$MUA_MODEL" --tavily --question "Do clouds wear hats?"
+```
+
+The first invocation assesses the question. The second resumes that case. The planner can choose local analysis, seek evidence online, decline or request clarification. In a web investigation it can refine the search, cite a provisional finding or withhold judgment. The web option creates a distinct case from a local-only submission. Repeat the same options to resume.
+
+Run migrations before enabling research on an existing database. Each case can use up to 25 Tavily credits across restarts and month boundaries. Each basic search costs one credit. A shared daily allowance can reduce that number. The agent should stop as soon as evidence is sufficient.
+
+Allow both `GET /usage` and `POST /search` on the Tavily gateway. SQLite tracks reservations across workers sharing one database. The application sets aside 10% of the included monthly allowance, capped at 1,000 credits before the reserve. It never budgets for pay-as-you-go. Other applications using the account can still spend independently. Disable paid overages at the provider to prevent charges. The launcher discovers both gateways on every invocation. Do not provide API keys to the process.
+
+Tavily receives model-generated queries. OpenRouter receives the four most recent queries, source hosts and short excerpts. The private journal retains the query, retrieval date, source URL and excerpt. Review the sources before relying on a finding. The application checks citation IDs but cannot establish that a source supports the model's interpretation.
 
 ## Optional Docker Compose setup
 
