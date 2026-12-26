@@ -1,27 +1,35 @@
-# UselessAffairs
+# Ministry of Useless Affairs
 
-💧 A project built with the Vapor web framework.
+*Solving problems nobody has.*
 
-## Getting Started
+A fictional institution created for satire. The current Swift application serves a read-only register of the 20 most recently published decrees at `/`. A new database has no entries. Investigation and publication workflows are not yet implemented.
 
-To build the project using the Swift Package Manager, run the following command in the terminal from the root of the project:
-```bash
+## Local development
+
+Use Swift 6.3 or later. Run these commands from the package root so Vapor can locate the templates, assets and database.
+
+```sh
 swift build
+swift run UselessAffairs migrate --yes
+swift run UselessAffairs serve
 ```
 
-To run the project and start the server, use the following command:
-```bash
-swift run
+Open [the register](http://127.0.0.1:8080/). Apply pending migrations before starting the server after a schema change. Local state lives in `runtime/data/ministry.sqlite`. The application leaves the Vapor starter database untouched.
+
+Run `swift test` to exercise the register against isolated SQLite databases. Tests require no external services or credentials.
+
+## Optional Docker Compose setup
+
+```sh
+docker compose build app
+docker compose run --rm migrate
+docker compose up app
 ```
 
-To execute tests, use the following command:
-```bash
-swift test
-```
+The server and migration commands share a named volume. This database is separate from the local Swift database.
 
-### See more
+## Documentation
 
-- [Vapor Website](https://vapor.codes)
-- [Vapor Documentation](https://docs.vapor.codes)
-- [Vapor GitHub](https://github.com/vapor)
-- [Vapor Community maintained packages](https://github.com/vapor-community)
+- [Project brief](docs/PROJECT_BRIEF.md)
+- [Target architecture](docs/ARCHITECTURE.md)
+- [Engineering standards](docs/ENGINEERING.md)

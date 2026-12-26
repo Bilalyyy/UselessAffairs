@@ -72,7 +72,8 @@ Verify that loading or refreshing a page leaves cases unchanged and never contac
 
 ## Swift and persistence
 
-- Prefer immutable value types, explicit identifiers and enums for state. Limit visibility. Use consistent English names and explain the reasoning behind subtle decisions.
+- Prefer immutable value types, explicit identifiers and enums for state. Limit visibility. Use consistent English names.
+- Preserve useful comments and update them as behavior changes. Add comments in English wherever they clarify intent, constraints, trade-offs or operational consequences in code and configuration. Avoid restating what the code already makes clear.
 - Use structured concurrency, propagate cancellation and errors, and respect Sendable. Keep blocking work off NIO event loops. Justify any concurrency check bypass in review. Avoid force unwraps and silently discarded errors in runtime paths.
 - **Use Fluent by default.** Document concrete exceptions in the repository, such as an atomic operation Fluent cannot express or a measured performance gain. Record the limitation, alternative, benefit and regression test. Keep SQL in Data, bind values and allow only approved dynamic identifiers.
 - Version migrations. Test fresh databases and upgrades from the previous version. Define rollback or restore procedures. Bound reads, paginate lists, review indexes and avoid N+1 queries. Keep network calls outside transactions.

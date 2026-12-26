@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Register of Decrees — Ministry of Useless Affairs</title>
+  <link rel="stylesheet" href="/assets/decrees/register.css">
+</head>
+<body>
+  <header>Ministry of Useless Affairs</header>
+  <main>
+    <h1>Register of Decrees</h1>
+    #if(isEmpty):
+      <p>No decrees have been published.</p>
+    #else:
+      <h2>Latest publications</h2>
+      <dl>
+        #for(entry in entries):
+          <dt>#(entry.reference)</dt>
+          <dd>#(entry.title)</dd>
+        #endfor
+      </dl>
+    #endif
+  </main>
+  <footer>The Ministry of Useless Affairs is a fictional institution created for satire.</footer>
+</body>
+</html>

@@ -1,2 +1,15 @@
-.build/
-.swiftpm/
+**
+!Package.swift
+!Package.resolved
+!Sources/
+!Sources/**
+!Tests/
+!Tests/**
+!Resources/
+!Resources/Views/
+!Resources/Views/**
+!Public/
+!Public/assets/
+!Public/assets/**
+**/.env*
+**/.DS_Store

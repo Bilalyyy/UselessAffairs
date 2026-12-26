@@ -1,20 +1,25 @@
-import NIOSSL
 import Fluent
 import FluentSQLiteDriver
+import Foundation
 import Leaf
 import Vapor
 
-/// configures your application
 func configure(_ app: Application) async throws {
-    // uncomment to serve files from /Public folder
-    // app.middleware.use(FileMiddleware(publicDirectory: app.directory.publicDirectory))
-
-    app.databases.use(DatabaseConfigurationFactory.sqlite(.file("db.sqlite")), as: .sqlite)
-
-    app.migrations.add(CreateTodo())
+    if app.environment == .testing {
+        app.databases.use(.sqlite(.memory), as: .sqlite)
+    } else {
+        let directory = URL(fileURLWithPath: app.directory.workingDirectory)
+            .appendingPathComponent("runtime/data", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let path = directory.appendingPathComponent("ministry.sqlite").path
+        app.databases.use(.sqlite(.file(path)), as: .sqlite)
+    }
+    app.migrations.add(CreatePublishedDecrees())
 
     app.views.use(.leaf)
+    app.middleware.use(FileMiddleware(publicDirectory: app.directory.publicDirectory))
 
-    // register routes
-    try routes(app)
+    let reader = FluentPublishedDecreeReader(database: app.db)
+    let register = ReadDecreeRegister(reader: reader)
+    try app.register(collection: DecreeRegisterViewController(readRegister: register))
 }

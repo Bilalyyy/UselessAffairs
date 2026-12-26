@@ -1,0 +1,20 @@
+body {
+  max-width: 60rem;
+  margin: 0 auto;
+  padding: 2rem clamp(1.25rem, 5vw, 4rem);
+  background: #fcfbf7;
+  color: #162c42;
+  font: 1.125rem/1.6 Georgia, serif;
+  overflow-wrap: anywhere;
+}
+header {
+  border-bottom: 3px double currentColor;
+  padding-bottom: 1rem;
+  font-weight: bold;
+}
+main { padding: 3rem 0 5rem; }
+h1 { margin: 0 0 2rem; font-size: clamp(2rem, 6vw, 3.75rem); line-height: 1.1; }
+h2, dt, footer { font: 0.95rem/1.5 system-ui, sans-serif; }
+h2 { text-transform: uppercase; letter-spacing: 0.08em; }
+dt, footer { border-top: 1px solid #a6afb5; padding-top: 1rem; }
+dd { margin: 0.25rem 0 1rem; }

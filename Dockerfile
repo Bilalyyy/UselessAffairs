@@ -81,6 +81,7 @@ COPY --from=build --chown=vapor:vapor /staging /app
 ENV SWIFT_BACKTRACE=enable=yes,sanitize=yes,threads=all,images=all,interactive=no,swift-backtrace=./swift-backtrace-static
 
 # Ensure all further commands run as the vapor user
+RUN install -d -o vapor -g vapor /app/runtime
 USER vapor:vapor
 
 # Let Docker bind to port 8080
