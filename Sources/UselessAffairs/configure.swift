@@ -16,6 +16,9 @@ func configure(_ app: Application) async throws {
     }
     app.migrations.add(CreatePublishedDecrees())
 
+    let agent = RunInvestigation(planner: OfflineInvestigationPlanner(), stepLimit: 2)
+    app.asyncCommands.use(InvestigateCommand(investigate: agent, investigation: .sample), as: "investigate")
+
     app.views.use(.leaf)
     app.middleware.use(FileMiddleware(publicDirectory: app.directory.publicDirectory))
 

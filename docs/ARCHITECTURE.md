@@ -1,8 +1,12 @@
 # Target architecture
 
-The package declares Vapor, Leaf, Fluent and FluentSQLiteDriver. The design below still requires implementation and testing. See the [engineering standards](ENGINEERING.md) for layers, ports, adapters and security controls.
+The package declares Vapor, Leaf, Fluent and FluentSQLiteDriver. The read-only register and an offline investigation are implemented. Scheduled execution, durable case recovery and model access remain design targets. See the [engineering standards](ENGINEERING.md) for layers, ports, adapters and security controls.
 
-## One executable, two proposed commands
+## Current offline agent
+
+The `Investigations` feature keeps `InvestigateCommand` in Controller/CLI. The composition root injects a synthetic case and a `RunInvestigation` use case. Application owns the `InvestigationPlanner` port, the allowed transitions and the deterministic counting tool. Data supplies the offline planner. The planner receives only the question and any computed ranking. The counting tool processes the full list locally. All evidence and action history are scoped to one invocation.
+
+## One executable, two commands
 
 Run one Swift project on a [Sprite 2 with a durable root disk](https://docs.fly.io/sprites/sprites-2/disks). Verify persistence across sleep, restart and cold shutdown. Keep the deployment self-contained, with no secondary Machine or PostgreSQL server.
 
