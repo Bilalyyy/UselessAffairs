@@ -2,7 +2,7 @@
 
 *Solving problems nobody has.*
 
-A fictional institution created for satire. The current Swift application serves a read-only register of the 20 most recently published decrees at `/`. A new database has no entries. The investigation CLI runs an offline sample. Publication is not yet implemented.
+A fictional institution created for satire. The current Swift application serves a read-only register of the 20 most recently published decrees at `/`. A new database has no entries. The investigation CLI runs a synthetic case offline by default and supports an opt-in OpenRouter planner on Sprites 2. Publication is not yet implemented.
 
 ## Local development
 
@@ -42,6 +42,22 @@ The two-step limit applies across runs. After an abrupt exit, an active lease ma
 Limits are ceilings. The agent should finish as soon as the evidence is sufficient. The defaults in `InvestigationLimits` allow 15 minutes per invocation and 5 minutes per planner call, capped by the remaining execution time. The offline case allows two validated steps and one counting tool call. Its model allowance is zero tokens and zero dollars.
 
 A heartbeat extends the lease every 20 seconds during a long step. A timeout stops new work and leaves the last committed checkpoint available. An exhausted case budget carries over to the next invocation. See [lease and budget enforcement](docs/ARCHITECTURE.md#lease-and-budget-enforcement).
+
+## Optional OpenRouter planner on Sprites 2
+
+The [Fly connector](https://docs.fly.io/sprites/sprites-2/connectors) must already be connected and scoped to this Sprite and the OpenRouter chat completions endpoint. Keep credentials in the connector. Choose an explicit [tool-capable model](https://openrouter.ai/models?supported_parameters=tools) with an ID ending in `:free`. No default model or paid fallback is configured.
+
+From the package root **inside the Sprite**, with migrations applied, set `MUA_MODEL` to the chosen model ID. For a SwiftPM release build, run:
+
+```sh
+export MUA_EXECUTABLE=./.build/release/UselessAffairs
+Scripts/investigate-openrouter "${MUA_MODEL:?Set a tool-capable owner/model:free ID}" --one-step
+Scripts/investigate-openrouter "$MUA_MODEL"
+```
+
+The script defaults to `./UselessAffairs` for a staged binary. It runs `sprite-env connectors find openrouter` on each invocation and passes the discovery JSON to the CLI via a process-local environment variable. Never log or commit discovery output. The command exits on discovery failure, a rejected route, exhausted allowance or an invalid response. It does not retry with another model.
+
+Each model ID has its own persistent sample case, distinct from the offline case. Reuse the same model to resume. The planner receives the question and a summary of any computed evidence. The counting tool runs locally. No decree is published. See [connector and cost controls](docs/ARCHITECTURE.md#connector-and-cost-controls) for limits and failure handling.
 
 ## Optional Docker Compose setup
 

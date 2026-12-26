@@ -4,15 +4,19 @@ struct InvestigateCommand: AsyncCommand {
     struct Signature: CommandSignature {
         @Flag(name: "one-step", help: "Stop after committing one new action.")
         var oneStep: Bool
+
+        @Option(name: "openrouter", help: "Use a specific owner/model:free through the Sprite connector.")
+        var openRouter: String?
     }
 
-    let help = "Start or resume the offline sample investigation without publishing a decree."
-    let investigate: RunInvestigation
-    let investigation: Investigation
+    let help = "Start or resume the sample investigation without publishing a decree."
+    let makeInvestigation: @Sendable (String?) throws -> (RunInvestigation, Investigation)
 
     func run(using context: CommandContext, signature: Signature) async throws {
         let console = context.console
-        console.info("Offline simulation — synthetic data, no publication")
+        let (investigate, investigation) = try makeInvestigation(signature.openRouter)
+        let mode = signature.openRouter == nil ? "Offline simulation" : "OpenRouter via Fly Sprites"
+        console.info("\(mode) — synthetic data, no publication")
         let report: InvestigationReport
         do {
             report = try await investigate(investigation, oneStep: signature.oneStep)

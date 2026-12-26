@@ -1,0 +1,213 @@
+import AsyncHTTPClient
+import Fluent
+import Foundation
+import NIOHTTP1
+import Testing
+import VaporTesting
+@testable import UselessAffairs
+
+struct OpenRouterPlannerTests {
+    private static let base = "http://sprite.internal/v1/gateway/openrouter/test"
+    private static let model = "example/test-model:free"
+
+    private static func discovery(base: String = base, snippet: String = "") -> String {
+        """
+        {"match":"connected","connector":{"provider":"openrouter","gateway_base_url":"\(base)","usage_snippet":"\(snippet)"}}
+        """
+    }
+
+    private static func response(
+        action: String = "countHyphens", arguments: String = "{}", count: Int = 1,
+        cost: Double = 0, tokens: Int = 123
+    ) throws -> Data {
+        let call: [String: Any] = ["type": "function", "function": ["name": action, "arguments": arguments]]
+        let choice: [String: Any] = [
+            "finish_reason": "tool_calls", "message": ["tool_calls": Array(repeating: call, count: count)]
+        ]
+        return try JSONSerialization.data(withJSONObject: [
+            "choices": [choice], "usage": ["total_tokens": tokens, "cost": cost] as [String: Any]
+        ] as [String: Any])
+    }
+
+    private func planner(
+        model: String = model,
+        send: @escaping OpenRouterTransport.Send = { _, _ in
+            Issue.record("Unexpected network attempt")
+            return (500, Data())
+        }
+    ) throws -> OpenRouterPlanner {
+        try OpenRouterPlanner(
+            model: model, connector: SpriteOpenRouterConnector(discovery: Self.discovery()),
+            transport: OpenRouterTransport(send: send)
+        )
+    }
+
+    private func budget(tokens: UInt64 = 4096) -> InvestigationBudget {
+        InvestigationBudget(
+            limits: .init(maximumModelUsage: OpenRouterPlanner.caseAllowance),
+            remainingExecutionDuration: .seconds(17), remainingSteps: 2, remainingToolCalls: 1,
+            remainingModelUsage: ModelUsage(tokens: tokens, microUSD: 0)
+        )
+    }
+
+    @Test func resolvesOnlyConnectedInternalGateways() throws {
+        for base in [Self.base, Self.base + "/", Self.base + "/api/v1"] {
+            let connector = try SpriteOpenRouterConnector(discovery: Self.discovery(base: base))
+            #expect(connector.endpoint == Self.base + "/api/v1/chat/completions")
+        }
+        let short = try SpriteOpenRouterConnector(discovery: Self.discovery(snippet: "POST /chat/completions"))
+        #expect(short.endpoint == Self.base + "/chat/completions")
+        for json in ["{}", "{\"match\":\"restricted\"}", Self.discovery().replacingOccurrences(of: "openrouter", with: "other")] {
+            #expect(throws: OpenRouterError.connectorUnavailable) { try SpriteOpenRouterConnector(discovery: json) }
+        }
+        for url in [
+            "http://%73prite.internal/v1/gateway/openrouter/test",
+            "https://openrouter.ai/api/v1", "http://sprite.internal/other",
+            "http://sprite.internal.evil.invalid/v1/gateway/test", Self.base + "?key=x",
+            Self.base + "/../other", Self.base + "/%2e%2e/other", "http://user@sprite.internal/v1/gateway/test"
+        ] {
+            #expect(throws: OpenRouterError.unsupportedGateway) {
+                try SpriteOpenRouterConnector(discovery: Self.discovery(base: url))
+            }
+        }
+    }
+
+    @Test func requestRestrictsRoutingToolsAndPrivateData() throws {
+        let adapter = try planner()
+        let body = try adapter.makeRequest(
+            question: "Test", evidence: .init(leaders: ["Private name"], maximum: 2),
+            budget: budget()
+        ).body
+        let payload = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        #expect(payload["model"] as? String == Self.model)
+        #expect(payload["max_tokens"] as? Int == 256)
+        #expect(payload["tool_choice"] as? String == "required")
+        let provider = try #require(payload["provider"] as? [String: Any])
+        #expect(provider["allow_fallbacks"] as? Bool == false)
+        #expect(provider["require_parameters"] as? Bool == true)
+        #expect(provider["max_price"] as? [String: Int] == ["prompt": 0, "completion": 0, "request": 0])
+        let text = String(decoding: body, as: UTF8.self)
+        #expect(!text.contains("Private name"))
+        #expect(text.contains("conclude"))
+        #expect(!text.contains("countHyphens"))
+        #expect(text.contains("ceilings, never targets"))
+    }
+
+    @Test func refusesPaidRoutesOversizePromptsAndInsufficientAllowance() async throws {
+        for name in ["owner/paid", "openrouter/auto", "a/b:free:other", "a/b:free,other/model:free"] {
+            #expect(throws: OpenRouterError.freeModelRequired) { try planner(model: name) }
+        }
+        let adapter = try planner()
+        await #expect(throws: InvestigationError.modelBudgetExceeded) {
+            try await adapter.nextAction(for: "Test", evidence: nil, budget: budget(tokens: 4095))
+        }
+        await #expect(throws: OpenRouterError.requestTooLarge) {
+            try await adapter.nextAction(for: String(repeating: "X", count: 4000), evidence: nil, budget: budget())
+        }
+    }
+
+    @Test func validatesHeadersTimeoutAndUsage() async throws {
+        let adapter = try planner { request, timeout in
+            #expect(request.url == Self.base + "/api/v1/chat/completions")
+            #expect(request.method == .POST)
+            #expect(request.headers.first(name: "Authorization") == nil)
+            #expect(request.headers.first(name: "Content-Type") == "application/json")
+            #expect(timeout == .seconds(17))
+            return (200, try Self.response())
+        }
+        let decision = try await adapter.nextAction(for: "Test", evidence: nil, budget: budget())
+        #expect(decision.action == .countHyphens)
+        #expect(decision.usage == ModelUsage(tokens: 123, microUSD: 0))
+    }
+
+    @Test(arguments: [true, false])
+    func rejectsProviderErrorsEvenWithValidToolCalls(topLevel: Bool) async throws {
+        var payload = try #require(JSONSerialization.jsonObject(with: Self.response()) as? [String: Any])
+        if topLevel {
+            payload["error"] = ["message": "provider error"]
+        } else {
+            var choices = try #require(payload["choices"] as? [[String: Any]])
+            choices[0]["error"] = ["message": "provider error"]
+            payload["choices"] = choices
+        }
+        let body = try JSONSerialization.data(withJSONObject: payload)
+        let adapter = try planner { _, _ in (200, body) }
+        await #expect(throws: OpenRouterError.invalidResponse) {
+            try await adapter.nextAction(for: "Test", evidence: nil, budget: budget())
+        }
+    }
+
+    @Test func rejectsUnsafeOrAmbiguousResponses() async throws {
+        for body in try [
+            Self.response(action: "conclude"), Self.response(action: "shell"),
+            Self.response(arguments: "{\"path\":\"file\"}"), Self.response(count: 0), Self.response(count: 2)
+        ] {
+            let adapter = try planner { _, _ in (200, body) }
+            await #expect(throws: OpenRouterError.invalidToolCall) {
+                try await adapter.nextAction(for: "Test", evidence: nil, budget: budget())
+            }
+        }
+        for body in try [Self.response(cost: 0.0000001), Self.response(tokens: 4097)] {
+            let adapter = try planner { _, _ in (200, body) }
+            await #expect(throws: InvestigationError.modelBudgetExceeded) {
+                try await adapter.nextAction(for: "Test", evidence: nil, budget: budget())
+            }
+        }
+        let malformed = try planner { _, _ in (200, Data("{}".utf8)) }
+        await #expect(throws: OpenRouterError.invalidResponse) {
+            try await malformed.nextAction(for: "Test", evidence: nil, budget: budget())
+        }
+    }
+
+    @Test(arguments: [302, 401, 403, 429, 503])
+    func failsClosedOnGatewayErrors(status: Int) async throws {
+        let adapter = try planner { _, _ in (status, Data("untrusted response".utf8)) }
+        await #expect(throws: OpenRouterError.gatewayStatus(status)) {
+            try await adapter.nextAction(for: "Test", evidence: nil, budget: budget())
+        }
+    }
+
+    @Test func transportPreservesCancellationAndRedactsFailures() async throws {
+        let cancelled = try planner { _, _ in throw CancellationError() }
+        await #expect(throws: CancellationError.self) {
+            try await cancelled.nextAction(for: "Test", evidence: nil, budget: budget())
+        }
+        let unavailable = try planner { _, _ in throw URLError(.cannotConnectToHost) }
+        await #expect(throws: OpenRouterError.transportFailure) {
+            try await unavailable.nextAction(for: "Test", evidence: nil, budget: budget())
+        }
+    }
+
+    @Test func ambiguousFailureKeepsReservationWithoutCommittingAction() async throws {
+        try await withApp(configure: configure) { app in
+            try await app.autoMigrate()
+            let store = FluentInvestigationStore(database: app.db)
+            let adapter = try planner { _, _ in (200, Data("{}".utf8)) }
+            let limits = InvestigationLimits(maximumModelUsage: adapter.maximumUsagePerCall)
+            let run = RunInvestigation(planner: adapter, store: store, limits: limits)
+            await #expect(throws: OpenRouterError.invalidResponse) { try await run(.sample) }
+            await #expect(throws: InvestigationError.modelBudgetExceeded) { try await run(.sample) }
+            let saved = try await store.acquire(.sample)
+            #expect(saved.progress == .pending)
+            #expect(saved.modelUsage == adapter.maximumUsagePerCall)
+        }
+    }
+
+    @Test func twoDecisionsSettleActualUsageAcrossResume() async throws {
+        try await withApp(configure: configure) { app in
+            try await app.autoMigrate()
+            let store = FluentInvestigationStore(database: app.db)
+            let limits = InvestigationLimits(maximumModelUsage: OpenRouterPlanner.caseAllowance)
+            let first = try planner { _, _ in (200, try Self.response()) }
+            let second = try planner { _, _ in (200, try Self.response(action: "conclude")) }
+            let start = RunInvestigation(planner: first, store: store, limits: limits)
+            let resume = RunInvestigation(planner: second, store: store, limits: limits)
+            _ = try await start(.sample, oneStep: true)
+            let report = try await resume(.sample)
+            #expect(report.previousStepCount == 1)
+            #expect(report.progress.isComplete)
+            let session = try await store.acquire(.sample)
+            #expect(session.modelUsage == ModelUsage(tokens: 246, microUSD: 0))
+        }
+    }
+}

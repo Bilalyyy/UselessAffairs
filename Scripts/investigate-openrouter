@@ -1,0 +1,19 @@
+#!/bin/sh
+set -eu
+
+# Resolve the current Sprite's connector on every wake. Never evaluate a
+# usage snippet or pass provider credentials as arguments.
+# Do not forward arbitrary Vapor flags from the scheduler.
+if [ "$#" -lt 1 ] || [ "$#" -gt 2 ] ||
+   { [ "$#" -eq 2 ] && [ "$2" != "--one-step" ]; }; then
+    echo 'Usage: investigate-openrouter owner/model:free [--one-step]' >&2
+    exit 64
+fi
+case "$1" in
+    ""|-*) echo 'Expected a model ID.' >&2; exit 64 ;;
+esac
+model=$1
+shift
+MUA_SPRITE_DISCOVERY=$(sprite-env connectors find openrouter)
+export MUA_SPRITE_DISCOVERY
+exec "${MUA_EXECUTABLE:-./UselessAffairs}" investigate --openrouter "$model" "$@"

@@ -7,6 +7,10 @@ let package = Package(
        .macOS(.v13)
     ],
     dependencies: [
+        // Stream bounded connector responses with explicit deadlines and redirect control.
+        .package(url: "https://github.com/swift-server/async-http-client.git", from: "1.37.1"),
+        // HTTP request types, byte buffers and deadlines used by the connector transport.
+        .package(url: "https://github.com/apple/swift-nio.git", from: "2.105.3"),
         // 💧 A server-side Swift web framework.
         .package(url: "https://github.com/vapor/vapor.git", from: "4.121.4"),
         // 🗄 An ORM for SQL and NoSQL databases.
@@ -20,6 +24,9 @@ let package = Package(
         .executableTarget(
             name: "UselessAffairs",
             dependencies: [
+                .product(name: "AsyncHTTPClient", package: "async-http-client"),
+                .product(name: "NIOCore", package: "swift-nio"),
+                .product(name: "NIOHTTP1", package: "swift-nio"),
                 .product(name: "Fluent", package: "fluent"),
                 .product(name: "FluentSQLiteDriver", package: "fluent-sqlite-driver"),
                 .product(name: "Leaf", package: "leaf"),
@@ -31,6 +38,8 @@ let package = Package(
             name: "UselessAffairsTests",
             dependencies: [
                 .target(name: "UselessAffairs"),
+                .product(name: "AsyncHTTPClient", package: "async-http-client"),
+                .product(name: "NIOHTTP1", package: "swift-nio"),
                 .product(name: "VaporTesting", package: "vapor"),
             ],
             swiftSettings: swiftSettings

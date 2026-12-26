@@ -1,10 +1,10 @@
 # Target architecture
 
-The package declares Vapor, Leaf, Fluent and FluentSQLiteDriver. The read-only register and an offline investigation are implemented. SQLite checkpoints support local recovery. Scheduled execution and model access remain design targets. See the [engineering standards](ENGINEERING.md) for layers, ports, adapters and security controls.
+The package declares Vapor, Leaf, Fluent and FluentSQLiteDriver. The read-only register and an offline investigation are implemented. SQLite checkpoints support local recovery. An optional OpenRouter adapter supports a connected Sprite. Live connector verification and scheduled execution remain pending. See the [engineering standards](ENGINEERING.md) for layers, ports, adapters and security controls.
 
-## Current offline agent
+## Investigation agent
 
-The `Investigations` feature keeps `InvestigateCommand` in Controller/CLI. The composition root injects a synthetic case and a `RunInvestigation` use case. Application owns the `InvestigationPlanner` port, the allowed transitions and the deterministic counting tool. Data supplies the offline planner. The planner receives the question, any computed ranking and a refreshed budget with the resource policy. The counting tool processes the full list locally. The `InvestigationStore` port isolates the use case from Fluent.
+The `Investigations` feature keeps `InvestigateCommand` in Controller/CLI. The composition root injects a synthetic case and a `RunInvestigation` use case. Application owns the `InvestigationPlanner` port, the allowed transitions and the deterministic counting tool. Data supplies the offline and OpenRouter planners. The planner receives the question, any computed ranking and a refreshed budget with the resource policy. The counting tool processes the full list locally. The `InvestigationStore` port isolates the use case from Fluent.
 
 ### Local recovery guarantees
 
@@ -53,4 +53,10 @@ Coordinate migrations before concurrent access. Keep transactions short and perf
 
 Restrict the [OpenRouter API key connector](https://docs.fly.io/sprites/api/2026-12-01/connectors/create-an-api-key-connector) to the Sprite and required endpoints. Follow the [connector documentation](https://docs.fly.io/sprites/sprites-2/connectors). Inside the Sprite, run `sprite-env connectors find openrouter`, follow `usage_snippet` and use the returned `gateway_base_url`. Keep plaintext keys out of the repository and Sprite. Never set the Authorization header manually.
 
-The model must support tool calls. Validate each request before execution. Enforce per-case limits on steps, calls, tokens, elapsed time, spending and retries across all wakes. Stop cleanly when a quota is exhausted. Disable automatic paid fallback and send only the public data needed for the current task.
+The startup configuration injects a planner factory into the CLI. Only an explicit `--openrouter owner/model:free` selects the network adapter. The launcher supplies `MUA_SPRITE_DISCOVERY` for that process. The adapter accepts connected discovery records on `sprite.internal/v1/gateway/`, derives the chat completions path from the gateway and usage example, and never executes example code. Redirects are disabled. Status errors omit the URL and response body.
+
+Each decision exposes only the function valid in the current state. [Tool calls](https://openrouter.ai/docs/guides/features/tool-calling) must contain exactly one function and an empty argument object. The adapter rejects truncated output, unexpected actions, malformed usage, nonzero charges and oversized responses. Application independently checks transitions. This sample exercises tool dispatch in a fixed sequence. It does not yet select among multiple missions.
+
+The connected sample allows 16,384 tokens per case and reserves 4,096 per attempt. The request is capped at 3,072 UTF-8 bytes, with 256 output tokens and a 64 KiB response limit. Input bytes are a conservative size check, not an exact provider token count. Successful calls settle against reported total tokens. A failed or ambiguous response retains the reservation. No automatic retry is issued.
+
+The adapter requires a free model variant and sets [provider routing](https://openrouter.ai/docs/guides/routing/provider-selection) maximum prompt, completion and request prices to zero. Provider fallback is disabled. The request timeout is bounded by the remaining execution window and the per-call limit. A provider-side quota or pricing mismatch stops the case. These controls do not limit separate Sprite infrastructure charges.

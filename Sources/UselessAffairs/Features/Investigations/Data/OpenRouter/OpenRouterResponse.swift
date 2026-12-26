@@ -1,0 +1,50 @@
+import Foundation
+
+// Decode only the presence of provider errors. Their contents may be sensitive.
+private struct ProviderError: Decodable {}
+
+private struct OpenRouterChoice: Decodable {
+    struct Message: Decodable {
+        struct ToolCall: Decodable {
+            struct Function: Decodable {
+                let name: String
+                let arguments: String
+            }
+            let type: String
+            let function: Function
+        }
+        let tool_calls: [ToolCall]
+    }
+    let error: ProviderError?
+    let finish_reason: String
+    let message: Message
+}
+
+struct OpenRouterResponse: Decodable {
+    private struct Usage: Decodable {
+        let total_tokens: UInt64
+        let cost: Decimal
+    }
+
+    private let error: ProviderError?
+    private let usage: Usage
+    private let choices: [OpenRouterChoice]
+
+    static func decision(from data: Data, expected: InvestigationAction, allowance: ModelUsage) throws -> PlannerDecision {
+        guard let response = try? JSONDecoder().decode(Self.self, from: data),
+              response.error == nil, response.choices.allSatisfy({ $0.error == nil }),
+              response.usage.total_tokens > 0 else { throw OpenRouterError.invalidResponse }
+        // Any nonzero cost violates the free-only policy, even a fraction of a micro-dollar.
+        guard response.usage.cost == 0, response.usage.total_tokens <= allowance.tokens else {
+            throw InvestigationError.modelBudgetExceeded
+        }
+        guard response.choices.count == 1, let choice = response.choices.first,
+              choice.finish_reason == "tool_calls",
+              choice.message.tool_calls.count == 1, let call = choice.message.tool_calls.first,
+              call.type == "function", call.function.name == expected.rawValue,
+              call.function.arguments.wholeMatch(of: /[ \t\r\n]*\{[ \t\r\n]*\}[ \t\r\n]*/) != nil else {
+            throw OpenRouterError.invalidToolCall
+        }
+        return PlannerDecision(expected, usage: ModelUsage(tokens: response.usage.total_tokens, microUSD: 0))
+    }
+}

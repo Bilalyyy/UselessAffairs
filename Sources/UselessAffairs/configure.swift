@@ -19,8 +19,27 @@ func configure(_ app: Application) async throws {
     app.migrations.add(AddInvestigationUsage())
 
     let store = FluentInvestigationStore(database: app.db)
-    let agent = RunInvestigation(planner: OfflineInvestigationPlanner(), store: store, limits: InvestigationLimits())
-    app.asyncCommands.use(InvestigateCommand(investigate: agent, investigation: .sample), as: "investigate")
+    app.http.client.configuration.redirectConfiguration = .disallow
+    let command = InvestigateCommand { [client = app.http.client.shared] model in
+        guard let model else {
+            return (RunInvestigation(planner: OfflineInvestigationPlanner(), store: store, limits: .init()), .sample)
+        }
+        guard let discovery = Environment.get("MUA_SPRITE_DISCOVERY") else {
+            throw OpenRouterError.connectorUnavailable
+        }
+        let planner = try OpenRouterPlanner(
+            model: model, connector: SpriteOpenRouterConnector(discovery: discovery),
+            transport: OpenRouterTransport(client: client)
+        )
+        let limits = InvestigationLimits(maximumModelUsage: OpenRouterPlanner.caseAllowance)
+        let sample = Investigation.sample
+        let connected = Investigation(
+            id: "\(sample.id)-openrouter-\(planner.model)", question: sample.question,
+            source: sample.source, names: sample.names
+        )
+        return (RunInvestigation(planner: planner, store: store, limits: limits), connected)
+    }
+    app.asyncCommands.use(command, as: "investigate")
 
     app.views.use(.leaf)
     app.middleware.use(FileMiddleware(publicDirectory: app.directory.publicDirectory))
