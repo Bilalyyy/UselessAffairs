@@ -1,0 +1,173 @@
+import Fluent
+import Testing
+import VaporTesting
+@testable import UselessAffairs
+
+struct InvestigationBudgetTests {
+    private actor Probe: InvestigationPlanner {
+        let maximumUsagePerCall: ModelUsage
+        let usage: ModelUsage
+        let delay: Duration
+        private(set) var budgets: [InvestigationBudget] = []
+        private(set) var cancelled = false
+
+        init(allowance: ModelUsage = .zero, usage: ModelUsage = .zero, delay: Duration = .zero) {
+            maximumUsagePerCall = allowance
+            self.usage = usage
+            self.delay = delay
+        }
+
+        func nextAction(
+            for question: String, evidence: HyphenRanking?, budget: InvestigationBudget
+        ) async throws -> PlannerDecision {
+            budgets.append(budget)
+            do {
+                try await Task.sleep(for: delay)
+            } catch {
+                cancelled = true
+                throw error
+            }
+            return PlannerDecision(evidence == nil ? .countHyphens : .conclude, usage: usage)
+        }
+    }
+
+    private func prepare(_ app: Application) async throws {
+        try await configure(app)
+        try await app.autoMigrate()
+    }
+
+    @Test func finishesWithUnusedCapacityAndRefreshesBudget() async throws {
+        try await withApp(configure: prepare) { app in
+            let planner = Probe(
+                allowance: ModelUsage(tokens: 500, microUSD: 100),
+                usage: ModelUsage(tokens: 120, microUSD: 30)
+            )
+            let store = FluentInvestigationStore(database: app.db)
+            let limits = InvestigationLimits(
+                maximumSteps: 10, maximumModelUsage: ModelUsage(tokens: 1000, microUSD: 200)
+            )
+            let run = RunInvestigation(planner: planner, store: store, limits: limits)
+            let report = try await run(.sample)
+            #expect(report.progress.isComplete)
+            let budgets = await planner.budgets
+            try #require(budgets.count == 2)
+            #expect(budgets.map(\.remainingSteps) == [10, 9])
+            #expect(budgets.map(\.remainingToolCalls) == [1, 0])
+            #expect(budgets[0].maximumCallDuration == .seconds(300))
+            #expect(budgets[1].remainingExecutionDuration < budgets[0].remainingExecutionDuration)
+            #expect(budgets[1].remainingModelUsage == ModelUsage(tokens: 880, microUSD: 170))
+            let saved = try await store.acquire(.sample)
+            #expect(saved.modelUsage == ModelUsage(tokens: 240, microUSD: 60))
+        }
+    }
+
+    @Test(arguments: [ModelUsage(tokens: 199, microUSD: 20), ModelUsage(tokens: 200, microUSD: 19)])
+    func cumulativeLimitsRejectUnaffordableCallAfterResume(cap: ModelUsage) async throws {
+        try await withApp(configure: prepare) { app in
+            let cost = ModelUsage(tokens: 100, microUSD: 10)
+            let planner = Probe(allowance: cost, usage: cost)
+            let store = FluentInvestigationStore(database: app.db)
+            let run = RunInvestigation(planner: planner, store: store, limits: .init(maximumModelUsage: cap))
+            _ = try await run(.sample, oneStep: true)
+            await #expect(throws: InvestigationError.modelBudgetExceeded) { try await run(.sample) }
+            #expect(await planner.budgets.count == 1)
+        }
+    }
+
+    @Test func zeroToolBudgetStopsBeforePlanning() async throws {
+        try await withApp(configure: prepare) { app in
+            let planner = Probe()
+            let store = FluentInvestigationStore(database: app.db)
+            let run = RunInvestigation(planner: planner, store: store, limits: .init(maximumToolCalls: 0))
+            await #expect(throws: InvestigationError.toolLimitReached) { try await run(.sample) }
+            #expect(await planner.budgets.isEmpty)
+        }
+    }
+
+    @Test(arguments: [true, false])
+    func shorterDeadlineCancelsPlannerAndKeepsReservation(executionFirst: Bool) async throws {
+        try await withApp(configure: prepare) { app in
+            let cost = ModelUsage(tokens: 100, microUSD: 10)
+            let planner = Probe(allowance: cost, delay: .seconds(5))
+            let store = FluentInvestigationStore(database: app.db)
+            let limits = InvestigationLimits(
+                maximumExecutionDuration: executionFirst ? .milliseconds(200) : .seconds(2),
+                maximumPlannerDuration: executionFirst ? .seconds(2) : .milliseconds(200),
+                maximumModelUsage: cost
+            )
+            let run = RunInvestigation(planner: planner, store: store, limits: limits)
+            let expected = executionFirst ? InvestigationError.executionTimedOut : .plannerTimedOut
+            await #expect(throws: expected) { try await run(.sample) }
+            #expect(await planner.cancelled)
+            let budget = try #require(await planner.budgets.first)
+            #expect(budget.maximumCallDuration <= .milliseconds(200))
+            let saved = try await store.acquire(.sample)
+            #expect(saved.modelUsage == cost)
+            #expect(saved.progress == .pending)
+        }
+    }
+
+    @Test func timeoutPreservesEarlierCheckpoint() async throws {
+        try await withApp(configure: prepare) { app in
+            let store = FluentInvestigationStore(database: app.db)
+            let normal = RunInvestigation(planner: OfflineInvestigationPlanner(), store: store, limits: .init())
+            let first = try await normal(.sample, oneStep: true)
+            let slow = RunInvestigation(
+                planner: Probe(delay: .seconds(5)), store: store,
+                limits: .init(maximumPlannerDuration: .milliseconds(100))
+            )
+            await #expect(throws: InvestigationError.plannerTimedOut) { try await slow(.sample) }
+            let resumed = try await normal(.sample)
+            #expect(resumed.previousStepCount == 1)
+            #expect(resumed.progress.isComplete)
+            #expect(resumed.progress.ranking == first.progress.ranking)
+        }
+    }
+
+    @Test func rejectsUsageAboveReservationBeforeExecutingTool() async throws {
+        try await withApp(configure: prepare) { app in
+            let store = FluentInvestigationStore(database: app.db)
+            let planner = Probe(usage: ModelUsage(tokens: 1, microUSD: 0))
+            let run = RunInvestigation(planner: planner, store: store, limits: .init())
+            await #expect(throws: InvestigationError.modelBudgetExceeded) { try await run(.sample) }
+            let session = try await store.acquire(.sample)
+            #expect(session.progress == .pending)
+        }
+    }
+
+    @Test func slowPlannerOutlivesInitialLease() async throws {
+        try await withApp(configure: prepare) { app in
+            let store = FluentInvestigationStore(database: app.db, leaseDuration: 0.6)
+            let planner = Probe(delay: .milliseconds(850))
+            let run = RunInvestigation(planner: planner, store: store, limits: .init())
+            let report = try await run(.sample, oneStep: true)
+            #expect(report.progress.actions == [.countHyphens])
+            let resumed = try await store.acquire(.sample)
+            #expect(resumed.progress == report.progress)
+        }
+    }
+
+    @Test func lostLeaseCancelsPlannerAndProtectsNewOwner() async throws {
+        try await withApp(configure: prepare) { app in
+            let store = FluentInvestigationStore(database: app.db, leaseDuration: 0.6, now: { 100 })
+            let replacement = FluentInvestigationStore(database: app.db, now: { 200 })
+            let planner = Probe(delay: .seconds(5))
+            let run = RunInvestigation(planner: planner, store: store, limits: .init())
+            async let result = run(.sample)
+            let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+            while await planner.budgets.isEmpty && ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            let newOwner = try await replacement.acquire(.sample)
+            do {
+                _ = try await result
+                Issue.record("The stale worker completed the case")
+            } catch {
+                #expect(error as? InvestigationError == .leaseLost)
+            }
+            #expect(await planner.cancelled)
+            #expect(newOwner.progress == .pending)
+            await #expect(throws: InvestigationError.alreadyRunning) { try await replacement.acquire(.sample) }
+        }
+    }
+}

@@ -1,3 +1,4 @@
+import Foundation
 import Vapor
 import Logging
 
@@ -15,7 +16,8 @@ enum Entrypoint {
         } catch {
             app.logger.report(error: error)
             try? await app.asyncShutdown()
-            throw error
+            // Report a command failure to the scheduler without a Swift fatal-error trap.
+            exit(EXIT_FAILURE)
         }
         try await app.asyncShutdown()
     }

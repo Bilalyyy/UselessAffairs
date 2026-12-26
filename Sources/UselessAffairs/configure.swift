@@ -15,8 +15,11 @@ func configure(_ app: Application) async throws {
         app.databases.use(.sqlite(.file(path)), as: .sqlite)
     }
     app.migrations.add(CreatePublishedDecrees())
+    app.migrations.add(CreateInvestigations())
+    app.migrations.add(AddInvestigationUsage())
 
-    let agent = RunInvestigation(planner: OfflineInvestigationPlanner(), stepLimit: 2)
+    let store = FluentInvestigationStore(database: app.db)
+    let agent = RunInvestigation(planner: OfflineInvestigationPlanner(), store: store, limits: InvestigationLimits())
     app.asyncCommands.use(InvestigateCommand(investigate: agent, investigation: .sample), as: "investigate")
 
     app.views.use(.leaf)

@@ -16,18 +16,32 @@ swift run UselessAffairs serve
 
 Open [the register](http://127.0.0.1:8080/). Apply pending migrations before starting the server after a schema change. Local state lives in `runtime/data/ministry.sqlite`. The application leaves the Vapor starter database untouched.
 
-Run `swift test` to exercise the register against isolated SQLite databases. Tests require no external services or credentials.
+Run `swift test` to exercise the register and investigation recovery against isolated SQLite databases. Tests require no external services or credentials.
 
-## Run an offline investigation
+## Start or resume an offline investigation
+
+Run the migrations first, including when upgrading an existing installation. To observe a checkpoint on a fresh database, run the following commands in order.
 
 ```sh
-swift run UselessAffairs investigate --help
+swift run UselessAffairs migrate --yes
+swift run UselessAffairs investigate --one-step
+swift run UselessAffairs investigate
 swift run UselessAffairs investigate
 ```
 
-The command runs once and exits. It uses synthetic municipality names and a deterministic planner. No database migration, credentials or model access are required. The sample counts ASCII hyphens and reports two joint leaders with two hyphens each. It does not save a case or publish a decree.
+1. The first investigation command counts ASCII hyphens in synthetic municipality names and saves the ranking.
+2. The second restores the ranking and concludes the case. Both leaders have two hyphens each.
+3. The third reads the completed case without calling the planner or counting again.
 
-The planner can propose up to two actions. The application validates each proposal and computes the ranking in Swift. A premature conclusion, a repeated calculation or an exhausted step budget fails the run. The web interface cannot trigger investigations.
+Without `--one-step`, the command runs all remaining steps. The output marks each step as `committed` or `restored`. The sample has a stable ID, `municipal-hyphens-sample-v1`. Subsequent invocations retain its original input snapshot. No model credentials are needed.
+
+The two-step limit applies across runs. After an abrupt exit, an active lease may delay recovery for up to 60 seconds. Rerun the command after expiry. Only committed steps are guaranteed to survive. The command does not publish a decree, and HTTP requests cannot start investigations.
+
+### Execution limits
+
+Limits are ceilings. The agent should finish as soon as the evidence is sufficient. The defaults in `InvestigationLimits` allow 15 minutes per invocation and 5 minutes per planner call, capped by the remaining execution time. The offline case allows two validated steps and one counting tool call. Its model allowance is zero tokens and zero dollars.
+
+A heartbeat extends the lease every 20 seconds during a long step. A timeout stops new work and leaves the last committed checkpoint available. An exhausted case budget carries over to the next invocation. See [lease and budget enforcement](docs/ARCHITECTURE.md#lease-and-budget-enforcement).
 
 ## Optional Docker Compose setup
 

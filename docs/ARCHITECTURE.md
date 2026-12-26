@@ -1,10 +1,28 @@
 # Target architecture
 
-The package declares Vapor, Leaf, Fluent and FluentSQLiteDriver. The read-only register and an offline investigation are implemented. Scheduled execution, durable case recovery and model access remain design targets. See the [engineering standards](ENGINEERING.md) for layers, ports, adapters and security controls.
+The package declares Vapor, Leaf, Fluent and FluentSQLiteDriver. The read-only register and an offline investigation are implemented. SQLite checkpoints support local recovery. Scheduled execution and model access remain design targets. See the [engineering standards](ENGINEERING.md) for layers, ports, adapters and security controls.
 
 ## Current offline agent
 
-The `Investigations` feature keeps `InvestigateCommand` in Controller/CLI. The composition root injects a synthetic case and a `RunInvestigation` use case. Application owns the `InvestigationPlanner` port, the allowed transitions and the deterministic counting tool. Data supplies the offline planner. The planner receives only the question and any computed ranking. The counting tool processes the full list locally. All evidence and action history are scoped to one invocation.
+The `Investigations` feature keeps `InvestigateCommand` in Controller/CLI. The composition root injects a synthetic case and a `RunInvestigation` use case. Application owns the `InvestigationPlanner` port, the allowed transitions and the deterministic counting tool. Data supplies the offline planner. The planner receives the question, any computed ranking and a refreshed budget with the resource policy. The counting tool processes the full list locally. The `InvestigationStore` port isolates the use case from Fluent.
+
+### Local recovery guarantees
+
+The private `investigations` table uses a stable case ID as its primary key. The first acquisition freezes the question, source and names. A single tagged value represents pending, counted with evidence, or completed with evidence. This linear workflow derives its action history and consumed steps from the saved state. New cases require distinct IDs. Changes to the persisted state encoding require a migration.
+
+A short SQLite transaction acquires a 60-second lease with a unique ownership token. Planning and computation run outside the transaction. Each successful transition checks ownership, expiry and step order before committing the evidence and state together. A checkpoint renews the lease. Completion clears it atomically. A pause or handled error releases it by token. After a crash another invocation can take over after expiry. Completed cases require no lease or planner calls.
+
+Transient SQLite contention triggers up to five retries of the database transaction with exponential backoff. The retry loop never invokes the planner or tools. A crash before commit can repeat an unfinished action. The current tool is a pure local calculation. External side effects will require their own idempotency and reconciliation guarantees.
+
+### Lease and budget enforcement
+
+During each step a structured child task renews the lease every third of its lifetime (20 seconds by default). Renewal checks the current token and expiry inside a transaction. A stale worker cannot revive an expired lease. Loss of ownership cancels pending work. Renewal stops before committing the checkpoint, which validates ownership again.
+
+A monotonic clock tracks a 15-minute execution window across steps. Each planner call has at most five minutes within that window. The first deadline to expire triggers cooperative cancellation. A late decision cannot start a tool or commit a result. Cleanup and in-flight database transactions may finish after the deadline. Provider adapters must also enforce request timeouts and propagate cancellation.
+
+The planner receives maximum and remaining durations, steps, tool calls, tokens and cost. Limits never require consuming the available capacity. The application stops on a valid conclusion. A new invocation gets a fresh time window. Committed steps and tool calls follow the case across invocations.
+
+The offline adapter declares zero model usage. Before a metered request, the application reserves the adapter's declared upper bound against the case in SQLite. Token counts include input and output. Cost uses integer millionths of a US dollar. Confirmed usage releases unused capacity. An interrupted request with unknown usage retains its reservation. Reported usage above the reservation fails the step. A real provider adapter must independently enforce the reserved maximum before sending a request. Database accounting alone cannot prevent an external charge.
 
 ## One executable, two commands
 
