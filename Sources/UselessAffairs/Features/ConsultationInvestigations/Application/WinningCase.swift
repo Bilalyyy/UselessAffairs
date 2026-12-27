@@ -68,6 +68,7 @@ struct WinningCase: Sendable {
 }
 
 protocol WinningCaseQueue: Sendable {
+    func hasDueCase() async throws -> Bool
     func prepareNext() async throws -> WinningCase?
     func finish(_ item: WinningCase) async throws
 }

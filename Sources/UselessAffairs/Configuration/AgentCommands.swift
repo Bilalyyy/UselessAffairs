@@ -45,9 +45,9 @@ func registerInvestigationCommand(_ app: Application) {
     app.asyncCommands.use(command, as: "investigate")
 }
 
-func registerTopicSelectionCommand(_ app: Application) {
+func registerDailyCommands(_ app: Application, ballots: any DailyBallots) {
     let editions = FluentTopicStore(database: app.db)
-    let select = SelectTopicCommand { [client = app.http.client.shared] model in
+    let makeSelection: @Sendable (String) throws -> SelectDailyTopics = { [client = app.http.client.shared] model in
         let transport = SpriteTransport(client: client)
         let gateway = try ConnectorDiscovery.openRouter()
         return try SelectDailyTopics(
@@ -59,7 +59,34 @@ func registerTopicSelectionCommand(_ app: Application) {
             }
         )
     }
-    app.asyncCommands.use(select, as: "select-topic")
+    let store = FluentInvestigationStore(database: app.db)
+    let queue = FluentWinningCaseQueue(database: app.db)
+    let makeWorker: @Sendable (String) -> RunDueInvestigation = { [client = app.http.client.shared] model in
+        RunDueInvestigation(queue: queue) { item in
+            let transport = SpriteTransport(client: client)
+            let gateway = try ConnectorDiscovery.openRouter()
+            let planner = try OpenRouterPlanner(
+                model: model, connector: gateway, transport: transport, research: true
+            )
+            return try RunInvestigation(
+                planner: planner, store: store,
+                limits: item.limits(modelAllowance: OpenRouterPlanner.researchAllowance, perCall: planner.maximumUsagePerCall),
+                webSearch: ConnectorDiscovery.webSearch(using: transport),
+                fallbackPlanners: fallbackModels(primary: model).map {
+                    try OpenRouterPlanner(model: $0, connector: gateway, transport: transport, research: true)
+                }
+            )
+        }
+    }
+    let cycle = DailyCycleCommand { model in
+        try SpriteGateway.validateFreeID(model)
+        return RunDailyCycle(ballots: ballots, editions: editions, select: { day in
+            try await makeSelection(model)(day: day)
+        }, investigate: makeWorker(model))
+    }
+    app.asyncCommands.use(SelectTopicCommand(makeSelection: makeSelection), as: "select-topic")
+    app.asyncCommands.use(InvestigateDueCommand(worker: makeWorker), as: "investigate-due")
+    app.asyncCommands.use(cycle, as: "daily-cycle")
 }
 
 // Resolve connectors only when the selected command needs them. Offline
@@ -78,29 +105,6 @@ private enum ConnectorDiscovery {
         }
         return try TavilySearch(discovery: data, transport: transport)
     }
-}
-
-func registerDueInvestigationCommand(_ app: Application) {
-    let store = FluentInvestigationStore(database: app.db)
-    let queue = FluentWinningCaseQueue(database: app.db)
-    let command = InvestigateDueCommand { [client = app.http.client.shared] model in
-        RunDueInvestigation(queue: queue) { item in
-            let transport = SpriteTransport(client: client)
-            let gateway = try ConnectorDiscovery.openRouter()
-            let planner = try OpenRouterPlanner(
-                model: model, connector: gateway, transport: transport, research: true
-            )
-            return try RunInvestigation(
-                planner: planner, store: store,
-                limits: item.limits(modelAllowance: OpenRouterPlanner.researchAllowance, perCall: planner.maximumUsagePerCall),
-                webSearch: ConnectorDiscovery.webSearch(using: transport),
-                fallbackPlanners: fallbackModels(primary: model).map {
-                    try OpenRouterPlanner(model: $0, connector: gateway, transport: transport, research: true)
-                }
-            )
-        }
-    }
-    app.asyncCommands.use(command, as: "investigate-due")
 }
 
 // The primary stays part of the manual case ID. Changing backup models does

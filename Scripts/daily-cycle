@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+
+# Always use the durable SQLite directory, even when started outside the release.
+cd "$(dirname "$0")/.."
+[ "$#" -eq 1 ] || exit 64
+case "$1" in ""|-*) exit 64 ;; esac
+
+# A missing connector must not block opening a frozen slate or publishing a
+# completed journal. The application validates discovery before any remote work.
+MUA_SPRITE_DISCOVERY=$(sprite-env connectors find openrouter 2>/dev/null) || MUA_SPRITE_DISCOVERY=''
+MUA_TAVILY_DISCOVERY=$(sprite-env connectors find tavily 2>/dev/null) || MUA_TAVILY_DISCOVERY=''
+export MUA_SPRITE_DISCOVERY MUA_TAVILY_DISCOVERY
+exec "${MUA_EXECUTABLE:-./UselessAffairs}" daily-cycle --openrouter "$1"

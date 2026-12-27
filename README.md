@@ -124,7 +124,33 @@ Allow both `GET /usage` and `POST /search` on the Tavily gateway. SQLite tracks 
 
 Tavily receives model-generated queries. OpenRouter receives the four most recent queries, source hosts and short excerpts. The private journal retains the query, retrieval date, source URL and excerpt. Review the sources before relying on a finding. The application checks citation IDs but cannot establish that a source supports the model's interpretation.
 
-## Prepare tomorrow's ballot
+## Run the daily cycle
+
+A single scheduled command handles selection, opening the ballot, investigating the winner and publishing the decree. The individual commands below remain available for manual use. No public request starts the cycle.
+
+Back up SQLite and run production migrations before the first run. Install the executable, templates, assets and executable scripts together. Configure both connectors and use a free tool-calling model. To advance the cycle once inside the Sprite, run the following from the application directory. This live run can open a public ballot, use credits and publish a decree.
+
+```sh
+VAPOR_ENV=production Scripts/daily-cycle "$MUA_MODEL"
+```
+
+The first wake prepares today's UTC edition. The next edition may be prepared while voting continues. Voting opens only after the previous ballot closes. Each invocation processes at most one due case, including on days with no new candidates. An overdue winner has priority over new selection expenses. An already prepared ballot can open immediately. Missed publication jobs remain queued. Missed UTC selection days are skipped. Repeated wakes preserve the deadline, votes, research checkpoints and published decrees.
+
+### Schedule on a Sprite
+
+Use one [Fly Automation](https://docs.fly.io/sprites/sprites-2/automations) for the entire cycle. Set the target organization, Sprite and free model in the operator shell. The example reuses the previous automation name, `investigate-due`, to replace its worker-only schedule. Check the target before running. Avoid scheduling both commands.
+
+```sh
+MUA_APP_DIR=/home/sprite/mua/current
+flyctl sprites automations create -o "$FLY_ORG" "$MUA_SPRITE" investigate-due \
+  --cron '*/5 * * * *' --timezone UTC --exec --after sleep_if_woken --timeout 35m -- \
+  /usr/bin/env VAPOR_ENV=production "MUA_FALLBACK_MODELS=${MUA_FALLBACK_MODELS:-}" \
+  "$MUA_APP_DIR/Scripts/daily-cycle" "$MUA_MODEL"
+```
+
+This example checks every five minutes. The vote closes at the stored deadline even if the Sprite wakes later. The timeout covers selection and investigation in sequence. Idle checks use no model or search credits, although Sprite wakeups can consume compute time. To change the voting window, pass the consultation settings below as additional arguments to `/usr/bin/env` before the script path. Changes apply to future ballots.
+
+## Prepare tomorrow's ballot manually
 
 Run migrations first. On an authorized Sprite with both connectors, run the following command once per UTC day. It uses a free tool-calling OpenRouter model and can spend up to five included Tavily credits.
 
@@ -136,7 +162,7 @@ Append `--one-step` to commit one editorial checkpoint. Repeat the command on th
 
 Each proposed dispute pairs two opposing arguments with a factual lead. The desk favors a mix of subjects and comic premises. An invented complaint may accompany a question under the explicit label “Fictional filing”. It never counts as evidence.
 
-The command only prepares a private slate. A separate operator command opens voting.
+This command only prepares a private slate. The daily cycle or the manual consultation command can open it.
 
 ## Open a consultation
 
@@ -167,14 +193,6 @@ For new debates the Ministry investigates beyond the initial screening and must 
 The decree records the question, UTC publication time, decision, statement of reasons and a link to the electoral report. A ruling lists the sources cited by the agent. If evidence is insufficient, the decree explains why the Ministry withheld judgment and lists the sources examined. Links point to external sites. The register omits search queries, snippets and internal case records. Manual `investigate` runs remain private.
 
 Run the new database migration before upgrading the worker and HTTP service. Existing title-only entries remain readable. Previously closed cases already removed from the queue are not republished.
-
-Back up the database and run production migrations before starting the worker. The upgrade queues existing ballots, including closed ones. Install the executable and Scripts directory together on the Sprite, in the same working directory as the HTTP service. Configure both connectors and choose a free tool-calling model. To enable [Fly Automations](https://docs.fly.io/sprites/sprites-2/automations), set the organization, Sprite name, absolute application directory and model locally, then register the schedule once.
-
-```sh
-flyctl sprites automations create -o "$FLY_ORG" "$MUA_SPRITE" investigate-due \
-  --cron '*/5 * * * *' --timezone UTC --exec --after sleep_if_woken --timeout 20m -- \
-  /usr/bin/env VAPOR_ENV=production "$MUA_APP_DIR/Scripts/investigate-due" "$MUA_MODEL"
-```
 
 For a controlled run on the Sprite, use `VAPOR_ENV=production Scripts/investigate-due "$MUA_MODEL" --one-step`. The next attempt becomes eligible five minutes after the previous claim. A live investigation lease prevents overlapping runs.
 

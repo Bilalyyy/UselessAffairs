@@ -33,17 +33,33 @@ struct CreateConsultations: AsyncMigration {
     }
 }
 
-struct FluentConsultations: ConsultationReader, BallotWriter {
+struct FluentConsultations: ConsultationReader, BallotWriter, DailyBallots {
     let database: any Database
     var now: @Sendable () -> TimeInterval = { Date().timeIntervalSince1970 }
 
+    func latestPoll() async throws -> Consultation? {
+        try await ConsultationRecord.query(on: database).field(\.$poll)
+            .sort(\.$id, .descending).first()?.poll
+    }
+
+    func openToday(day: Int, policy: ConsultationPolicy) async throws -> Consultation {
+        try await open(day: day, policy: policy, requireToday: true)
+    }
+
     func open(day: Int, policy: ConsultationPolicy) async throws -> Consultation {
+        try await open(day: day, policy: policy, requireToday: false)
+    }
+
+    private func open(day: Int, policy: ConsultationPolicy, requireToday: Bool) async throws -> Consultation {
         try await sqliteTransaction(on: database) { db in
-            if let existing = try await ConsultationRecord.find(day, on: db) { return existing.poll }
             let timestamp = now()
+            if requireToday, Int(timestamp / 86_400) != day { throw EditorialError.staleEdition }
+            if let existing = try await ConsultationRecord.query(on: db).field(\.$poll)
+                .filter(\.$id == day).first() { return existing.poll }
             guard let edition = try await TopicRecord.find(day, on: db)?.edition, edition.day == day,
                   let ids = edition.shortlist, !ids.isEmpty else { throw ConsultationError.unavailable }
-            let previous = try await ConsultationRecord.query(on: db).sort(\.$id, .descending).first()
+            let previous = try await ConsultationRecord.query(on: db).field(\.$poll)
+                .sort(\.$id, .descending).first()
             if let previous, previous.poll.closes > timestamp || previous.poll.day >= day {
                 throw ConsultationError.overlapping
             }

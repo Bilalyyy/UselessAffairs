@@ -49,6 +49,17 @@ The planner receives maximum and remaining durations, steps, tool calls, tokens 
 
 The offline adapter declares zero model usage. Before a metered request, the application reserves the adapter's declared upper bound against the case in SQLite. Token counts include input and output. Cost uses integer millionths of a US dollar. Confirmed usage releases unused capacity. An interrupted request with unknown usage retains its reservation. Reported usage above the reservation fails the step. A real provider adapter must independently enforce the reserved maximum before sending a request. Database accounting alone cannot prevent an external charge.
 
+## Daily cycle
+
+Each scheduled invocation of `daily-cycle` advances the current UTC edition and handles one due investigation. The application reuses the existing edition, ballot, queue and investigation journals. No additional scheduler table or resident process is required.
+
+1. Read the latest ballot without its signing key. Reuse today's ballot even if already closed. Skip selection if an earlier vote occupies the entire day.
+2. If the edition needs provider calls, check for an overdue investigation first so the winner has priority on the shared budget. Resume the current edition, or reuse its frozen shortlist. An empty final slate remains empty. A previous vote may continue during selection.
+3. Open a nonempty slate when the previous deadline permits. Recheck the UTC date and overlap in the same transaction that enqueues the winner. A new day never opens an abandoned edition automatically.
+4. If no earlier job was attempted, check the queue after opening. This also handles direct selections with no voting period. The existing case lease, source checks and publication transaction apply. A selection failure still allows the queue to advance before the command reports failure.
+
+The launcher resolves paths relative to the installed release. Connector discovery is validated only when provider access is needed. The application can open a prepared ballot or publish an already completed case without remote calls.
+
 ## Daily topic selection
 
 `TopicSelection` assigns one edition to each UTC selection day. The following day is the target investigation date. Stable candidate references combine the selection day and the zero-based candidate index. The immutable ranked shortlist preserves the recommendation for a future vote. Only finalists enter the repetition archive, including those that never win.
@@ -91,8 +102,9 @@ The scheduled worker publishes only completed consultation cases. For a debate, 
 
 The worker writes an immutable public snapshot and removes the schedule entry in one SQLite transaction. The unique reference `MUA-DEC-<selection day>` makes retries idempotent. A conflicting publication or a missing justification leaves the case queued for review. No publication is inferred from an older journal without reasons. The register reads only published snapshots and retains support for earlier title-only entries.
 
-## One executable, five commands
+## One executable, six commands
 
+- `daily-cycle` advances the daily ballot and processes one due case on each wake.
 - `select-topic` prepares an ordered shortlist for the following day.
 - `consult` opens the selected edition or reads its existing result.
 

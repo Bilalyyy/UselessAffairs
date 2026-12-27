@@ -53,7 +53,7 @@ struct FluentTopicStore: TopicStore {
     // Reservations outlive the bounded HTTP call. A revision fences stale workers
     // after a crash, without keeping SQLite transactions open across the network.
     func reserve(_ edition: TopicEdition, search: Int?, quota: SearchQuota?) async throws -> TopicEdition {
-        try await database.transaction { db in
+        try await sqliteTransaction(on: database) { db in
             let timestamp = now()
             guard Int(timestamp / 86400) == edition.day else { throw EditorialError.staleEdition }
             let row = try await TopicRecord.find(edition.day, on: db) ?? TopicRecord()
@@ -92,7 +92,7 @@ struct FluentTopicStore: TopicStore {
     }
 
     func save(_ edition: TopicEdition) async throws -> TopicEdition {
-        try await database.transaction { db in
+        try await sqliteTransaction(on: database) { db in
             guard let row = try await TopicRecord.find(edition.day, on: db),
                   row.edition.revision == edition.revision, row.edition.shortlist == nil else {
                 throw EditorialError.staleEdition

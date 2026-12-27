@@ -7,8 +7,6 @@ func configure(_ app: Application) async throws {
     app.http.client.configuration.redirectConfiguration = .disallow
 
     registerInvestigationCommand(app)
-    registerTopicSelectionCommand(app)
-    registerDueInvestigationCommand(app)
 
     app.views.use(.leaf)
     app.middleware.use(FileMiddleware(publicDirectory: app.directory.publicDirectory))
@@ -19,6 +17,7 @@ func configure(_ app: Application) async throws {
 
 private func registerConsultations(_ app: Application) throws {
     let consultations = FluentConsultations(database: app.db)
+    registerDailyCommands(app, ballots: consultations)
     let secure = app.environment != .development && app.environment != .testing
     app.asyncCommands.use(OpenConsultationCommand(open: consultations.open), as: "consult")
     try app.register(collection: ConsultationViewController(reader: consultations, secure: secure))

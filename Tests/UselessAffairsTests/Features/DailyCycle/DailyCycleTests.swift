@@ -1,0 +1,258 @@
+import Fluent
+import Foundation
+import Testing
+import VaporTesting
+@testable import UselessAffairs
+
+struct DailyCycleTests {
+    private let day = 21_000
+    private var start: TimeInterval { Double(day * 86_400 + 3_600) }
+
+    private struct Desk: EditorialDesk {
+        var qualifying = 8
+
+        func propose(day: Int, avoid: [String]) async throws -> [Topic] {
+            (0..<TopicEdition.batchSize).map { index in
+                let subject = "clock-\(day)-\(index)"
+                return Topic(
+                    question: "Does \(subject) deserve an extra hour?", subject: subject,
+                    domain: "domain \(index)", method: "method \(index)", angle: "angle \(index)",
+                    query: "mechanism \(subject)",
+                    debate: Debate(thesis: "Timekeeping deserves compensation.",
+                                   antithesis: "Rest would compromise punctuality.")
+                )
+            }
+        }
+
+        func review(_ topics: [Topic], precedents: [[String]]) async throws -> [TopicReview] {
+            topics.indices.map { id in
+                TopicReview(id: id, safe: id < qualifying, duplicate: false,
+                            scores: [21, 16, 15, 11, 9, 7], reason: "Reviewed")
+            }
+        }
+
+        func verify(_ edition: TopicEdition, ids: [Int]) async throws -> [EvidenceReview] {
+            ids.map { EvidenceReview(id: $0, source: 1, reason: "Relevant lead") }
+        }
+    }
+
+    private struct Search: WebSearch {
+        func quota(timeout: Duration) async throws -> SearchQuota {
+            try SearchQuota(limit: 1000, used: 0, keyLimit: nil, keyUsed: 0)
+        }
+
+        func search(_ query: String, timeout: Duration) async throws -> SearchEvidence {
+            let url = query == "clock drift" ? "https://example.org/drift" : "https://example.org/mechanism"
+            return SearchEvidence(retrievedAt: Date(), sources: [.init(url: url, excerpt: "Clock mechanics")])
+        }
+    }
+
+    private struct Planner: InvestigationPlanner {
+        let maximumUsagePerCall = ModelUsage(tokens: 16_384, microUSD: 0)
+        var failAfterSearch = false
+
+        func nextAction(for plan: InvestigationPlan, budget: InvestigationBudget) async throws -> PlannerDecision {
+            let usage = ModelUsage(tokens: 100, microUSD: 0)
+            if plan.queries.count == 1 {
+                #expect(plan.choices == [.searchWeb])
+                return PlannerDecision(query: "clock drift", usage: usage)
+            }
+            if failAfterSearch { throw ConnectorError.transportFailure }
+            #expect(plan.queries.count == 2)
+            return PlannerDecision(finding: WebFinding(
+                summary: "No further hour is granted.", citations: [1, 2],
+                reason: "Punctuality prevails over compensation.", position: .antithesis
+            ), usage: usage)
+        }
+    }
+
+    private func prepare(_ app: Application) async throws {
+        try await configure(app)
+        try await app.autoMigrate()
+    }
+
+    private func cycle(
+        _ app: Application, at time: TimeInterval, qualifying: Int = 8,
+        failAfterSearch: Bool = false, failSelection: Bool = false
+    ) -> RunDailyCycle {
+        let clock: @Sendable () -> TimeInterval = { time }
+        let store = FluentTopicStore(database: app.db, now: clock)
+        let select = SelectDailyTopics(store: store, desk: Desk(qualifying: qualifying), search: Search())
+        let polls = FluentConsultations(database: app.db, now: clock)
+        let queue = FluentWinningCaseQueue(database: app.db, now: clock)
+        let cases = FluentInvestigationStore(database: app.db, now: clock)
+        let worker = RunDueInvestigation(queue: queue) { item in
+            let planner = Planner(failAfterSearch: failAfterSearch)
+            let limits = try item.limits(modelAllowance: OpenRouterPlanner.researchAllowance,
+                                        perCall: planner.maximumUsagePerCall)
+            return RunInvestigation(planner: planner, store: cases, limits: limits, webSearch: Search())
+        }
+        return RunDailyCycle(ballots: polls, editions: store, select: { day in
+            if failSelection { throw ConnectorError.connectorUnavailable }
+            return try await select(day: day)
+        }, investigate: worker, now: clock)
+    }
+
+    @Test func voteDeterminesDecreeAndNextBallotWaitsForTheDeadline() async throws {
+        try await withApp(configure: prepare) { app in
+            let policy = try ConsultationPolicy()
+            let opening = try await cycle(app, at: start)(policy: policy)
+            #expect(opening.ballot == .opened(day))
+            #expect(opening.investigation == nil)
+            let polls = FluentConsultations(database: app.db, now: { start + 300 })
+            let poll = try #require(try await polls.latestPoll())
+            #expect(poll.options.count == 3)
+            #expect(poll.closes == start + 86_400)
+            let choice = poll.options[2]
+            #expect(try await polls.vote(day: day, candidate: choice.id, marker: "citizen") == .accepted)
+
+            let early = try await cycle(app, at: poll.closes - 1)(policy: policy)
+            #expect(early.ballot == .waiting(day))
+            #expect(try await TopicRecord.query(on: app.db).count() == 2)
+            #expect(try await ConsultationRecord.query(on: app.db).count() == 1)
+            #expect(try await InvestigationRecord.query(on: app.db).count() == 0)
+
+            // The frozen slate still opens when fresh generation is unavailable.
+            let deadline = try await cycle(app, at: poll.closes, failSelection: true)(policy: policy)
+            #expect(deadline.ballot == .opened(day + 1))
+            #expect(deadline.investigation?.investigation.question == choice.question)
+            let decree = try #require(try await PublishedDecreeRecord.query(on: app.db).first())
+            #expect(decree.title == choice.question)
+            #expect(decree.content?.position == .antithesis)
+            #expect(decree.content?.sources == ["https://example.org/mechanism", "https://example.org/drift"])
+            let replay = try await cycle(app, at: poll.closes + 1, failSelection: true)(policy: policy)
+            #expect(replay.ballot == .existing(day + 1))
+            #expect(replay.investigation == nil)
+            #expect(try await PublishedDecreeRecord.query(on: app.db).count() == 1)
+            #expect(try await ConsultationSchedule.query(on: app.db).count() == 1)
+            let ledger = try #require(try await ResearchBudgetRecord.query(on: app.db).first())
+            #expect(ledger.ledger.searchesToday == 4)
+            #expect(ledger.ledger.modelCallsToday == 5)
+        }
+    }
+
+    @Test func concurrentWakesAndNoVotesKeepOneRecommendationAndOneDecree() async throws {
+        try await withApp(configure: prepare) { app in
+            let policy = try ConsultationPolicy(firstDuration: "60")
+            let wake = cycle(app, at: start)
+            async let first = wake(policy: policy)
+            async let second = wake(policy: policy)
+            _ = try await (first, second)
+            #expect(try await ConsultationRecord.query(on: app.db).count() == 1)
+            let poll = try #require(try await FluentConsultations(database: app.db).latestPoll())
+            #expect(poll.closes == start + 60)
+            let late = try await cycle(app, at: start + 900)(policy: policy)
+            #expect(late.investigation?.investigation.question == poll.options.first?.question)
+            #expect(try await PublishedDecreeRecord.query(on: app.db).count() == 1)
+            #expect(try await ResearchBudgetRecord.query(on: app.db).first()?.ledger.searchesToday == 4)
+        }
+    }
+
+    @Test(arguments: [0, 1, 3])
+    func directOrEmptySelectionNeverNeedsAnotherWake(qualifying: Int) async throws {
+        try await withApp(configure: prepare) { app in
+            let policy = try ConsultationPolicy(enabled: qualifying == 3 ? "false" : "true")
+            let wake = cycle(app, at: start, qualifying: qualifying)
+            let result = try await wake(policy: policy)
+            #expect(result.ballot == (qualifying == 0 ? .noCandidates(day) : .opened(day)))
+            #expect((result.investigation != nil) == (qualifying > 0))
+            let before = try await ResearchBudgetRecord.query(on: app.db).first()?.ledger.modelCallsToday
+            _ = try await wake(policy: policy)
+            #expect(try await ResearchBudgetRecord.query(on: app.db).first()?.ledger.modelCallsToday == before)
+            #expect(try await PublishedDecreeRecord.query(on: app.db).count() == (qualifying == 0 ? 0 : 1))
+            #expect(try await ConsultationSchedule.query(on: app.db).count() == 0)
+        }
+    }
+
+    @Test func failedPlannerResumesAfterBackoffWithoutRepeatingTheSearch() async throws {
+        try await withApp(configure: prepare) { app in
+            let policy = try ConsultationPolicy(enabled: "false")
+            await #expect(throws: ConnectorError.transportFailure) {
+                try await cycle(app, at: start, failAfterSearch: true)(policy: policy)
+            }
+            let early = try await cycle(app, at: start + 299)(policy: policy)
+            #expect(early.investigation == nil)
+            let retry = try await cycle(app, at: start + 300)(policy: policy)
+            #expect(retry.investigation?.previousStepCount == 5)
+            #expect(try await PublishedDecreeRecord.query(on: app.db).count() == 1)
+            #expect(try await ResearchBudgetRecord.query(on: app.db).first()?.ledger.searchesToday == 4)
+        }
+    }
+
+    @Test func interruptedSelectionResumesBeforeOpeningWithoutRebuyingEvidence() async throws {
+        try await withApp(configure: prepare) { app in
+            let store = FluentTopicStore(database: app.db, now: { start })
+            let select = SelectDailyTopics(store: store, desk: Desk(), search: Search())
+            for _ in 0..<3 { _ = try await select(day: day, oneStep: true) }
+            let partial = try await store.load(day: day)
+            #expect(partial.searchesUsed == 1)
+            let wake = try await cycle(app, at: start + 60)(policy: .init())
+            #expect(wake.ballot == .opened(day))
+            let ledger = try #require(try await ResearchBudgetRecord.query(on: app.db).first())
+            #expect(ledger.ledger.searchesToday == 3)
+            #expect(ledger.ledger.modelCallsToday == 3)
+        }
+    }
+
+    @Test func midnightBetweenSelectionAndOpeningCannotCreateAStaleBallot() async throws {
+        try await withApp(configure: prepare) { app in
+            let current = cycle(app, at: start)
+            let midnight = Double(day + 1) * 86_400
+            let polls = FluentConsultations(database: app.db, now: { midnight })
+            // The UTC date changes between selection and the opening transaction.
+            let wake = RunDailyCycle(ballots: polls, editions: current.editions, select: current.select,
+                                     investigate: current.investigate, now: { start })
+            _ = try await wake(policy: .init())
+            #expect(try await ConsultationRecord.query(on: app.db).count() == 0)
+            #expect(try await ConsultationSchedule.query(on: app.db).count() == 0)
+            let next = try await cycle(app, at: midnight)(policy: .init())
+            #expect(next.ballot == .opened(day + 1))
+        }
+    }
+
+    @Test func overdueWinnerGetsTheLastTwoCallsBeforeNewSelection() async throws {
+        try await withApp(configure: prepare) { app in
+            let policy = try ConsultationPolicy()
+            _ = try await cycle(app, at: start)(policy: policy)
+            let late = start + 86_400
+            let ledger = try #require(try await ResearchBudgetRecord.query(on: app.db).first())
+            try ledger.ledger.start(BudgetPeriod(Date(timeIntervalSince1970: late)))
+            ledger.ledger.modelCallsToday = ResearchBudget.dailyModelCalls - 2
+            try await ledger.update(on: app.db)
+
+            await #expect(throws: InvestigationError.modelBudgetExceeded) {
+                try await cycle(app, at: late)(policy: policy)
+            }
+            let publication = try #require(try await PublishedDecreeRecord.query(on: app.db).first())
+            #expect(publication.content?.day == day)
+            #expect(publication.content?.outcome == .ruling)
+            #expect(try await TopicRecord.query(on: app.db).count() == 1)
+            #expect(try await ConsultationSchedule.query(on: app.db).count() == 0)
+        }
+    }
+
+    @Test func failedSelectionDoesNotBlockThePreviousWinner() async throws {
+        try await withApp(configure: prepare) { app in
+            let policy = try ConsultationPolicy()
+            _ = try await cycle(app, at: start)(policy: policy)
+            await #expect(throws: ConnectorError.connectorUnavailable) {
+                try await cycle(app, at: start + 86_400, failSelection: true)(policy: policy)
+            }
+            #expect(try await PublishedDecreeRecord.query(on: app.db).count() == 1)
+            #expect(try await ConsultationSchedule.query(on: app.db).count() == 0)
+        }
+    }
+
+    @Test func multiDayVoteSkipsUnusableEditionsAndDoesNotBackfill() async throws {
+        try await withApp(configure: prepare) { app in
+            let policy = try ConsultationPolicy(duration: "172800")
+            _ = try await cycle(app, at: start)(policy: policy)
+            let middle = try await cycle(app, at: start + 86_400, failSelection: true)(policy: policy)
+            #expect(middle.ballot == .waiting(day))
+            let late = try await cycle(app, at: start + 4 * 86_400)(policy: policy)
+            #expect(late.ballot == .opened(day + 4))
+            #expect(late.investigation?.investigation.id == "consultation-\(day)")
+            #expect(try await TopicRecord.query(on: app.db).count() == 2)
+        }
+    }
+}

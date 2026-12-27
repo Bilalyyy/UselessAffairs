@@ -5,6 +5,12 @@ struct FluentWinningCaseQueue: WinningCaseQueue {
     let database: any Database
     var now: @Sendable () -> TimeInterval = { Date().timeIntervalSince1970 }
 
+    // Scheduling hint only. Ownership still requires the transactional claim below.
+    func hasDueCase() async throws -> Bool {
+        try await ConsultationSchedule.query(on: database).field(\.$id)
+            .filter(\.$nextAttempt <= now()).first() != nil
+    }
+
     func prepareNext() async throws -> WinningCase? {
         let timestamp = now()
         let claimed: Int? = try await sqliteTransaction(on: database) { db in
