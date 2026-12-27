@@ -9,27 +9,43 @@
     <table>
       <caption>#(month) · Ministerial Dollars (M$)</caption>
       <thead>
-        <tr><th scope="col">Service</th><th scope="col">Authorized</th><th scope="col">Committed</th></tr>
+        <tr><th scope="col">Service</th><th scope="col" class="authority">Authorized</th><th scope="col">Committed</th></tr>
       </thead>
-      <tbody>
-        #for(line in lines):
-          <tr>
-            <th scope="row">#(line.service)<small>#(line.rate) per unit</small></th>
-            <td>#(line.authorized)</td>
-            <td>#(line.committed)</td>
+      #for(division in divisions):
+        <tbody>
+          <tr class="division">
+            <th scope="rowgroup">
+              #(division.name)
+              <small class="inline-authority">#if(division.authorized):Authorized #(division.authorized)#else:As incurred#endif</small>
+            </th>
+            <td class="authority">#if(division.authorized):#(division.authorized)#else:As incurred#endif</td>
+            <td>#(division.committed)</td>
           </tr>
-        #endfor
-      </tbody>
+          #for(line in division.lines):
+            <tr>
+              <th scope="row">
+                #(line.service)<small>#(line.basis)</small>
+                #if(line.authorized):<small class="inline-authority">Authorized #(line.authorized)</small>#endif
+              </th>
+              <td class="authority">#if(line.authorized):#(line.authorized)#else:—#endif</td>
+              <td>#(line.committed)</td>
+            </tr>
+          #endfor
+        </tbody>
+      #endfor
       <tfoot>
-        <tr><th scope="row">Total</th><td>#(authorized)</td><td>#(committed)</td></tr>
+        <tr><th scope="row">Total commitments</th><td class="authority"></td><td>#(committed)</td></tr>
       </tfoot>
     </table>
     <h2>Basis of accounting</h2>
-    <p>The Ministerial Dollar is the Ministry’s internal unit of account.</p>
-    <p>Each reservation of a deliberation or a documentary search commits one unit of the relevant service.
-      The Treasury records the commitment even if the attempt yields no finding.
+    <p>The Ministerial Dollar is the Ministry’s internal unit of account. Each service shows the number
+      of units recorded and the current rate. Commitments retain the rate in force on the posting date.</p>
+    <p>General Administration and Public Consultation have no fixed monthly ceiling.
+      The Treasury records each decree upon publication and each public poll upon opening.
+      Direct selections incur no electoral charge. Accepted ballots are counted once when the closed
+      result enters the investigation file.</p>
+    <p>Research authority reflects the maximum allocation after reserves. Unused daily deliberations
+      lapse at midnight UTC. Each reservation commits one unit, even if the attempt yields no finding.
       Reuse of an existing source incurs no further charge.</p>
-    <p>Monthly authority reflects the maximum allocation after reserves. Unused daily deliberations lapse
-      at midnight UTC. Recorded commitments cover entries posted to the journal during the month.</p>
   #endexport
 #endextend

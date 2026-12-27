@@ -166,7 +166,9 @@ struct WinningCaseTests {
                 #expect(response.status == .ok)
                 #expect(!html.contains("Preliminary assessment"))
                 #expect(html.contains("Investigation · M$ 1,000"))
-                #expect(html.contains("Total recorded · M$ 1,000"))
+                #expect(html.contains("Public consultation · M$ 510"))
+                #expect(html.contains("Official publication · M$ 250"))
+                #expect(html.contains("Total recorded · M$ 1,760"))
             })
         }
     }
@@ -229,6 +231,78 @@ struct WinningCaseTests {
         }
     }
 
+    @Test func countingSettlesAcceptedBallotsOnceAtTransferIncludingFlaggedVotes() async throws {
+        try await withApp(configure: prepare) { app in
+            _ = try await open(app, vote: false)
+            let polls = FluentConsultations(database: app.db, now: { 105 })
+            for number in 1...6 {
+                #expect(try await polls.vote(day: 42, candidate: 1, marker: "m\(number)") == .accepted)
+            }
+            #expect(try await polls.vote(day: 42, candidate: 1, marker: "m1") == .duplicate)
+            #expect(try await polls.vote(day: 42, candidate: 99, marker: "other") == .invalid)
+            let treasury = FluentTreasury(database: app.db)
+            let id = Investigation.id(forConsultation: 42)
+            let before = try await treasury.journal(for: id)
+            #expect(before.charges.map(\.service) == [.opening])
+            let queue = FluentWinningCaseQueue(database: app.db, now: { 160 })
+            _ = try #require(try await queue.prepareNext())
+            _ = try #require(try await worker(app, at: 461)())
+            let journal = try await treasury.journal(for: id)
+            #expect(journal.charges.map(\.service) == [.opening, .counting, .publication])
+            #expect(journal.charges.map(\.units) == [1, 6, 1])
+            let statement = try await treasury.expenditure(in: BudgetPeriod(Date(timeIntervalSince1970: 461)))
+            #expect(statement.administration == 250)
+            #expect(statement.consultation == 560)
+            #expect(statement.research == 1_000)
+            #expect(statement.total == 1_810)
+            #expect(statement.total == CaseExpenditure(journal).total)
+            #expect(try await treasury.expenditures(for: [id])[id] == CaseExpenditure(journal))
+        }
+    }
+
+    @Test func transferAcrossMidnightPostsInTheNewMonth() async throws {
+        // The queue uses a synchronous clock. Serialize the simulated first
+        // tick so every subsequent transaction sees the new year.
+        final class Clock: @unchecked Sendable {
+            private let lock = NSLock()
+            private var first = true
+
+            func tick(midnight: TimeInterval) -> TimeInterval {
+                lock.withLock {
+                    defer { first = false }
+                    return first ? midnight - 1 : midnight
+                }
+            }
+        }
+        try await withApp(configure: prepare) { app in
+            try await open(app)
+            let midnight = try Date("2027-01-01T00:00:00Z", strategy: .iso8601)
+            let clock = Clock()
+            let queue = FluentWinningCaseQueue(database: app.db, now: {
+                clock.tick(midnight: midnight.timeIntervalSince1970)
+            })
+            let item = try #require(try await queue.prepareNext())
+            let treasury = FluentTreasury(database: app.db)
+            let journal = try await treasury.journal(for: item.seed.id)
+            #expect(journal.charges.last?.recordedAt == midnight)
+            let december = try await treasury.expenditure(in: BudgetPeriod(midnight.addingTimeInterval(-1)))
+            let january = try await treasury.expenditure(in: BudgetPeriod(midnight))
+            #expect(december.ballots.units == 0)
+            #expect(january.ballots == ServiceTotal(units: 1, amount: 10))
+        }
+    }
+
+    @Test func abstentionIncursOnlyTheOpeningChargeForThePoll() async throws {
+        try await withApp(configure: prepare) { app in
+            _ = try await open(app, vote: false)
+            let queue = FluentWinningCaseQueue(database: app.db, now: { 160 })
+            let item = try #require(try await queue.prepareNext())
+            let journal = try await FluentTreasury(database: app.db).journal(for: item.seed.id)
+            #expect(journal.charges.map(\.service) == [.opening])
+            #expect(CaseExpenditure(journal).consultation == 500)
+        }
+    }
+
     @Test func concurrentWakesStartOnlyOneCase() async throws {
         try await withApp(configure: prepare) { app in
             try await open(app)
@@ -268,6 +342,9 @@ struct WinningCaseTests {
             let records = try await PublishedDecreeRecord.query(on: app.db).all()
             #expect(records.count == 1)
             #expect(records.first?.content?.issuedAt == Date(timeIntervalSince1970: 501))
+            let journal = try await FluentTreasury(database: app.db).journal(for: item.seed.id)
+            #expect(journal.charges.map(\.service) == [.opening, .counting, .publication])
+            #expect(journal.charges.last?.recordedAt == records.first?.content?.issuedAt)
             #expect(try await ConsultationSchedule.query(on: app.db).count() == 0)
             #expect(try await ResearchBudgetRecord.query(on: app.db).first()?.ledger.modelCallsToday == 1)
         }
@@ -309,6 +386,31 @@ struct WinningCaseTests {
                     try Decree(case: item, progress: progress, issuedAt: Date())
                 }
             }
+        }
+    }
+
+    @Test func conflictingPublicationChargeKeepsTheCompletedCasePending() async throws {
+        try await withApp(configure: prepare) { app in
+            try await open(app)
+            let queue = FluentWinningCaseQueue(database: app.db, now: { 200 })
+            let item = try #require(try await queue.prepareNext())
+            let runner = try worker(app, at: 200).makeRunner(item)
+            _ = try await runner(item.seed)
+
+            // Simulate an inconsistent restore. A failed posting must leave
+            // neither a visible decree nor a missing queue entry.
+            let treasury = FluentTreasury(database: app.db)
+            try await treasury.post(.publication, for: item.seed.id, at: Date(timeIntervalSince1970: 199))
+            do {
+                try await queue.finish(item)
+                Issue.record("A publication charge was duplicated.")
+            } catch {
+                #expect((error as? any DatabaseError)?.isConstraintFailure == true)
+            }
+            #expect(try await PublishedDecreeRecord.query(on: app.db).count() == 0)
+            #expect(try await ConsultationSchedule.find(item.day, on: app.db) != nil)
+            let journal = try await treasury.journal(for: item.seed.id)
+            #expect(journal.charges.map(\.service) == [.opening, .counting, .publication])
         }
     }
 

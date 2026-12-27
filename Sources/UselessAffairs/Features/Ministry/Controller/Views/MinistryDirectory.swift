@@ -77,7 +77,7 @@ struct MinistryDirectory: Encodable, Sendable {
         .init(
             title: "Treasury",
             designation: "Treasury · ResearchBudget",
-            duty: "Enforces resource limits and records each commitment in Ministerial Dollars. Unsuccessful attempts remain chargeable. Consulting an existing source again incurs no further fee."
+            duty: "Records the cost of public consultations, research and official publication in Ministerial Dollars. Consulting an existing source again incurs no further fee."
         ),
         .init(
             title: "National Archives",

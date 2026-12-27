@@ -86,6 +86,10 @@ struct ConsultationTests {
             let next = try await after.open(day: 21001, policy: policy)
             #expect(next.closes == 160 + 86400)
             #expect(try await after.archive() == [21001, 21000])
+            let period = BudgetPeriod(Date(timeIntervalSince1970: 160))
+            let statement = try await FluentTreasury(database: app.db).expenditure(in: period)
+            #expect(statement.openings == ServiceTotal(units: 2, amount: 1_000))
+            #expect(statement.total == 1_000)
         }
     }
 
@@ -98,6 +102,26 @@ struct ConsultationTests {
             #expect(single.report(at: 0)?.winner.id == 1)
             let disabled = try await store.open(day: 21001, policy: .init(enabled: "false"))
             #expect(disabled.report(at: 0)?.winner.id == 2)
+            #expect(try await CivicChargeRecord.query(on: app.db).count() == 0)
+        }
+    }
+
+    @Test func conflictingChargeRollsBackBothBallotAndSchedule() async throws {
+        try await withApp(configure: prepare) { app in
+            try await seed(app.db)
+            let store = FluentConsultations(database: app.db, now: { 100 })
+            try await FluentTreasury(database: app.db).post(
+                .opening, for: Investigation.id(forConsultation: 21000), at: Date(timeIntervalSince1970: 1)
+            )
+            do {
+                _ = try await store.open(day: 21000, policy: .init())
+                Issue.record("Conflicting opening charge did not abort the transaction.")
+            } catch {
+                #expect((error as? any DatabaseError)?.isConstraintFailure == true)
+            }
+            #expect(try await store.latestPoll() == nil)
+            #expect(try await ConsultationSchedule.query(on: app.db).count() == 0)
+            #expect(try await CivicChargeRecord.query(on: app.db).count() == 1)
         }
     }
 
@@ -200,6 +224,7 @@ extension ConsultationTests {
             app.migrations.add(CreateTopicEditions())
             app.migrations.add(CreateConsultations())
             app.migrations.add(CreateConsultationSchedule())
+            app.migrations.add(CreateCivicCharges())
             try await app.autoMigrate()
         }
         let cookie = try await withApp(configure: prepareDatabase) { app in
@@ -220,6 +245,7 @@ extension ConsultationTests {
             let after = try #require(try await store.read(day: nil))
             #expect(after.poll.closes == 70)
             #expect(after.poll.report(at: 70)?.winner.id == 1)
+            #expect(try await CivicChargeRecord.query(on: app.db).count() == 1)
         }
     }
 }

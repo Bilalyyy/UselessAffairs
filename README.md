@@ -30,9 +30,19 @@ The latest published case links to its decree and electoral report. The figures 
 
 ## Treasury
 
-The [monthly statement](http://127.0.0.1:8080/treasury) reports authorized and committed amounts in Ministerial Dollars (M$), the Ministry’s internal unit of account. Each model reservation commits M$ 1,000 and each search reservation commits M$ 2,500. The monthly ceiling reflects the daily model allowance and the maximum included research allocation after reserves. Actual availability depends on current quotas.
+The [monthly statement](http://127.0.0.1:8080/treasury) reports commitments in Ministerial Dollars (M$), the Ministry’s internal unit of account. Each service belongs to one budget division.
 
-The register shows selection and investigation commitments for each decree with journal entries. Operators can inspect an individual journal using the case identifier printed by `investigate`, or the consultation identifier as in this example.
+| Division | Service | Charge |
+| --- | --- | --- |
+| General Administration | Official publication | M$ 250 per decree issued |
+| Public Consultation | Electoral administration | M$ 500 per public poll opened |
+| Public Consultation | Ballot counting | M$ 10 per accepted ballot at transfer to the investigation |
+| Research & Investigation | Ministerial deliberation | M$ 1,000 per model reservation |
+| Research & Investigation | Documentary research | M$ 2,500 per search reservation |
+
+The research ceiling reflects the daily model allowance and the maximum included search allocation after reserves. Actual availability depends on current quotas. The other divisions record services as incurred. Direct selection bypasses both electoral charges. An open poll with no votes incurs only the opening charge.
+
+The register breaks down each decree’s recorded commitments by preliminary assessment, public consultation, investigation and publication. Operators can inspect an individual journal using the case identifier printed by `investigate`, or the consultation identifier as in this example.
 
 ```sh
 swift run UselessAffairs treasury consultation-20814

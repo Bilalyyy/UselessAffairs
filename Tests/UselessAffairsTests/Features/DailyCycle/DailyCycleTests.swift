@@ -131,23 +131,27 @@ struct DailyCycleTests {
             #expect(ledger.ledger.modelCallsToday == 5)
 
             // The next edition has already spent credits on the winner's filing day.
-            // Only the original selection and the new follow-up belong to this decree.
+            // Its consultation and research belong to a different case.
             let treasury = FluentTreasury(database: app.db)
             let journal = try await treasury.journal(for: "consultation-\(day)")
-            #expect(journal.map(\.number) == Array(1...9))
+            #expect(journal.reservations.map(\.number) == Array(1...9))
             let spending = CaseExpenditure(journal)
             #expect(spending.selection == 10_500)
             #expect(spending.investigation == 4_500)
-            #expect(journal.filter { $0.resource == .search }.count == 4)
-            #expect(journal.filter { $0.resource == .deliberation }.count == 5)
+            #expect(spending.consultation == 510)
+            #expect(spending.publication == 250)
+            #expect(spending.total == 15_760)
+            #expect(journal.charges.map(\.service) == [.opening, .counting, .publication])
+            #expect(journal.reservations.filter { $0.resource == .search }.count == 4)
+            #expect(journal.reservations.filter { $0.resource == .deliberation }.count == 5)
             let next = try await treasury.journal(for: "consultation-\(day + 1)")
-            #expect(CaseExpenditure(next).total == 10_500)
+            #expect(CaseExpenditure(next).total == 11_000)
             try await app.testing().test(.GET, "/decrees", afterResponse: { response async in
                 let html = response.body.string
                 #expect(response.status == .ok)
                 #expect(html.contains("Preliminary assessment · M$ 10,500"))
                 #expect(html.contains("Investigation · M$ 4,500"))
-                #expect(html.contains("Total recorded · M$ 15,000"))
+                #expect(html.contains("Total recorded · M$ 15,760"))
                 #expect(!html.contains("consultation-\(day)"))
             })
             // The Ministry page must follow the issued decree, not tomorrow's open ballot.
@@ -158,7 +162,7 @@ struct DailyCycleTests {
             #expect(html.contains("href=\"/decrees?through=\(publicationID)#MUA-DEC-\(day)\""))
             #expect(html.contains("href=\"/consultations/\(day)\""))
             #expect(html.contains(choice.question))
-            #expect(html.contains("M$ 15,000"))
+            #expect(html.contains("M$ 15,760"))
             #expect(html.contains("Sources cited</dt><dd>2"))
             #expect(html.contains("Ballots accepted</dt><dd>1"))
             #expect(html.contains("Deliberations reserved</dt><dd>5"))
@@ -214,7 +218,7 @@ struct DailyCycleTests {
             #expect(retry.investigation?.previousStepCount == 5)
             let journal = try await FluentTreasury(database: app.db).journal(for: "consultation-\(day)")
             #expect(CaseExpenditure(journal).investigation == 5_500)
-            #expect(journal.filter { $0.resource == .search }.count == 4)
+            #expect(journal.reservations.filter { $0.resource == .search }.count == 4)
             #expect(try await PublishedDecreeRecord.query(on: app.db).count() == 1)
             #expect(try await ResearchBudgetRecord.query(on: app.db).first()?.ledger.searchesToday == 4)
         }

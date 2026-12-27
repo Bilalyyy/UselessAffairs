@@ -118,17 +118,23 @@ The directory reads one published decree. Its reference must match the snapshot 
 
 ## Treasury
 
-The shared research budget authorizes work. The Treasury records the corresponding commitments using a fixed schedule of whole Ministerial Dollars (M$). It cannot grant access to a service or extend a quota. A deliberation slot costs M$ 1,000 and a documentary search costs M$ 2,500. Token settlement, elapsed time, hosting, quota observations and offline actions have no separate tariff. Provider billing remains independent.
+The Treasury reports three divisions in whole Ministerial Dollars (M$). The shared research budget authorizes provider calls. The Treasury cannot extend quotas. Provider billing remains independent. Token settlement, elapsed time, hosting, storage, quota observations and evidence reuse have no separate tariff.
+
+- **General Administration** records M$ 250 when the register first inserts a decree, including a published decision to withhold judgment. Publication, its charge and removal from the queue commit together.
+- **Public Consultation** records M$ 500 when a public poll opens. A single candidate or disabled voting leads to direct selection without a polling fee. The first transfer of a closed result to a new investigation records one aggregate charge of M$ 10 per accepted ballot. This includes flagged votes once and excludes rejected submissions. A zero count produces no entry. A late transfer uses its actual UTC posting month. Public financial statements cannot reveal turnout while a poll is open.
+- **Research & Investigation** records M$ 1,000 per model reservation and M$ 2,500 per search reservation across preliminary assessment and investigation. Only this division has a quota-based monthly authorization.
 
 Each reservation appends a timestamped row in the same SQLite transaction as the quota counter and the editorial or investigation checkpoint. The UTC month, day, resource and daily counter identify a single quota slot. A second unique index orders journal entries within a case. An attempt remains committed even when a provider fails. A fallback consumes its own slot. Replaying evidence or a completed case creates no entry. Stored amounts preserve the tariff in force at posting.
 
 An edition uses the eventual case identifier `consultation-<day>` from its first editorial reservation. The winning case inherits the entire preliminary assessment, including rejected candidates. If no candidate qualifies, the preliminary commitments stay with the edition. Manual investigations retain their independent identifiers. A monthly statement follows posting dates in UTC. A case statement spans all months. Current monthly authority assumes 45 deliberations per calendar day and up to 900 searches after reserves. Unused daily slots expire.
 
-The public statement exposes monthly aggregates. The register selects only the identifiers of published cases. Private journal rows contain no prompts, query text, sources, model responses or voter identifiers. Apply `CreateTreasuryEntries` before restarting workers. Earlier shared counters do not identify individual cases, so there is no historical reconstruction. For cases spanning the migration, only later commitments appear. Statements omit phases with no recorded entries. Reverting drops the journal. Back up SQLite consistently and restore the journal, counters and checkpoints together.
+Each civic service posts in the transaction that first performs it. The unique case and service pair protects against duplicate charges across retries and month boundaries. Civic charges have no provider slot. A statement reads both tables in a single transaction and sums the stored amounts. Division subtotals and case breakdowns are projections of the same postings.
+
+The public statement exposes monthly aggregates. The register selects only the identifiers of published cases. Journal rows contain no prompts, query text, sources, model responses, individual vote timestamps or voter identifiers. Apply `CreateTreasuryEntries` and the additive `CreateCivicCharges` migration before restarting workers. Each ledger starts with new activity. Statements omit phases with no recorded entries. The previous executable can read its original reservation table but cannot post civic charges. Reverting either migration deletes its ledger. Back up SQLite consistently and restore both ledgers, counters and checkpoints together.
 
 ## One executable, seven commands
 
-- `treasury <investigation>` reads a private case journal in posting order.
+- `treasury <investigation>` reads a private case journal grouped by research reservations and civic services, in posting order within each group.
 
 - `daily-cycle` advances the daily ballot and processes one due case on each wake.
 - `select-topic` prepares an ordered shortlist for the following day.

@@ -54,7 +54,7 @@ struct InvestigationBudgetTests {
             #expect(await backup.budgets.map { $0.remainingModelUsage.tokens } == [120, 100])
             #expect(try await store.acquire(.sample).modelUsage.tokens == 240)
             let journal = try await FluentTreasury(database: app.db).journal(for: Investigation.sample.id)
-            #expect(journal.allSatisfy { $0.resource == .deliberation })
+            #expect(journal.reservations.allSatisfy { $0.resource == .deliberation })
             #expect(CaseExpenditure(journal).total == 4_000)
             #expect(try await ResearchBudgetRecord.query(on: app.db).first()?.ledger.modelCallsToday == 4)
         }

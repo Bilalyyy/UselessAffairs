@@ -75,6 +75,11 @@ struct FluentConsultations: ConsultationReader, BallotWriter, DailyBallots {
             row.signingKey = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
             try await row.create(on: db)
             try await ConsultationSchedule.enqueue(row.poll, on: db)
+            if row.poll.isOpen(at: timestamp) {
+                try await FluentTreasury(database: db).post(
+                    .opening, for: Investigation.id(forConsultation: day), at: Date(timeIntervalSince1970: timestamp)
+                )
+            }
             return row.poll
         }
     }

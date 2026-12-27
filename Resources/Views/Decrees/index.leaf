@@ -58,8 +58,14 @@
                 #if(entry.statement.selection):
                   Preliminary assessment · #(entry.statement.selection)<br>
                 #endif
+                #if(entry.statement.consultation):
+                  Public consultation · #(entry.statement.consultation)<br>
+                #endif
                 #if(entry.statement.investigation):
                   Investigation · #(entry.statement.investigation)<br>
+                #endif
+                #if(entry.statement.publication):
+                  Official publication · #(entry.statement.publication)<br>
                 #endif
                 <strong>Total recorded · #(entry.statement.total)</strong>
               </p>

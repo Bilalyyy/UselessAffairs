@@ -20,5 +20,6 @@ struct FluentDecreePublisher {
         row.title = item.seed.question
         row.content = content
         try await row.create(on: db)
+        try await FluentTreasury(database: db).post(.publication, for: item.seed.id, at: date)
     }
 }

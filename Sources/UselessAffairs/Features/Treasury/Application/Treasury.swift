@@ -25,6 +25,12 @@ struct TreasuryEntry: Sendable, Equatable {
     let amount: Int
 }
 
+struct CaseJournal: Sendable {
+    let reservations: [TreasuryEntry]
+    let charges: [CivicCharge]
+    var isEmpty: Bool { reservations.isEmpty && charges.isEmpty }
+}
+
 struct CaseExpenditure: Sendable, Equatable {
     // Selection and investigation share this ceiling. Deliberations are billed separately.
     static let researchCeiling = ResearchBudget.maximumCredits * TreasuryResource.search.rate
@@ -33,13 +39,28 @@ struct CaseExpenditure: Sendable, Equatable {
     private var amounts: [ExpenditurePhase: Int] = [:]
     private(set) var deliberations = 0
     private(set) var searches = 0
+    private(set) var consultation: Int?
+    private(set) var publication: Int?
+
     var selection: Int? { amounts[.selection] }
     var investigation: Int? { amounts[.investigation] }
-    var total: Int { amounts.values.reduce(0, +) }
+    var total: Int { amounts.values.reduce(0, +) + (consultation ?? 0) + (publication ?? 0) }
 
-    init(_ entries: [TreasuryEntry] = []) {
-        for entry in entries {
+    init() {}
+
+    init(_ journal: CaseJournal) {
+        for entry in journal.reservations {
             add(entry.amount, for: entry.resource, to: entry.phase)
+        }
+        for charge in journal.charges {
+            add(charge.amount, for: charge.service)
+        }
+    }
+
+    mutating func add(_ amount: Int, for service: CivicService) {
+        switch service {
+        case .opening, .counting: consultation = (consultation ?? 0) + amount
+        case .publication: publication = (publication ?? 0) + amount
         }
     }
 
@@ -53,14 +74,32 @@ struct CaseExpenditure: Sendable, Equatable {
     }
 }
 
+struct ServiceTotal: Sendable, Equatable {
+    let units: Int
+    let amount: Int
+
+    // A change of tariff can make the posted amount differ from today's quote.
+    func matches(rate: Int) -> Bool {
+        let (quoted, overflow) = units.multipliedReportingOverflow(by: rate)
+        return !overflow && amount == quoted
+    }
+}
+
 struct ServiceExpenditure: Sendable, Equatable {
-    let deliberations: Int
-    let searches: Int
-    var total: Int { deliberations + searches }
+    let publications: ServiceTotal
+    let openings: ServiceTotal
+    let ballots: ServiceTotal
+    let deliberations: ServiceTotal
+    let searches: ServiceTotal
+
+    var administration: Int { publications.amount }
+    var consultation: Int { openings.amount + ballots.amount }
+    var research: Int { deliberations.amount + searches.amount }
+    var total: Int { administration + consultation + research }
 }
 
 protocol TreasuryJournal: Sendable {
-    func journal(for investigationID: String) async throws -> [TreasuryEntry]
+    func journal(for investigationID: String) async throws -> CaseJournal
 }
 
 protocol CaseExpenditureReader: Sendable {
@@ -81,7 +120,7 @@ struct MonthlyStatement: Sendable {
         period.daysInMonth * ResearchBudget.dailyModelCalls * TreasuryResource.deliberation.rate
     }
     var researchCeiling: Int { SearchQuota.maximumAvailable * TreasuryResource.search.rate }
-    var authorized: Int { deliberationCeiling + researchCeiling }
+    var authorizedResearch: Int { deliberationCeiling + researchCeiling }
 }
 
 struct ReadMonthlyStatement: Sendable {

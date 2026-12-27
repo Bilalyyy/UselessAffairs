@@ -12,14 +12,14 @@ struct TreasuryTests {
 
     @Test func monthlyAuthorityRespectsLeapYearAndResearchReserve() throws {
         let date = try Date("2028-02-29T23:59:59Z", strategy: .iso8601)
-        let statement = MonthlyStatement(
-            period: BudgetPeriod(date), expenditure: ServiceExpenditure(deliberations: 0, searches: 0)
-        )
+        let zero = ServiceTotal(units: 0, amount: 0)
+        let spent = ServiceExpenditure(publications: zero, openings: zero, ballots: zero, deliberations: zero, searches: zero)
+        let statement = MonthlyStatement(period: BudgetPeriod(date), expenditure: spent)
         #expect(statement.deliberationCeiling == 29 * 45 * 1_000)
         #expect(statement.researchCeiling == 900 * 2_500)
-        #expect(statement.authorized == 3_555_000)
+        #expect(statement.authorizedResearch == 3_555_000)
         #expect(TreasuryViewModel(statement).month == "February 2028")
-        #expect(TreasuryViewModel(statement).authorized == "M$ 3,555,000")
+        #expect(TreasuryViewModel(statement).divisions.compactMap(\.authorized) == ["M$ 3,555,000"])
     }
 
     @Test func monthFollowsTheReservationWhileTheJournalFollowsTheCase() async throws {
@@ -39,13 +39,39 @@ struct TreasuryTests {
             }
             let treasury = FluentTreasury(database: app.db)
             let journal = try await treasury.journal(for: session.investigation.id)
-            #expect(journal.map(\.number) == [1, 2])
-            #expect(journal.map(\.recordedAt) == [before, after])
-            #expect(journal.map(\.amount) == [1_000, 1_000])
+            #expect(journal.reservations.map(\.number) == [1, 2])
+            #expect(journal.reservations.map(\.recordedAt) == [before, after])
+            #expect(journal.reservations.map(\.amount) == [1_000, 1_000])
             #expect(CaseExpenditure(journal).total == 2_000)
             let statement = ReadMonthlyStatement(reader: treasury)
             #expect(try await statement(at: before).expenditure.total == 1_000)
             #expect(try await statement(at: after).expenditure.total == 1_000)
+        }
+    }
+
+    @Test func civicPostingsKeepTheirMonthAndOriginalTariffAcrossReplays() async throws {
+        try await withApp(configure: prepare) { app in
+            let before = try Date("2026-12-31T23:59:59Z", strategy: .iso8601)
+            let after = before.addingTimeInterval(1)
+            let treasury = FluentTreasury(database: app.db)
+            let id = Investigation.id(forConsultation: 42)
+            try await treasury.post(.opening, for: id, at: before)
+            // Simulate a prior tariff. The journal amount is authoritative.
+            try await CivicChargeRecord.query(on: app.db).set(\.$amount, to: 475).update()
+            try await treasury.post(.counting(accepted: 7), for: id, at: after)
+            do {
+                try await treasury.post(.opening, for: id, at: after)
+                Issue.record("A second opening charge was accepted.")
+            } catch {
+                #expect((error as? any DatabaseError)?.isConstraintFailure == true)
+            }
+            let december = try await treasury.expenditure(in: BudgetPeriod(before))
+            let january = try await treasury.expenditure(in: BudgetPeriod(after))
+            #expect(december.openings == ServiceTotal(units: 1, amount: 475))
+            #expect(january.ballots == ServiceTotal(units: 7, amount: 70))
+            #expect(december.total + january.total == 545)
+            #expect(try await treasury.expenditures(for: [id])[id]?.total == 545)
+            #expect(try await ResearchBudgetRecord.query(on: app.db).count() == 0)
         }
     }
 
@@ -61,6 +87,7 @@ struct TreasuryTests {
             previous.ledger = ResearchBudget(day: period.day, available: 100, searchesToday: 2, modelCallsToday: 7)
             try await previous.create(on: app.db)
             try await CreateTreasuryEntries().prepare(on: app.db)
+            try await CreateCivicCharges().prepare(on: app.db)
             let treasury = FluentTreasury(database: app.db)
             #expect(try await treasury.expenditure(in: period).total == 0)
             try await sqliteTransaction(on: app.db) { db in
@@ -146,6 +173,12 @@ struct TreasuryTests {
                 let html = response.body.string
                 #expect(response.status == .ok)
                 #expect(html.contains("Ministerial Dollars"))
+                #expect(html.contains("General Administration"))
+                #expect(html.contains("Public Consultation"))
+                #expect(html.contains("Research &amp; Investigation"))
+                #expect(html.contains("As incurred"))
+                #expect(html.contains("1 unit · Current rate M$ 2,500"))
+                #expect(!html.contains("1 × M$ 2,500"))
                 #expect(html.contains("M$ 2,345"))
                 #expect(!html.contains("private-case-name"))
                 #expect(!html.contains("USD"))

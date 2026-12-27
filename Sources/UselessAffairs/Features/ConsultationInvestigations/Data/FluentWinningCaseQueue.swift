@@ -12,8 +12,8 @@ struct FluentWinningCaseQueue: WinningCaseQueue {
     }
 
     func prepareNext() async throws -> WinningCase? {
-        let timestamp = now()
         let claimed: Int? = try await sqliteTransaction(on: database) { db in
+            let timestamp = now()
             guard let entry = try await ConsultationSchedule.query(on: db)
                 .filter(\.$nextAttempt <= timestamp)
                 .sort(\.$nextAttempt, .ascending).sort(\.$id, .ascending).first() else { return nil }
@@ -36,6 +36,9 @@ struct FluentWinningCaseQueue: WinningCaseQueue {
             guard let poll, let edition else {
                 throw ConsultationError.unavailable
             }
+            // A retry or a month boundary can separate the claim from the
+            // actual transfer. Date the charge in the transaction that posts it.
+            let timestamp = now()
             let item = try WinningCase(poll: poll, edition: edition, now: timestamp)
             if let existing = try await InvestigationRecord.find(item.seed.id, on: db) {
                 guard existing.snapshot == item.seed,
@@ -56,6 +59,13 @@ struct FluentWinningCaseQueue: WinningCaseQueue {
                 record.leaseToken = ""
                 record.leaseUntil = 0
                 try await record.create(on: db)
+                // Settle the certified count once, on transfer to the case file.
+                // No live turnout or individual vote timestamps enter the journal.
+                try await FluentTreasury(database: db).post(
+                    .counting(accepted: item.acceptedBallots),
+                    for: item.seed.id,
+                    at: Date(timeIntervalSince1970: timestamp)
+                )
             }
             return item
         }
@@ -69,7 +79,7 @@ struct FluentWinningCaseQueue: WinningCaseQueue {
         }
     }
 
-    // Normal completion and crash recovery must commit the same two writes.
+    // Publication, its charge and removal from the queue commit together.
     private func publishAndFinish(
         _ item: WinningCase, record: InvestigationRecord, on db: any Database
     ) async throws {

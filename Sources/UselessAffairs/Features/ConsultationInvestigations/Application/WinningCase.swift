@@ -3,6 +3,7 @@ import Foundation
 /// The day identifies one case even if a later wake uses another model.
 struct WinningCase: Sendable {
     let day: Int
+    let acceptedBallots: Int
     let seed: Investigation
     let fictionalExhibit: String?
     let initial: InvestigationProgress
@@ -30,6 +31,7 @@ struct WinningCase: Sendable {
         fictionalExhibit = winner.fictionalExhibit
 
         day = poll.day
+        acceptedBallots = report.accepted
         remainingCredits = edition.remainingInvestigationCredits
         selectionAttempts = edition.attempts
         seed = Investigation(

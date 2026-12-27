@@ -12,12 +12,16 @@ struct DecreeRegisterViewModel: Encodable, Sendable {
 
     struct Statement: Encodable, Sendable {
         let selection: String?
+        let consultation: String?
         let investigation: String?
+        let publication: String?
         let total: String
 
         init(_ expenditure: CaseExpenditure) {
             selection = expenditure.selection.map(ministerialAmount)
+            consultation = expenditure.consultation.map(ministerialAmount)
             investigation = expenditure.investigation.map(ministerialAmount)
+            publication = expenditure.publication.map(ministerialAmount)
             total = ministerialAmount(expenditure.total)
         }
     }

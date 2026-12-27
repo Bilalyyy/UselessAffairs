@@ -199,6 +199,7 @@ extension InvestigationPersistenceTests {
         try await withApp(configure: open) { app in
             app.migrations.add(CreateResearchBudgets())
             app.migrations.add(CreateTreasuryEntries())
+            app.migrations.add(CreateCivicCharges())
             try await app.autoMigrate()
             let store = FluentInvestigationStore(database: app.db, now: { date.timeIntervalSince1970 })
             let session = try await store.acquire(seed)
@@ -206,8 +207,10 @@ extension InvestigationPersistenceTests {
             let capacity = try await store.reconcile(quota, in: session)
             #expect(capacity == 28)
             let journal = try await FluentTreasury(database: app.db).journal(for: seed.id)
-            #expect(journal.count == 1)
-            #expect(journal.first?.resource == .search)
+            // The upgrade preserves the original reservation without inferring civic work.
+            #expect(journal.charges.isEmpty)
+            #expect(journal.reservations.count == 1)
+            #expect(journal.reservations.first?.resource == .search)
             #expect(CaseExpenditure(journal).total == 2_500)
             try await store.release(session)
         }

@@ -22,7 +22,7 @@ struct ReadDecreeRegister: Sendable {
         guard var page = try await reader.page(number, through: through) else { return nil }
         let ids = page.entries.compactMap(\.investigationID)
         guard !ids.isEmpty else { return page }
-        // One batch for the public register. Older decrees without a journal
+        // Batch the displayed cases across both ledgers. Older decrees without a journal
         // have no statement, which is different from a zero-cost ruling.
         let expenditures = try await treasury.expenditures(for: ids)
         for index in page.entries.indices {
