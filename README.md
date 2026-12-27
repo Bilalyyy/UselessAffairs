@@ -83,6 +83,18 @@ A heartbeat extends the lease every 20 seconds during a long step. A timeout sto
 
 The [Fly connector](https://docs.fly.io/sprites/sprites-2/connectors) must already be connected and scoped to this Sprite and the OpenRouter chat completions endpoint. Keep credentials in the connector. Choose an explicit [tool-capable model](https://openrouter.ai/models?supported_parameters=tools) with an ID ending in `:free`. No default model or paid fallback is configured.
 
+For a [Custom API connector](https://docs.fly.io/sprites/api/2026-12-01/connectors/create-a-custom-api-connector), use the name `openrouter`, base URL `https://openrouter.ai`, header authentication and the `Bearer` prefix. Restrict the connector to the intended Sprite and set `allowed_endpoints` to exactly `["/api/v1/chat/completions"]`. The adapter checks the origin, authentication metadata and path policy before sending requests. Enter the API key only in Fly's connector settings.
+
+Optionally set `MUA_FALLBACK_MODELS` to one or two distinct, comma-separated free model IDs. All three connected commands validate the list before making a request. Keep the primary ID unchanged to resume a manual case. For example, on a staged Sprite:
+
+```sh
+export MUA_MODEL=nvidia/nemotron-3.5-super-vl:free
+export MUA_FALLBACK_MODELS=nvidia/nemotron-3.5-lightning:free
+VAPOR_ENV=production Scripts/investigate-openrouter "$MUA_MODEL" --tavily --question "Which cloud deserves an honorary hat?"
+```
+
+Free model availability varies. Every attempted model consumes a separate local reservation. Leave the fallback list unset to stop on the first failure.
+
 From the package root **inside the Sprite**, with migrations applied, set `MUA_MODEL` to the chosen model ID. For a SwiftPM release build, run:
 
 ```sh

@@ -31,6 +31,53 @@ struct InvestigationBudgetTests {
         }
     }
 
+    private struct Unavailable: InvestigationPlanner {
+        let status: Int
+        let maximumUsagePerCall = ModelUsage(tokens: 100, microUSD: 0)
+
+        func nextAction(for plan: InvestigationPlan, budget: InvestigationBudget) async throws -> PlannerDecision {
+            throw ConnectorError.gatewayStatus(status)
+        }
+    }
+
+    @Test func fallbackKeepsDebitsAndDoesNotRetryFailedModelsAtEveryStep() async throws {
+        try await withApp(configure: prepare) { app in
+            let store = FluentInvestigationStore(database: app.db)
+            let backup = Probe(allowance: .init(tokens: 100, microUSD: 0), usage: .init(tokens: 20, microUSD: 0))
+            let run = RunInvestigation(
+                planner: Unavailable(status: 429), store: store,
+                limits: .init(maximumModelUsage: .init(tokens: 320, microUSD: 0)),
+                fallbackPlanners: [Unavailable(status: 503), backup]
+            )
+            let report = try await run(.sample)
+            #expect(report.progress.actions == [.countHyphens, .conclude])
+            #expect(await backup.budgets.map { $0.remainingModelUsage.tokens } == [120, 100])
+            #expect(try await store.acquire(.sample).modelUsage.tokens == 240)
+            #expect(try await ResearchBudgetRecord.query(on: app.db).first()?.ledger.modelCallsToday == 4)
+        }
+    }
+
+    @Test(arguments: [401, 402, 403, 429])
+    func fallbackCannotBypassAuthorizationOrExhaustedBudget(status: Int) async throws {
+        try await withApp(configure: prepare) { app in
+            let store = FluentInvestigationStore(database: app.db)
+            let cap = ModelUsage(tokens: status == 429 ? 100 : 300, microUSD: 0)
+            let backup = Probe(allowance: .init(tokens: 100, microUSD: 0))
+            let run = RunInvestigation(
+                planner: Unavailable(status: status), store: store,
+                limits: .init(maximumModelUsage: cap), fallbackPlanners: [backup]
+            )
+            if status == 429 {
+                await #expect(throws: InvestigationError.modelBudgetExceeded) { try await run(.sample) }
+            } else {
+                await #expect(throws: ConnectorError.gatewayStatus(status)) { try await run(.sample) }
+            }
+            #expect(await backup.budgets.isEmpty)
+            let saved = try await store.acquire(.sample)
+            #expect(saved.progress == .pending)
+        }
+    }
+
     private func prepare(_ app: Application) async throws {
         try await configure(app)
         try await app.autoMigrate()

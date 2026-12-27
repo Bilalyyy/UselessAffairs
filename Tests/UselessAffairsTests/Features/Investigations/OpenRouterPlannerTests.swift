@@ -106,6 +106,42 @@ struct OpenRouterPlannerTests {
         }
     }
 
+    @Test func fallbackListIsExplicitBoundedAndFreeOnly() throws {
+        let primary = Self.model
+        #expect(try fallbackModels(primary: primary, configured: nil).isEmpty)
+        let pair = "test/second:free,test/third:free"
+        #expect(try fallbackModels(primary: primary, configured: pair) == ["test/second:free", "test/third:free"])
+        for invalid in [primary, pair + ",test/fourth:free", pair + ",", "test/a:free,test/a:free", "test/paid"] {
+            #expect(throws: ConnectorError.freeModelRequired) {
+                try fallbackModels(primary: primary, configured: invalid)
+            }
+        }
+    }
+
+    @Test func customOpenRouterRequiresTheExpectedOriginAndRestrictedPolicy() throws {
+        let base = "http://sprite.internal/v1/gateway/custom_api/test"
+        let json = """
+        {"match":"connected","connector":{"provider":"custom_api","display_name":"openrouter",
+        "gateway_base_url":"\(base)","upstream_host":"openrouter.ai","usage_snippet":"POST /chat/completions",
+        "provider_info":{"base_api_url":"https://openrouter.ai","auth_method":"header","auth_header_prefix":"Bearer"},
+        "access_policy":{"allowed_endpoints":["/api/v1/chat/completions"]}}}
+        """
+        #expect(try SpriteGateway(discovery: json).endpoint == base + "/api/v1/chat/completions")
+        #expect(throws: ConnectorError.connectorUnavailable) { try SpriteGateway(discovery: json, provider: .tavily) }
+        #expect(throws: ConnectorError.unsupportedGateway) {
+            try SpriteGateway(discovery: Self.discovery(base: base))
+        }
+        for (field, replacement) in [
+            ("https://openrouter.ai", "https://openrouter.ai.example.org"),
+            ("Bearer", "Basic"), ("allowed_endpoints", "other"), ("/api/v1/chat/completions", "/.*"),
+            ("display_name", "unknown"), ("upstream_host", "unknown")
+        ] {
+            #expect(throws: ConnectorError.connectorUnavailable) {
+                try SpriteGateway(discovery: json.replacingOccurrences(of: field, with: replacement))
+            }
+        }
+    }
+
     @Test func resolvesOnlyConnectedInternalGateways() throws {
         for base in [Self.base, Self.base + "/", Self.base + "/api/v1"] {
             let connector = try SpriteGateway(discovery: Self.discovery(base: base))

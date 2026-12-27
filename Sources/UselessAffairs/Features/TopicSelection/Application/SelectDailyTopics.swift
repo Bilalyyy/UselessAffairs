@@ -16,11 +16,37 @@ struct SelectDailyTopics: Sendable {
     let desk: any EditorialDesk
     let search: any WebSearch
 
+    var fallbackDesks: [any EditorialDesk] = []
+
+    private func request<Result>(
+        edition: inout TopicEdition, active: inout Int,
+        operation: (any EditorialDesk, TopicEdition) async throws -> Result
+    ) async throws -> Result {
+        let stage = edition.next
+        while true {
+            try Task.checkCancellation()
+            edition = try await store.reserve(edition, search: nil, quota: nil)
+            let current = active == 0 ? desk : fallbackDesks[active - 1]
+            do {
+                return try await operation(current, edition)
+            } catch {
+                // Release our own revision while retaining the debit for this attempt.
+                edition = try await store.save(edition)
+                // Losing an attempt may leave too little budget to finish this stage.
+                let invalidOutput = (error as? EditorialError) == .invalidOutput
+                guard active < fallbackDesks.count, edition.next == stage,
+                      invalidOutput || canSwitchModel(after: error) else { throw error }
+                active += 1
+            }
+        }
+    }
+
     func callAsFunction(day: Int, oneStep: Bool = false) async throws -> TopicEdition {
         var edition = try await store.load(day: day)
         guard edition.shortlist == nil else { return edition }
         let history = try await store.history(before: day)
         let policy = EditorialPolicy(day: day, history: history)
+        var active = 0
         repeat {
             try Task.checkCancellation()
             switch edition.next {
@@ -29,23 +55,27 @@ struct SelectDailyTopics: Sendable {
                 edition.decisions.append(.init(id: id, source: 0, reason: "Search interrupted."))
                 edition.pendingSearch = nil
             case .propose:
-                edition = try await store.reserve(edition, search: nil, quota: nil)
                 let avoid = edition.topics.map(\.question) + history.prefix(24).map { $0.topic.question }
-                let topics = try await desk.propose(day: day, avoid: avoid)
-                guard topics.count == TopicEdition.batchSize else { throw EditorialError.invalidOutput }
-                for topic in topics { try topic.validate() }
+                let topics = try await request(edition: &edition, active: &active) { current, _ in
+                    let candidates = try await current.propose(day: day, avoid: avoid)
+                    guard candidates.count == TopicEdition.batchSize else { throw EditorialError.invalidOutput }
+                    for topic in candidates { try topic.validate() }
+                    return candidates
+                }
                 edition.topics += topics
             case .review:
-                edition = try await store.reserve(edition, search: nil, quota: nil)
                 let offset = edition.reviews.count
                 let batch = Array(edition.topics.dropFirst(offset))
                 let archive = EditorialPolicy(day: day, history: history + edition.topics.prefix(offset).map {
                     ArchivedTopic(day: day, topic: $0)
                 })
-                let reviews = try await desk.review(batch, precedents: batch.map(archive.closest))
-                guard reviews.map(\.id).sorted() == Array(batch.indices) else { throw EditorialError.invalidOutput }
+                let reviews = try await request(edition: &edition, active: &active) { current, _ in
+                    let results = try await current.review(batch, precedents: batch.map(archive.closest))
+                    guard results.map(\.id).sorted() == Array(batch.indices) else { throw EditorialError.invalidOutput }
+                    for review in results { try review.validate() }
+                    return results
+                }
                 for review in reviews {
-                    try review.validate()
                     let id = offset + review.id
                     if let score = policy.score(batch[review.id], review: review) { edition.scores[id] = score }
                     edition.reviews.append(.init(id: id, safe: review.safe, duplicate: review.duplicate,
@@ -67,15 +97,17 @@ struct SelectDailyTopics: Sendable {
                 edition.checks[id] = result
                 edition.pendingSearch = nil
             case .verify(let ids):
-                edition = try await store.reserve(edition, search: nil, quota: nil)
-                let findings = try await desk.verify(edition, ids: ids)
-                guard findings.map(\.id).sorted() == ids.sorted() else { throw EditorialError.invalidOutput }
-                for finding in findings {
-                    guard let evidence = edition.checks[finding.id],
-                          (0...evidence.sources.count).contains(finding.source),
-                          QuestionAssessment.isPlainText(finding.reason, maximumBytes: 240) else {
-                        throw EditorialError.invalidOutput
+                let findings = try await request(edition: &edition, active: &active) { current, snapshot in
+                    let results = try await current.verify(snapshot, ids: ids)
+                    guard results.map(\.id).sorted() == ids.sorted() else { throw EditorialError.invalidOutput }
+                    for finding in results {
+                        guard let evidence = snapshot.checks[finding.id],
+                              (0...evidence.sources.count).contains(finding.source),
+                              QuestionAssessment.isPlainText(finding.reason, maximumBytes: 240) else {
+                            throw EditorialError.invalidOutput
+                        }
                     }
+                    return results
                 }
                 edition.decisions += findings
             case .finalize:

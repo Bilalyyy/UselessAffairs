@@ -1,4 +1,5 @@
 import Foundation
+import Vapor
 
 struct OpenRouterPlanner: InvestigationPlanner {
     private let connector: SpriteGateway
@@ -13,14 +14,16 @@ struct OpenRouterPlanner: InvestigationPlanner {
         tokens: researchTokens * UInt64(ResearchBudget.maximumCredits + 2), microUSD: 0
     )
     let maximumUsagePerCall: ModelUsage
-    private let outputLimit = 256
+    private let outputLimit: Int
     private let maximumRequestBytes: Int
 
     init(model: String, connector: SpriteGateway, transport: SpriteTransport, research: Bool = false) throws {
         try connector.validateFreeModel(model)
         let tokens = research ? Self.researchTokens : 4_096
         maximumUsagePerCall = ModelUsage(tokens: tokens, microUSD: 0)
-        maximumRequestBytes = Int(tokens) - 1_024
+        // Reasoning models also count hidden tokens against the output ceiling.
+        outputLimit = research ? 1_536 : 256
+        maximumRequestBytes = Int(tokens) - outputLimit - 768
         self.model = model
         self.connector = connector
         self.transport = transport
@@ -36,7 +39,12 @@ struct OpenRouterPlanner: InvestigationPlanner {
 
         let body = try makeRequest(plan: plan, budget: budget)
         let response = try await transport.post(body, to: connector, timeout: budget.maximumCallDuration)
-        return try OpenRouterResponse.decision(from: response, plan: plan, allowance: maximumUsagePerCall)
+        let decision = try OpenRouterResponse.decision(from: response, plan: plan, allowance: maximumUsagePerCall)
+        // Never include the prompt, connector URL, tool arguments or response.
+        Logger(label: "ministry.planner").info("Model proposed an action", metadata: [
+            "model": "\(model)", "action": "\(decision.action.rawValue)", "tokens": "\(decision.usage.tokens)"
+        ])
+        return decision
     }
 
     func makeRequest(plan: InvestigationPlan, budget: InvestigationBudget) throws -> Data {

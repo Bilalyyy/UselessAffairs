@@ -68,7 +68,7 @@ struct TopicEdition: Codable, Sendable {
         return diverse(ranking.filter { accepted.contains($0) || !reviewed.contains(Topic.key(topics[$0].query)) })
     }
 
-    enum Stage {
+    enum Stage: Equatable {
         case interrupted(Int), propose, review, search(Int), verify([Int]), finalize
     }
 

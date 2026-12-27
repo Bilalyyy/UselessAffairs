@@ -15,7 +15,32 @@ enum ConnectorError: Error, Equatable {
 struct SpriteGateway: Sendable {
     private struct Discovery: Decodable {
         struct Connector: Decodable {
+            struct ProviderInfo: Decodable {
+                let base_api_url: String?
+                let auth_method: String?
+                let auth_header_prefix: String?
+            }
+
+            struct Policy: Decodable {
+                let allowed_endpoints: [String]?
+            }
+
             let provider: String?
+            let display_name: String?
+            let upstream_host: String?
+            let provider_info: ProviderInfo?
+            let access_policy: Policy?
+
+            // A custom connector's display name alone cannot establish its destination.
+            var isOpenRouterAPI: Bool {
+                guard provider == "custom_api", display_name == "openrouter",
+                      upstream_host == "openrouter.ai", let info = provider_info,
+                      let base = info.base_api_url else { return false }
+                return (base == "https://openrouter.ai" || base == "https://openrouter.ai/")
+                    && info.auth_method == "header" && info.auth_header_prefix == "Bearer"
+                    && access_policy?.allowed_endpoints == [SpriteGateway.chatPath]
+            }
+
             let gateway_base_url: String
             let usage_snippet: String?
         }
@@ -23,6 +48,7 @@ struct SpriteGateway: Sendable {
         let connector: Connector?
     }
 
+    private static let chatPath = "/api/v1/chat/completions"
     let endpoint: String
     let provider: Provider
 
@@ -33,7 +59,8 @@ struct SpriteGateway: Sendable {
         guard discovery.utf8.count <= 65_536,
               let result = try? JSONDecoder().decode(Discovery.self, from: Data(discovery.utf8)),
               result.match == "connected", let connector = result.connector,
-              connector.provider == nil || connector.provider == provider.rawValue else {
+              connector.provider == nil || connector.provider == provider.rawValue
+                || (provider == .openrouter && connector.isOpenRouterAPI) else {
             throw ConnectorError.connectorUnavailable
         }
 
@@ -47,13 +74,24 @@ struct SpriteGateway: Sendable {
               base == "\(scheme)://sprite.internal\(url.percentEncodedPath)",
               url.path.hasPrefix("/v1/gateway/"), url.path.count > "/v1/gateway/".count,
               !url.path.contains("//"),
-              connector.provider == provider.rawValue || url.path.split(separator: "/").contains(Substring(provider.rawValue)),
               url.percentEncodedPath.wholeMatch(of: /[A-Za-z0-9_\/.~-]+/) != nil,
               !url.path.split(separator: "/").contains(where: { $0 == "." || $0 == ".." }) else {
             throw ConnectorError.unsupportedGateway
         }
 
         let root = base.hasSuffix("/") ? String(base.dropLast()) : base
+        let customPath = "/v1/gateway/custom_api/"
+        if url.path.hasPrefix(customPath) || connector.provider == "custom_api" {
+            guard connector.isOpenRouterAPI, url.path.hasPrefix(customPath),
+                  url.path.count > customPath.count else {
+                throw ConnectorError.unsupportedGateway
+            }
+            endpoint = root + Self.chatPath
+            return
+        }
+        guard connector.provider == provider.rawValue || url.path.split(separator: "/").contains(Substring(provider.rawValue)) else {
+            throw ConnectorError.unsupportedGateway
+        }
         if provider == .tavily {
             endpoint = root + "/search"
             return
@@ -71,9 +109,24 @@ struct SpriteGateway: Sendable {
 extension SpriteGateway {
     func validateFreeModel(_ model: String) throws {
         guard provider == .openrouter else { throw ConnectorError.connectorUnavailable }
+        try Self.validateFreeID(model)
+    }
+
+    static func validateFreeID(_ model: String) throws {
         guard model.utf8.count <= 160,
               model.wholeMatch(of: /[A-Za-z0-9][A-Za-z0-9_.-]*\/[A-Za-z0-9][A-Za-z0-9_.-]*:free/) != nil else {
             throw ConnectorError.freeModelRequired
+        }
+    }
+}
+
+extension ConnectorError: ModelRequestFailure {
+    var permitsFallback: Bool {
+        switch self {
+        case .gatewayStatus(404), .gatewayStatus(408), .gatewayStatus(429), .gatewayStatus(500...599),
+             .transportFailure, .invalidResponse, .invalidToolCall:
+            true
+        default: false
         }
     }
 }

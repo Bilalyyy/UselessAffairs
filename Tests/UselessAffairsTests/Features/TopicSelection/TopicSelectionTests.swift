@@ -8,12 +8,14 @@ struct TopicSelectionTests {
     private let day = 21000
 
     private struct Desk: EditorialDesk {
+        var unavailable = false
         var repeatOne = false
         var reject = false
         var invalidCitation = false
         var rejectFirst = false
 
         func propose(day: Int, avoid: [String]) async throws -> [Topic] {
+            if unavailable { throw ConnectorError.gatewayStatus(429) }
             let labels = ["umbrellas", "socks", "clouds", "doors", "hats", "spoons", "snails", "pigeons"]
             return labels.map { label in
                 let word = repeatOne ? "umbrellas" : label
@@ -48,6 +50,19 @@ struct TopicSelectionTests {
 
     private func store(_ app: Application, day: Int) -> FluentTopicStore {
         FluentTopicStore(database: app.db, now: { Double(day * 86400) + 60 })
+    }
+
+    @Test func editorialFallbackChargesEveryAttemptAndReleasesTheReservation() async throws {
+        try await withApp(configure: configure) { app in
+            try await app.autoMigrate()
+            let select = SelectDailyTopics(
+                store: store(app, day: day), desk: Desk(unavailable: true), search: Search(), fallbackDesks: [Desk()]
+            )
+            let result = try await select(day: day)
+            #expect(result.attempts == 4)
+            #expect(result.shortlist == [0, 1, 2])
+            #expect(try await ResearchBudgetRecord.query(on: app.db).first()?.ledger.modelCallsToday == 4)
+        }
     }
 
     @Test func resumesRanksTiesAndSkipsPastBallots() async throws {
@@ -120,6 +135,21 @@ struct TopicSelectionTests {
             let result = try await select(day: day)
             #expect(result.shortlist == [1, 2, 3])
             #expect(result.checks.count == 4)
+        }
+    }
+
+    @Test func invalidCitationRetriesOnlyTheReviewAndPreservesSearchReceipts() async throws {
+        try await withApp(configure: configure) { app in
+            try await app.autoMigrate()
+            let select = SelectDailyTopics(
+                store: store(app, day: day), desk: Desk(invalidCitation: true), search: Search(), fallbackDesks: [Desk()]
+            )
+            let result = try await select(day: day)
+            #expect(result.shortlist == [0, 1, 2])
+            #expect(result.decisions.map(\.source) == [1, 1, 1])
+            let ledger = try await ResearchBudgetRecord.query(on: app.db).first()
+            #expect(ledger?.ledger.modelCallsToday == 4)
+            #expect(ledger?.ledger.searchesToday == 3)
         }
     }
 
