@@ -12,7 +12,7 @@ func configure(_ app: Application) async throws {
     app.middleware.use(FileMiddleware(publicDirectory: app.directory.publicDirectory))
 
     try registerConsultations(app)
-    try registerDecreeRoutes(app)
+    try registerPublicAccounts(app)
 }
 
 private func registerConsultations(_ app: Application) throws {
@@ -24,8 +24,11 @@ private func registerConsultations(_ app: Application) throws {
     try app.register(collection: VoteActionController(reader: consultations, writer: consultations, secure: secure))
 }
 
-private func registerDecreeRoutes(_ app: Application) throws {
+private func registerPublicAccounts(_ app: Application) throws {
     let reader = FluentPublishedDecreeReader(database: app.db)
-    let register = ReadDecreeRegister(reader: reader)
+    let treasury = FluentTreasury(database: app.db)
+    app.asyncCommands.use(TreasuryCommand(reader: treasury), as: "treasury")
+    try app.register(collection: TreasuryViewController(readStatement: ReadMonthlyStatement(reader: treasury)))
+    let register = ReadDecreeRegister(reader: reader, treasury: treasury)
     try app.register(collection: DecreeRegisterViewController(readRegister: register))
 }

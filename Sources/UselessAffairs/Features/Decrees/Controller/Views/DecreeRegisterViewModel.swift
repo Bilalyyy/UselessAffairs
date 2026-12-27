@@ -5,6 +5,19 @@ struct DecreeRegisterViewModel: Encodable, Sendable {
         let reference: String
         let title: String
         let content: Content?
+        let statement: Statement?
+    }
+
+    struct Statement: Encodable, Sendable {
+        let selection: String?
+        let investigation: String?
+        let total: String
+
+        init(_ expenditure: CaseExpenditure) {
+            selection = expenditure.selection.map(ministerialAmount)
+            investigation = expenditure.investigation.map(ministerialAmount)
+            total = ministerialAmount(expenditure.total)
+        }
     }
 
     struct Content: Encodable, Sendable {
@@ -51,7 +64,10 @@ struct DecreeRegisterViewModel: Encodable, Sendable {
     let isEmpty: Bool
 
     init(_ decrees: [PublishedDecree]) {
-        entries = decrees.map { Entry(reference: $0.reference, title: $0.title, content: $0.content.map(Content.init)) }
+        entries = decrees.map {
+            Entry(reference: $0.reference, title: $0.title, content: $0.content.map(Content.init),
+                  statement: $0.expenditure.map(Statement.init))
+        }
         isEmpty = entries.isEmpty
     }
 }

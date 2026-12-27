@@ -32,7 +32,9 @@ struct DecreeRegisterTests {
                 try await record.create(on: app.db)
             }
 
-            let register = ReadDecreeRegister(reader: FluentPublishedDecreeReader(database: app.db))
+            let register = ReadDecreeRegister(
+                reader: FluentPublishedDecreeReader(database: app.db), treasury: FluentTreasury(database: app.db)
+            )
             let entries = try await register()
             #expect(entries.map(\.reference) == (2...21).reversed().map { "REF-\($0)" })
 

@@ -185,6 +185,7 @@ extension InvestigationPersistenceTests {
 
         try await withApp(configure: open) { app in
             app.migrations.add(CreateResearchBudgets())
+            app.migrations.add(CreateTreasuryEntries())
             try await app.autoMigrate()
             let store = FluentInvestigationStore(database: app.db, now: { date.timeIntervalSince1970 })
             let session = try await store.acquire(seed)
@@ -197,12 +198,17 @@ extension InvestigationPersistenceTests {
 
         try await withApp(configure: open) { app in
             app.migrations.add(CreateResearchBudgets())
+            app.migrations.add(CreateTreasuryEntries())
             try await app.autoMigrate()
             let store = FluentInvestigationStore(database: app.db, now: { date.timeIntervalSince1970 })
             let session = try await store.acquire(seed)
             #expect(session.progress.queries == ["cloud hats"])
             let capacity = try await store.reconcile(quota, in: session)
             #expect(capacity == 28)
+            let journal = try await FluentTreasury(database: app.db).journal(for: seed.id)
+            #expect(journal.count == 1)
+            #expect(journal.first?.resource == .search)
+            #expect(CaseExpenditure(journal).total == 2_500)
             try await store.release(session)
         }
     }

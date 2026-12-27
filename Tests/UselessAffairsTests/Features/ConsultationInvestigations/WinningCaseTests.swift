@@ -156,6 +156,21 @@ struct WinningCaseTests {
         }
     }
 
+    @Test func earlierSelectionDoesNotAppearAsFreeOnTheDecree() async throws {
+        try await withApp(configure: prepare) { app in
+            // The fixture provides an existing slate without any Treasury entries.
+            try await open(app)
+            _ = try await worker(app, at: 160)()
+            try await app.testing().test(.GET, "/", afterResponse: { response async in
+                let html = response.body.string
+                #expect(response.status == .ok)
+                #expect(!html.contains("Preliminary assessment"))
+                #expect(html.contains("Investigation · M$ 1,000"))
+                #expect(html.contains("Total recorded · M$ 1,000"))
+            })
+        }
+    }
+
     @Test func lateWakeResumesWithOneNewDebitAndNoRepeatedSearch() async throws {
         try await withApp(configure: prepare) { app in
             try await open(app)

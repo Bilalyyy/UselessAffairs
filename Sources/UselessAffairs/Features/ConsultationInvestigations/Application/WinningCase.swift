@@ -33,7 +33,7 @@ struct WinningCase: Sendable {
         remainingCredits = edition.remainingInvestigationCredits
         selectionAttempts = edition.attempts
         seed = Investigation(
-            id: "consultation-\(day)", question: winner.question,
+            id: Investigation.id(forConsultation: day), question: winner.question,
             source: "MUA-\(day)-\(winner.id) — \(report.reason)",
             observations: [], method: .question, webEnabled: true, debate: topic.debate
         )

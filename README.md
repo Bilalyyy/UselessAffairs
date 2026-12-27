@@ -18,6 +18,18 @@ Open [the register](http://127.0.0.1:8080/). Apply pending migrations before sta
 
 Run `swift test` to exercise the register and investigation recovery against isolated SQLite databases. Tests require no external services or credentials.
 
+## Treasury
+
+The [monthly statement](http://127.0.0.1:8080/treasury) reports authorized and committed amounts in Ministerial Dollars (M$), the Ministry’s internal unit of account. Each model reservation commits M$ 1,000 and each search reservation commits M$ 2,500. The monthly ceiling reflects the daily model allowance and the maximum included research allocation after reserves. Actual availability depends on current quotas.
+
+The register shows selection and investigation commitments for each decree with journal entries. Operators can inspect an individual journal using the case identifier printed by `investigate`, or the consultation identifier as in this example.
+
+```sh
+swift run UselessAffairs treasury consultation-20814
+```
+
+Accounting starts with the Treasury migration. A reservation remains committed if the request fails or the response is lost. Reusing evidence, reading a statement and resuming a completed case incur no further commitment. The [accounting policy](docs/ARCHITECTURE.md#treasury) explains the relationship between quotas, cases and posting dates.
+
 ## Submit a question
 
 After migrating the database, run the assessment alone, then resume with the same input.

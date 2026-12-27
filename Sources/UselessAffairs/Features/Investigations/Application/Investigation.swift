@@ -13,6 +13,9 @@ struct Debate: Codable, Equatable, Sendable {
 }
 
 struct Investigation: Codable, Equatable, Sendable {
+    // Known before the ballot opens, regardless of the eventual winner.
+    static func id(forConsultation day: Int) -> String { "consultation-\(day)" }
+
     // Keep the original SQLite snapshot key for existing cases.
     private enum CodingKeys: String, CodingKey {
         case id, question, source, objection, method, webEnabled, debate

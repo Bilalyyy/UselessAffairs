@@ -2,15 +2,21 @@ import Foundation
 
 /// Only included credits count. A lower key limit can further restrict the account.
 struct SearchQuota: Sendable {
+    private static let monthlyLimit = 1_000
+    static let maximumAvailable = afterReserve(monthlyLimit)
+
+    private static func afterReserve(_ included: Int) -> Int {
+        included - (included + 9) / 10
+    }
+
     let available: Int
 
     init(limit: Int, used: Int, keyLimit: Int?, keyUsed: Int) throws {
         guard limit >= 0, used >= 0, keyUsed >= 0, (keyLimit ?? 0) >= 0 else {
             throw InvestigationError.invalidQuota
         }
-        let included = min(1_000, limit)
-        let reserve = (included + 9) / 10
-        let account = max(0, included - reserve - min(used, included))
+        let included = min(Self.monthlyLimit, limit)
+        let account = max(0, Self.afterReserve(included) - min(used, included))
         available = min(account, keyLimit.map { max(0, $0 - keyUsed) } ?? account)
     }
 }
@@ -18,14 +24,15 @@ struct SearchQuota: Sendable {
 struct BudgetPeriod: Sendable {
     let month: Int
     let day: Int
-    let daysLeft: Int
+    let daysInMonth: Int
+    var daysLeft: Int { daysInMonth - day + 1 }
 
     init(_ date: Date) {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .gmt
         month = calendar.component(.year, from: date) * 100 + calendar.component(.month, from: date)
         day = calendar.component(.day, from: date)
-        daysLeft = (calendar.range(of: .day, in: .month, for: date)?.count ?? 31) - day + 1
+        daysInMonth = calendar.range(of: .day, in: .month, for: date)?.count ?? 31
     }
 }
 

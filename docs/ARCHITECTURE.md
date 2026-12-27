@@ -100,9 +100,21 @@ The case ID is `consultation-<selection day>`. The worker checks the official re
 
 The scheduled worker publishes only completed consultation cases. For a debate, the register presents the initial thesis and antithesis followed by the conclusion. The agent may openly favor either argument or issue an alternative ruling. The public reason should separate the factual basis from the Ministry’s preferences and explain why the losing argument did not prevail. The last tool call supplies a short public justification, without a second model request. The application rechecks the transition history against the winning case and resolves one-based citations against the recorded URLs in first-seen order. Withheld decisions list the sources examined separately from the reasons for uncertainty. Citation validation checks references, not the factual accuracy of a conclusion.
 
-The worker writes an immutable public snapshot and removes the schedule entry in one SQLite transaction. The unique reference `MUA-DEC-<selection day>` makes retries idempotent. A conflicting publication or a missing justification leaves the case queued for review. No publication is inferred from an older journal without reasons. The register reads only published snapshots and retains support for earlier title-only entries.
+The worker writes an immutable public snapshot and removes the schedule entry in one SQLite transaction. The unique reference `MUA-DEC-<selection day>` makes retries idempotent. A conflicting publication or a missing justification leaves the case queued for review. No publication is inferred from an older journal without reasons. The register reads published snapshots, attaches recorded commitments in one batch and retains support for earlier title-only entries.
 
-## One executable, six commands
+## Treasury
+
+The shared research budget authorizes work. The Treasury records the corresponding commitments using a fixed schedule of whole Ministerial Dollars (M$). It cannot grant access to a service or extend a quota. A deliberation slot costs M$ 1,000 and a documentary search costs M$ 2,500. Token settlement, elapsed time, hosting, quota observations and offline actions have no separate tariff. Provider billing remains independent.
+
+Each reservation appends a timestamped row in the same SQLite transaction as the quota counter and the editorial or investigation checkpoint. The UTC month, day, resource and daily counter identify a single quota slot. A second unique index orders journal entries within a case. An attempt remains committed even when a provider fails. A fallback consumes its own slot. Replaying evidence or a completed case creates no entry. Stored amounts preserve the tariff in force at posting.
+
+An edition uses the eventual case identifier `consultation-<day>` from its first editorial reservation. The winning case inherits the entire preliminary assessment, including rejected candidates. If no candidate qualifies, the preliminary commitments stay with the edition. Manual investigations retain their independent identifiers. A monthly statement follows posting dates in UTC. A case statement spans all months. Current monthly authority assumes 45 deliberations per calendar day and up to 900 searches after reserves. Unused daily slots expire.
+
+The public statement exposes monthly aggregates. The register selects only the identifiers of published cases. Private journal rows contain no prompts, query text, sources, model responses or voter identifiers. Apply `CreateTreasuryEntries` before restarting workers. Earlier shared counters do not identify individual cases, so there is no historical reconstruction. For cases spanning the migration, only later commitments appear. Statements omit phases with no recorded entries. Reverting drops the journal. Back up SQLite consistently and restore the journal, counters and checkpoints together.
+
+## One executable, seven commands
+
+- `treasury <investigation>` reads a private case journal in posting order.
 
 - `daily-cycle` advances the daily ballot and processes one due case on each wake.
 - `select-topic` prepares an ordered shortlist for the following day.

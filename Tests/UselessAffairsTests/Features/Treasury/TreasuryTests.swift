@@ -1,0 +1,153 @@
+import Fluent
+import Foundation
+import Testing
+import VaporTesting
+@testable import UselessAffairs
+
+struct TreasuryTests {
+    private func prepare(_ app: Application) async throws {
+        try await configure(app)
+        try await app.autoMigrate()
+    }
+
+    @Test func monthlyAuthorityRespectsLeapYearAndResearchReserve() throws {
+        let date = try Date("2028-02-29T23:59:59Z", strategy: .iso8601)
+        let statement = MonthlyStatement(
+            period: BudgetPeriod(date), expenditure: ServiceExpenditure(deliberations: 0, searches: 0)
+        )
+        #expect(statement.deliberationCeiling == 29 * 45 * 1_000)
+        #expect(statement.researchCeiling == 900 * 2_500)
+        #expect(statement.authorized == 3_555_000)
+        #expect(TreasuryViewModel(statement).month == "February 2028")
+        #expect(TreasuryViewModel(statement).authorized == "M$ 3,555,000")
+    }
+
+    @Test func monthFollowsTheReservationWhileTheJournalFollowsTheCase() async throws {
+        try await withApp(configure: prepare) { app in
+            let before = try Date("2026-12-31T23:59:59Z", strategy: .iso8601)
+            let after = before.addingTimeInterval(1)
+            let december = FluentInvestigationStore(database: app.db, now: { before.timeIntervalSince1970 })
+            let january = FluentInvestigationStore(database: app.db, now: { after.timeIntervalSince1970 })
+            let session = try await december.acquire(.sample)
+            let cap = ModelUsage(tokens: 500, microUSD: 0)
+            let settled = ModelUsage(tokens: 125, microUSD: 0)
+            try await december.updateUsage(from: .zero, to: cap, in: session)
+            try await january.updateUsage(from: cap, to: settled, in: session)
+            try await january.updateUsage(from: settled, to: cap, in: session)
+            await #expect(throws: InvestigationError.leaseLost) {
+                try await january.updateUsage(from: settled, to: cap, in: session)
+            }
+            let treasury = FluentTreasury(database: app.db)
+            let journal = try await treasury.journal(for: session.investigation.id)
+            #expect(journal.map(\.number) == [1, 2])
+            #expect(journal.map(\.recordedAt) == [before, after])
+            #expect(journal.map(\.amount) == [1_000, 1_000])
+            #expect(CaseExpenditure(journal).total == 2_000)
+            let statement = ReadMonthlyStatement(reader: treasury)
+            #expect(try await statement(at: before).expenditure.total == 1_000)
+            #expect(try await statement(at: after).expenditure.total == 1_000)
+        }
+    }
+
+    @Test func migrationKeepsExistingDebitsAndDoesNotInventHistory() async throws {
+        try await withApp(configure: { app in
+            try await configure(app)
+            try await CreateResearchBudgets().prepare(on: app.db)
+        }) { app in
+            let instant = Date(timeIntervalSince1970: 1_800_000_000)
+            let period = BudgetPeriod(instant)
+            let previous = ResearchBudgetRecord()
+            previous.id = period.month
+            previous.ledger = ResearchBudget(day: period.day, available: 100, searchesToday: 2, modelCallsToday: 7)
+            try await previous.create(on: app.db)
+            try await CreateTreasuryEntries().prepare(on: app.db)
+            let treasury = FluentTreasury(database: app.db)
+            #expect(try await treasury.expenditure(in: period).total == 0)
+            try await sqliteTransaction(on: app.db) { db in
+                _ = try await updateBudget(on: db, timestamp: instant.timeIntervalSince1970, .editorialCall(day: 20833))
+            }
+            let row = try #require(try await TreasuryEntryRecord.query(on: app.db).first())
+            #expect(row.slot == 8)
+            #expect(row.number == 1)
+            #expect(row.amount == 1_000)
+            #expect(try await ResearchBudgetRecord.find(period.month, on: app.db)?.ledger.available == 100)
+        }
+    }
+
+    @Test func abortedTransactionRollsBackThePostingAndQuotaTogether() async throws {
+        enum Failure: Error { case checkpoint }
+        try await withApp(configure: prepare) { app in
+            await #expect(throws: Failure.checkpoint) {
+                try await sqliteTransaction(on: app.db) { db -> Void in
+                    try await updateBudget(on: db, timestamp: 1_800_000_000, .editorialCall(day: 20833))
+                    throw Failure.checkpoint
+                }
+            }
+            let postings = try await TreasuryEntryRecord.query(on: app.db).count()
+            let budgets = try await ResearchBudgetRecord.query(on: app.db).count()
+            #expect(postings == 0)
+            #expect(budgets == 0)
+        }
+    }
+
+    @Test func reusedQuotaSlotCannotChargeAnotherCaseOrAdvanceItsCheckpoint() async throws {
+        try await withApp(configure: prepare) { app in
+            let moment: TimeInterval = 1_800_000_000
+            let period = BudgetPeriod(Date(timeIntervalSince1970: moment))
+            let treasury = FluentTreasury(database: app.db)
+            // Simulate an older quota ledger restored against a newer journal.
+            try await treasury.post(
+                .init(investigationID: "previous", phase: .investigation, resource: .deliberation, slot: 1),
+                period: period, at: moment
+            )
+            let store = FluentTopicStore(database: app.db, now: { moment })
+            let edition = TopicEdition(day: Int(moment / 86_400))
+            do {
+                _ = try await store.reserve(edition, search: nil, quota: nil)
+                Issue.record("A previously committed slot was reused.")
+            } catch {
+                #expect((error as? any DatabaseError)?.isConstraintFailure == true)
+            }
+            let recorded = try await TreasuryEntryRecord.query(on: app.db).count()
+            let budgets = try await ResearchBudgetRecord.query(on: app.db).count()
+            let editions = try await TopicRecord.query(on: app.db).count()
+            #expect(recorded == 1)
+            #expect(budgets == 0)
+            #expect(editions == 0)
+        }
+    }
+
+    @Test func publicStatementOnlyExposesAggregatesAndUsesRecordedRates() async throws {
+        try await withApp(configure: prepare) { app in
+            let now = Date()
+            let period = BudgetPeriod(now)
+            let entry = TreasuryEntryRecord()
+            entry.investigationID = "private-case-name"
+            entry.month = period.month
+            entry.day = period.day
+            entry.recordedAt = now.timeIntervalSince1970
+            entry.phase = .investigation
+            entry.resource = .search
+            entry.slot = 1
+            entry.number = 1
+            entry.amount = 2_345
+            try await entry.create(on: app.db)
+            let client = try app.testing()
+            try await client.test(.GET, "/treasury", afterResponse: { response async in
+                let html = response.body.string
+                #expect(response.status == .ok)
+                #expect(html.contains("Ministerial Dollars"))
+                #expect(html.contains("M$ 2,345"))
+                #expect(!html.contains("private-case-name"))
+                #expect(!html.contains("USD"))
+            })
+            for path in ["/treasury", "/treasury/private-case-name"] {
+                try await client.test(.POST, path, afterResponse: { response async in
+                    #expect(response.status == .notFound || response.status == .methodNotAllowed)
+                })
+            }
+            #expect(try await TreasuryEntryRecord.query(on: app.db).count() == 1)
+            #expect(try await ResearchBudgetRecord.query(on: app.db).count() == 0)
+        }
+    }
+}

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Treasury — Ministry of Useless Affairs</title>
+  <link rel="stylesheet" href="/assets/decrees/register.css">
+  <link rel="stylesheet" href="/assets/treasury/statement.css">
+</head>
+<body>
+  <header>Ministry of Useless Affairs</header>
+  <main>
+    <h1>Treasury</h1>
+    <a href="/">Register of Decrees</a>
+    <h2>Statement of appropriations</h2>
+    <table>
+      <caption>#(month) · Ministerial Dollars (M$)</caption>
+      <thead>
+        <tr><th scope="col">Service</th><th scope="col">Authorized</th><th scope="col">Committed</th></tr>
+      </thead>
+      <tbody>
+        #for(line in lines):
+          <tr>
+            <th scope="row">#(line.service)<small>#(line.rate) per unit</small></th>
+            <td>#(line.authorized)</td>
+            <td>#(line.committed)</td>
+          </tr>
+        #endfor
+      </tbody>
+      <tfoot>
+        <tr><th scope="row">Total</th><td>#(authorized)</td><td>#(committed)</td></tr>
+      </tfoot>
+    </table>
+    <h2>Basis of accounting</h2>
+    <p>The Ministerial Dollar is the Ministry’s internal unit of account.</p>
+    <p>Each reservation of a deliberation or a documentary search commits one unit of the relevant service.
+      The Treasury records the commitment even if the attempt yields no finding.
+      Reuse of an existing source incurs no further charge.</p>
+    <p>Monthly authority reflects the maximum allocation after reserves. Unused daily deliberations lapse
+      at midnight UTC. Recorded commitments cover entries posted to the journal during the month.</p>
+  </main>
+  <footer>The Ministry of Useless Affairs is a fictional institution created for satire.</footer>
+</body>
+</html>

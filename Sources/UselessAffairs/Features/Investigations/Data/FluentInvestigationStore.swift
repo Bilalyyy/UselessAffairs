@@ -53,7 +53,7 @@ struct FluentInvestigationStore: InvestigationStore {
     func reconcile(_ quota: SearchQuota, in session: InvestigationSession) async throws -> Int {
         try await sqliteTransaction(on: database) { db in
             _ = try await ownedRecord(session, on: db)
-            return try await updateBudget(on: db, timestamp: now()) { budget, _ in budget.reconcile(quota) }
+            return try await updateBudget(on: db, timestamp: now(), .reconcile(quota))
         }
     }
 
@@ -64,7 +64,9 @@ struct FluentInvestigationStore: InvestigationStore {
             // Settlement only reduces the token reservation. Each outgoing
             // model attempt counts once even if the response is lost.
             if usage.tokens > expected.tokens {
-                _ = try await updateBudget(on: db, timestamp: now()) { budget, _ in try budget.reserveModelCall() }
+                try await updateBudget(
+                    on: db, timestamp: now(), .investigate(id: session.investigation.id, resource: .deliberation)
+                )
             }
             record.modelUsage = usage
             try await record.update(on: db)
@@ -102,7 +104,9 @@ struct FluentInvestigationStore: InvestigationStore {
                 throw InvestigationError.invalidCheckpoint
             }
             if case .requested = progress.steps.last {
-                _ = try await updateBudget(on: db, timestamp: now()) { budget, period in try budget.reserveSearch(period) }
+                try await updateBudget(
+                    on: db, timestamp: now(), .investigate(id: session.investigation.id, resource: .search)
+                )
             }
             record.progress = progress
             record.leaseUntil = progress.isComplete ? 0 : now() + leaseDuration

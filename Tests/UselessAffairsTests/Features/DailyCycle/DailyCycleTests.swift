@@ -128,6 +128,27 @@ struct DailyCycleTests {
             let ledger = try #require(try await ResearchBudgetRecord.query(on: app.db).first())
             #expect(ledger.ledger.searchesToday == 4)
             #expect(ledger.ledger.modelCallsToday == 5)
+
+            // The next edition has already spent credits on the winner's filing day.
+            // Only the original selection and the new follow-up belong to this decree.
+            let treasury = FluentTreasury(database: app.db)
+            let journal = try await treasury.journal(for: "consultation-\(day)")
+            #expect(journal.map(\.number) == Array(1...9))
+            let spending = CaseExpenditure(journal)
+            #expect(spending.selection == 10_500)
+            #expect(spending.investigation == 4_500)
+            #expect(journal.filter { $0.resource == .search }.count == 4)
+            #expect(journal.filter { $0.resource == .deliberation }.count == 5)
+            let next = try await treasury.journal(for: "consultation-\(day + 1)")
+            #expect(CaseExpenditure(next).total == 10_500)
+            try await app.testing().test(.GET, "/", afterResponse: { response async in
+                let html = response.body.string
+                #expect(response.status == .ok)
+                #expect(html.contains("Preliminary assessment · M$ 10,500"))
+                #expect(html.contains("Investigation · M$ 4,500"))
+                #expect(html.contains("Total recorded · M$ 15,000"))
+                #expect(!html.contains("consultation-\(day)"))
+            })
         }
     }
 
@@ -174,6 +195,9 @@ struct DailyCycleTests {
             #expect(early.investigation == nil)
             let retry = try await cycle(app, at: start + 300)(policy: policy)
             #expect(retry.investigation?.previousStepCount == 5)
+            let journal = try await FluentTreasury(database: app.db).journal(for: "consultation-\(day)")
+            #expect(CaseExpenditure(journal).investigation == 5_500)
+            #expect(journal.filter { $0.resource == .search }.count == 4)
             #expect(try await PublishedDecreeRecord.query(on: app.db).count() == 1)
             #expect(try await ResearchBudgetRecord.query(on: app.db).first()?.ledger.searchesToday == 4)
         }

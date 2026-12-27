@@ -73,6 +73,9 @@ struct ResearchBudgetTests {
                 return count
             }
             #expect(accepted == 1)
+            let journal = try await TreasuryEntryRecord.query(on: app.db).all()
+            #expect(journal.count == 1)
+            #expect(journal.first?.amount == 2_500)
             let records = try await InvestigationRecord.query(on: app.db).all()
             #expect(records.flatMap { $0.progress.queries }.count == 1)
             let reopened = FluentInvestigationStore(database: app.db, now: { date.timeIntervalSince1970 })

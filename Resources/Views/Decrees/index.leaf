@@ -11,6 +11,7 @@
   <main>
     <h1>Register of Decrees</h1>
     <p><a href="/consultations">Public consultations and electoral integrity reports</a></p>
+    <p><a href="/treasury">Treasury and public expenditure</a></p>
     #if(isEmpty):
       <p>No decrees have been published.</p>
     #else:
@@ -50,6 +51,18 @@
                 <li><a href="#(source.url)" rel="noreferrer nofollow">#(source.host)</a></li>
               #endfor
             </ol>
+            #if(entry.statement):
+              <h4>Recorded commitments · Ministerial Dollars</h4>
+              <p>
+                #if(entry.statement.selection):
+                  Preliminary assessment · #(entry.statement.selection)<br>
+                #endif
+                #if(entry.statement.investigation):
+                  Investigation · #(entry.statement.investigation)<br>
+                #endif
+                <strong>Total recorded · #(entry.statement.total)</strong>
+              </p>
+            #endif
             <a class="report" href="#(entry.content.consultation)">Consultation and electoral integrity report</a>
           #endif
         </article>
