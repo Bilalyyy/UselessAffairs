@@ -69,6 +69,11 @@ struct FluentTopicStore: TopicStore {
             if let search {
                 guard next.searchesUsed < TopicEdition.searchLimit, let quota else { throw InvestigationError.invalidQuota }
                 _ = try await updateBudget(on: db, timestamp: timestamp) { budget, period in
+                    // Screening still needs a model call to verify the sources. The shared
+                    // daily ledger may have changed since the previous checkpoint.
+                    guard budget.canCallModel else {
+                        throw InvestigationError.modelBudgetExceeded
+                    }
                     budget.reconcile(quota)
                     try budget.reserveSearch(period)
                 }

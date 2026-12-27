@@ -18,10 +18,14 @@ struct SelectDailyTopics: Sendable {
 
     var fallbackDesks: [any EditorialDesk] = []
 
-    private func request<Result>(
+    private func isRecoverable(_ error: any Error) -> Bool {
+        (error as? EditorialError) == .invalidOutput || canSwitchModel(after: error)
+    }
+
+    private func request<Item>(
         edition: inout TopicEdition, active: inout Int,
-        operation: (any EditorialDesk, TopicEdition) async throws -> Result
-    ) async throws -> Result {
+        operation: (any EditorialDesk, TopicEdition) async throws -> [Item]
+    ) async throws -> [Item] {
         let stage = edition.next
         while true {
             try Task.checkCancellation()
@@ -30,12 +34,17 @@ struct SelectDailyTopics: Sendable {
             do {
                 return try await operation(current, edition)
             } catch {
-                // Release our own revision while retaining the debit for this attempt.
+                let recoverable = isRecoverable(error)
+                let retry = recoverable && active < fallbackDesks.count && edition.next == stage
+                if recoverable, !retry, !edition.scores.isEmpty, stage == .propose || stage == .review {
+                    // Keep the first batch and its verification budget. The caller saves
+                    // this choice with the debit so a later wake cannot restart the batch.
+                    edition.skippedSupplement = true
+                    return []
+                }
+                // Release the reservation while retaining the debit before retrying or stopping.
                 edition = try await store.save(edition)
-                // Losing an attempt may leave too little budget to finish this stage.
-                let invalidOutput = (error as? EditorialError) == .invalidOutput
-                guard active < fallbackDesks.count, edition.next == stage,
-                      invalidOutput || canSwitchModel(after: error) else { throw error }
+                guard retry else { throw error }
                 active += 1
             }
         }

@@ -30,10 +30,12 @@ struct OpenRouterEditorialDesk: EditorialDesk {
         let date = Date(timeIntervalSince1970: Double(day) * 86400).ISO8601Format()
         let batch: [Proposal] = try await request("propose", count: TopicEdition.batchSize, instructions: """
         Draft eight unrelated disputes for a ministry with unlimited jurisdiction over matters
-        of no consequence. Each question must be funny in a completely serious public notice.
-        Find a tiny injustice, a contradiction or a loophole in ordinary life. Give it a
-        disproportionate consequence. Leave a real choice between two defensible rulings.
-        A fact dressed up as an honorary title is insufficient. Do not give away the answer.
+        of no consequence. Write each question as a sober, precise public notice.
+        Start with a familiar fact. Follow its logic one step too far. If an ordinary
+        rulebook could settle the question, invent a surprising consequence worth disputing.
+        Take creative risks with the premise. Keep the language formal and the facts checkable.
+        The absurdity should survive without a punchline, honorary title or fictional filing.
+        Leave a real choice between two defensible rulings. Do not give away the answer.
         Vary the scope, syntax and comic mechanism. Use eight different broad domains.
         Do not disguise a repeated domain by varying species or professions.
         Do not build the batch around today's date. Write in English.
@@ -79,6 +81,8 @@ struct OpenRouterEditorialDesk: EditorialDesk {
         For ALL six ratings use whole numbers from 0 (absent) to 10 (exceptional).
         Do not apply weights or sum scores. Reward pointless disputes, deadpan absurdity,
         originality, potential for a precise decree and an accessible premise.
+        Give the highest comedy and originality marks to an unexpected but internally
+        consistent leap from a familiar fact. A quieter dispute can still qualify.
         Feasibility measures only whether the facts can be investigated. A readily
         documented fact scores 9 or 10. Give low marks for unavailable statistics.
         The decree may be impossible to enforce. Prefer a real counterargument to trivia.

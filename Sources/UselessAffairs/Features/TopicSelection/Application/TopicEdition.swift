@@ -24,6 +24,8 @@ struct TopicEdition: Codable, Sendable {
     var pendingSearch: Int?
     // A shared quota can run out before this edition reaches its own limit.
     var quotaExhausted = false
+    // Missing in editions saved before optional batch recovery.
+    var skippedSupplement: Bool? = nil
     var revision = 0
 
     static let modelLimit = 6
@@ -39,9 +41,11 @@ struct TopicEdition: Codable, Sendable {
     var remainingInvestigationCredits: Int { ResearchBudget.maximumCredits - searchesUsed }
 
     var ranking: [Int] {
-        scores.keys.sorted { a, b in
-            let left = scores[a] ?? 0
-            let right = scores[b] ?? 0
+        // Reviews can arrive out of order. Candidate IDs remain stable across checkpoints.
+        let tieBreakers = reviews.reduce(into: [Int: Int]()) { $0[$1.id] = $1.comedyAndOriginality }
+        return scores.keys.sorted { a, b in
+            let left = (scores[a] ?? 0, tieBreakers[a] ?? 0)
+            let right = (scores[b] ?? 0, tieBreakers[b] ?? 0)
             return left == right ? a < b : left > right
         }
     }
@@ -100,11 +104,13 @@ struct TopicEdition: Codable, Sendable {
             return unchecked.isEmpty ? .finalize : .verify(unchecked)
         }
         if topics.isEmpty { return calls >= 3 ? .propose : .finalize }
-        if reviews.count < topics.count { return calls >= 2 ? .review : .finalize }
+        if skippedSupplement != true, reviews.count < topics.count {
+            return calls >= 2 ? .review : .finalize
+        }
 
         // Leave room to review a second batch and verify its evidence.
         let candidates = eligible
-        if topics.count <= Self.batchSize, candidates.count < Self.ballotSize,
+        if skippedSupplement != true, topics.count <= Self.batchSize, candidates.count < Self.ballotSize,
            checks.keys.allSatisfy({ id in decisions.contains { $0.id == id } }),
            searchesUsed < Self.searchLimit, calls >= 3 { return .propose }
         let pending = candidates.filter { id in !decisions.contains { $0.id == id } }

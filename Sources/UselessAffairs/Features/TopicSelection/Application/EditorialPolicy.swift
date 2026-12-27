@@ -63,6 +63,12 @@ struct TopicReview: Codable, Sendable {
         ("feasibility", 15), ("decree", 10), ("appeal", 10)
     ]
 
+    // Reuse the existing weighted marks only to break ties in the overall ranking.
+    var comedyAndOriginality: Int {
+        guard scores.count == Self.criteria.count else { return 0 }
+        return scores[1] + scores[2]
+    }
+
     static func excluded(id: Int) -> Self {
         Self(id: id, safe: false, duplicate: false, scores: criteria.map { _ in 0 },
              reason: "Excluded because the assessment was malformed.")

@@ -65,8 +65,10 @@ struct ResearchBudget: Codable, Sendable {
         searchesToday += 1
     }
 
+    var canCallModel: Bool { modelCallsToday < Self.dailyModelCalls }
+
     mutating func reserveModelCall() throws {
-        guard modelCallsToday < Self.dailyModelCalls else { throw InvestigationError.modelBudgetExceeded }
+        guard canCallModel else { throw InvestigationError.modelBudgetExceeded }
         modelCallsToday += 1
     }
 }

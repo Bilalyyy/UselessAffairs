@@ -15,9 +15,12 @@ struct TopicSelectionTests {
         var rejectFirst = false
         var malformedFirst = false
         var invalidMark = false
+        var secondBatchError: ConnectorError?
+        var failSecondReview = false
 
         func propose(day: Int, avoid: [String]) async throws -> [Topic] {
             if unavailable { throw ConnectorError.gatewayStatus(429) }
+            if let secondBatchError, !avoid.isEmpty { throw secondBatchError }
             let labels = ["umbrellas", "socks", "clouds", "doors", "hats", "spoons", "snails", "pigeons"]
             return labels.map { label in
                 let word = repeatOne ? "umbrellas" : label
@@ -31,7 +34,10 @@ struct TopicSelectionTests {
         }
 
         func review(_ topics: [Topic], precedents: [[String]]) async throws -> [TopicReview] {
-            topics.indices.map { id in
+            if failSecondReview && precedents.contains(where: { !$0.isEmpty }) {
+                throw ConnectorError.invalidToolCall
+            }
+            return topics.indices.map { id in
                 TopicReview(id: id, safe: !reject, duplicate: false,
                             scores: [invalidMark && id == 0 ? 26 : 25, 20, 20, 15, 10, 10], reason: "Admissible")
             }
@@ -81,6 +87,88 @@ struct TopicSelectionTests {
             #expect(result.shortlist == [1, 2, 3])
             #expect(result.attempts == 3)
             #expect(result.checks[0] == nil)
+        }
+    }
+
+    @Test func creativeMeritBreaksTiesWithoutOverridingHigherScores() {
+        func review(_ id: Int, _ marks: [Int]) -> TopicReview {
+            TopicReview(id: id, safe: true, duplicate: false, scores: marks, reason: "Reviewed")
+        }
+        var edition = TopicEdition(day: day)
+        // Equal totals can come from different strengths. The provider may reorder rows.
+        edition.reviews = [
+            review(2, [20, 16, 14, 10, 5, 5]),
+            review(0, [20, 10, 10, 15, 8, 7]),
+            review(3, [21, 10, 10, 15, 8, 7]),
+            review(1, [20, 14, 16, 10, 5, 5])
+        ]
+        for review in edition.reviews { edition.scores[review.id] = review.scores.reduce(0, +) }
+        #expect(edition.ranking == [3, 1, 2, 0])
+    }
+
+    @Test func optionalBatchFailureContinuesWithTheFirstBatchInOneRun() async throws {
+        try await withApp(configure: configure) { app in
+            try await app.autoMigrate()
+            let desk = Desk(repeatOne: true, secondBatchError: .invalidToolCall)
+            let select = SelectDailyTopics(store: store(app, day: day), desk: desk, search: Search(), fallbackDesks: [desk])
+            let result = try await select(day: day)
+            #expect(result.shortlist == [0])
+            #expect(result.attempts == 5)
+            #expect(result.searchesUsed == 1)
+            #expect(result.decisions.first?.source == 1)
+            let replay = try await select(day: day)
+            #expect(replay.revision == result.revision)
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func singleModelResumesFirstBatchAfterOptionalFailure(duringReview: Bool) async throws {
+        try await withApp(configure: configure) { app in
+            try await app.autoMigrate()
+            let store = store(app, day: day)
+            let desk = Desk(repeatOne: true, secondBatchError: duringReview ? nil : .invalidToolCall,
+                            failSecondReview: duringReview)
+            let select = SelectDailyTopics(store: store, desk: desk, search: Search())
+            let steps = duringReview ? 4 : 3
+            for _ in 0..<steps { _ = try await select(day: day, oneStep: true) }
+            let saved = try await store.load(day: day)
+            #expect(saved.next == .search(0))
+            #expect(saved.searchesUsed == 0)
+            let resumed = try await select(day: day)
+            #expect(resumed.shortlist == [0])
+            #expect(resumed.attempts == steps + 1)
+            #expect(resumed.searchesUsed == 1)
+        }
+    }
+
+    @Test func optionalBatchCannotHideAuthorizationFailure() async throws {
+        try await withApp(configure: configure) { app in
+            try await app.autoMigrate()
+            let store = store(app, day: day)
+            let desk = Desk(repeatOne: true, secondBatchError: .gatewayStatus(403))
+            let select = SelectDailyTopics(store: store, desk: desk, search: Search())
+            await #expect(throws: ConnectorError.gatewayStatus(403)) { try await select(day: day) }
+            let saved = try await store.load(day: day)
+            #expect(saved.next == .propose)
+            #expect(saved.searchesUsed == 0)
+        }
+    }
+
+    @Test func exhaustedDailyModelBudgetBlocksUnreviewableSearches() async throws {
+        try await withApp(configure: configure) { app in
+            try await app.autoMigrate()
+            let store = store(app, day: day)
+            let select = SelectDailyTopics(store: store, desk: Desk(), search: Search())
+            _ = try await select(day: day, oneStep: true)
+            let reviewed = try await select(day: day, oneStep: true)
+            let ledger = try #require(try await ResearchBudgetRecord.query(on: app.db).first())
+            ledger.ledger.modelCallsToday = ResearchBudget.dailyModelCalls
+            try await ledger.update(on: app.db)
+            await #expect(throws: InvestigationError.modelBudgetExceeded) { try await select(day: day) }
+            let paused = try await store.load(day: day)
+            #expect(paused.revision == reviewed.revision)
+            #expect(paused.searchesUsed == 0)
+            #expect(try await ResearchBudgetRecord.query(on: app.db).first()?.ledger.searchesToday == 0)
         }
     }
 
