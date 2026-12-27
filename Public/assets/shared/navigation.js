@@ -16,7 +16,7 @@ if (menuToggle && primaryMenu) {
     const inMenu = primaryMenu.contains(document.activeElement);
     menuToggle.setAttribute("aria-expanded", String(event.matches && inMenu));
     if (!event.matches && document.activeElement === menuToggle) {
-      primaryMenu.querySelector("[aria-current]")?.focus();
+      (primaryMenu.querySelector("[aria-current]") ?? primaryMenu.querySelector("a"))?.focus();
     }
   });
 }

@@ -66,7 +66,8 @@
               #endif</span></label>
               #endfor
             </fieldset>
-            <p class="notice">One ballot per browser credential. A submitted vote is final. A signed cookie identifies this browser until closure.</p>
+            <p class="notice">One ballot per browser credential. A submitted vote is final.
+              A <a href="/legal\#cookies">signed voting cookie</a> identifies this browser until closure.</p>
             <button type="submit">Cast ballot</button>
           </form>
         #endif

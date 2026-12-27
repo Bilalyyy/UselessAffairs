@@ -6,6 +6,10 @@
   <title>#import("title") — Ministry of Useless Affairs</title>
   <link rel="stylesheet" href="/assets/shared/site.css">
   <script defer src="/assets/shared/navigation.js"></script>
+  #if(!isLegalPage):
+    <link rel="stylesheet" href="/assets/shared/cookie-notice.css">
+    <script defer src="/assets/shared/cookie-notice.js"></script>
+  #endif
   #import("head")
 </head>
 <body>
@@ -29,6 +33,12 @@
   <main id="main" tabindex="-1">
     #import("content")
   </main>
-  <footer>The Ministry of Useless Affairs is a fictional institution created for satire.</footer>
+  <footer>
+    <span>The Ministry of Useless Affairs is a fictional institution created for satire.</span>
+    <a href="/legal"#if(isLegalPage): aria-current="page"#endif>Legal &amp; Privacy</a>
+  </footer>
+  #if(!isLegalPage):
+    #extend("Shared/cookie-notice")
+  #endif
 </body>
 </html>

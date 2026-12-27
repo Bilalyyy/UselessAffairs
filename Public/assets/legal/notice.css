@@ -1,0 +1,12 @@
+.legal-notice { max-width: 69ch; }
+.issuing-office {
+  color: #705022;
+  margin: 0 0 .65rem;
+  font: 600 .875rem/1.55 system-ui, sans-serif;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.legal-notice h1 { margin-bottom: .5rem; }
+.legal-notice .motto { color: #775421; font-size: 1.3rem; font-style: italic; margin-top: 0; }
+.legal-notice h2 { margin-top: 2.25rem; padding-top: 1.25rem; border-top: 1px solid #a6afb5; scroll-margin-top: 1rem; }
+.legal-notice address { font: 1rem/1.6 system-ui, sans-serif; padding-left: 1rem; border-left: 3px solid #987337; }

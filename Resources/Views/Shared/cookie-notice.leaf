@@ -1,0 +1,16 @@
+<aside id="cookie-notice" aria-labelledby="notice-title" hidden>
+  <div class="notice-content">
+    <div>
+      <h2 id="notice-title">Notice of voluntary cookie refusal</h2>
+      <p id="notice-text" tabindex="-1">The Ministry offers no optional cookies. In the interest of due process, you may refuse them.</p>
+      <a href="/legal\#cookies">The voting cookie is a separate matter.</a>
+    </div>
+    <div class="refusal-actions">
+      <button type="button"
+        data-receipt="All 0 optional cookies have been refused. The Ministry will keep no record of this historic decision.">Refuse all</button>
+      <button type="button"
+        data-receipt="Each of the 0 optional cookies was summoned individually. None appeared. All were refused in absentia.">Refuse individually</button>
+    </div>
+  </div>
+  <button type="button" id="dismiss-notice" aria-label="Dismiss cookie notice">×</button>
+</aside>

@@ -11,7 +11,17 @@ main { padding: 3rem 0 5rem; }
 h1 { margin: 0 0 2rem; font-size: clamp(2rem, 6vw, 3.75rem); line-height: 1.1; }
 h2, footer { font: 0.95rem/1.5 system-ui, sans-serif; }
 h2 { text-transform: uppercase; letter-spacing: 0.08em; }
-footer { border-top: 1px solid #a6afb5; padding-top: 1rem; }
+footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: .25rem 1.5rem;
+  border-top: 1px solid #a6afb5;
+  padding-top: 1rem;
+}
+footer a { display: inline-flex; align-items: center; min-height: 44px; }
+footer a[aria-current] { font-weight: 700; }
 a { color: #174e73; text-underline-offset: 0.16em; }
 time { color: #506273; font-variant-numeric: tabular-nums; }
 .exhibit {

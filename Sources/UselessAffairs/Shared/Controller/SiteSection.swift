@@ -27,6 +27,11 @@ enum SiteSection: String, CaseIterable, Sendable {
     }
 
     var navigation: [Link] {
-        Self.allCases.map { Link(path: $0.rawValue, label: $0.label, current: $0 == self) }
+        Self.navigation(current: self)
+    }
+
+    // Footer pages have no active item in the main navigation.
+    static func navigation(current: SiteSection? = nil) -> [Link] {
+        allCases.map { Link(path: $0.rawValue, label: $0.label, current: $0 == current) }
     }
 }

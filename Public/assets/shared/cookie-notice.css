@@ -1,0 +1,65 @@
+/* Reserve the actual footprint, including wrapped text and the device safe area. */
+html { scroll-padding-bottom: var(--notice-height, 0px); }
+body { padding-bottom: calc(2rem + var(--notice-height, 0px)); }
+
+#cookie-notice {
+  position: fixed;
+  z-index: 5;
+  inset: auto 0 0;
+  background: #162c42;
+  color: #fcfbf7;
+  border-top: 3px solid #b69b68;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.notice-content {
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+  max-width: 60rem;
+  margin-inline: auto;
+  padding: 1rem max(1.25rem, env(safe-area-inset-left));
+  /* Leave the close target and the focus ring clear even while scrolling. */
+  padding-right: calc(56px + env(safe-area-inset-right));
+  box-sizing: border-box;
+  max-height: 50vh;
+  max-height: 50dvh;
+  overflow: auto;
+}
+#notice-title { font-size: .82rem; color: #ead4a7; margin: 0; }
+#notice-text { margin: .3rem 0; line-height: 1.4; }
+#cookie-notice a { display: inline-block; color: inherit; font: .9rem/1.5 system-ui, sans-serif; }
+#cookie-notice :focus-visible { outline-color: #ead4a7; }
+.refusal-actions:not([hidden]) { display: flex; flex: none; gap: .65rem; }
+#cookie-notice button {
+  cursor: pointer;
+  background: transparent;
+  color: inherit;
+  border: 1px solid #bdc7ce;
+  min-height: 44px;
+  padding: .6rem .9rem;
+  font: 600 .925rem/1.4 system-ui, sans-serif;
+}
+#cookie-notice button:hover, #cookie-notice button:focus-visible { color: #162c42; background: #fcfbf7; }
+/* The dismissal control stays reachable when the contents scroll. */
+#cookie-notice #dismiss-notice {
+  position: absolute;
+  top: .25rem;
+  right: calc(4px + env(safe-area-inset-right));
+  width: 44px;
+  border: 0;
+  padding: 0;
+  font-size: 1.55rem;
+  font-weight: 400;
+}
+@media (max-width: 50rem) {
+  .notice-content { flex-direction: column; align-items: stretch; padding-left: max(1rem, env(safe-area-inset-left)); gap: .55rem; }
+  #notice-title { font-size: .75rem; }
+  #notice-text { font-size: 1rem; }
+  .refusal-actions { flex-wrap: wrap; }
+  .refusal-actions button { flex: auto; }
+  #cookie-notice button { font-size: .875rem; padding-inline: .5rem; }
+}
+@media print {
+  #cookie-notice { display: none; }
+  body { padding-bottom: 2rem; }
+}

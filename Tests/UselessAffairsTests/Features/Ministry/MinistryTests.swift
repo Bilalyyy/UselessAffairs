@@ -37,6 +37,8 @@ struct MinistryTests {
                 #expect(html.contains("aria-controls=\"primary\""))
                 #expect(html.contains("aria-expanded=\"false\""))
                 #expect(html.contains("src=\"/assets/shared/navigation.js\""))
+                #expect(html.contains("href=\"/legal\">Legal &amp; Privacy</a>"))
+                #expect(html.components(separatedBy: "id=\"cookie-notice\"").count == 2)
                 let start = try #require(html.range(of: "<nav id=\"primary\""))
                 let end = try #require(html[start.upperBound...].range(of: "</nav>"))
                 let menu = String(html[start.upperBound..<end.lowerBound])

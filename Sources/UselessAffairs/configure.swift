@@ -25,6 +25,7 @@ private func registerConsultations(_ app: Application) throws {
 }
 
 private func registerPublicRecords(_ app: Application) throws {
+    try app.register(collection: LegalViewController())
     let reader = FluentPublishedDecreeReader(database: app.db)
     let treasury = FluentTreasury(database: app.db)
     app.asyncCommands.use(TreasuryCommand(reader: treasury), as: "treasury")
