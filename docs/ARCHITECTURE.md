@@ -112,7 +112,9 @@ The shared Leaf layout provides primary navigation, a skip link and the institut
 
 All pages share a content security policy that permits local styles and scripts. Only consultations permit form submissions, restricted to the same origin. Only the Ministry page loads local images.
 
-The footer links to `/legal`, a static disclosure with no database or provider dependency. The voting form links directly to the cookie section. The shared layout includes a satirical refusal notice on every page except `/legal`. It sits outside the voting form and reserves space below the footer. Its buttons change only the current document. They send no requests, store no preference and leave the voting credential untouched. Without JavaScript the notice stays hidden and the disclosure remains accessible.
+The footer links to `/legal`, a static disclosure with no database or provider dependency. The voting form links directly to the cookie section. The shared layout includes a satirical refusal notice on every page except `/legal`. It sits outside the voting form and reserves space below the footer. Without JavaScript the notice stays hidden and the disclosure remains accessible.
+
+Closing the notice or requesting either receipt sets one dismissal flag in `sessionStorage` for the tab. The receipt remains readable on the current page. Reloads, subsequent pages and pages restored from the back/forward cache respect the flag. If storage is unavailable, dismissal still works on the current page. No choice or identifier is stored, no request is sent and the voting credential remains untouched.
 
 The homepage (`/`) presents the Ministry directory. The register lives at `/decrees`. The old `/ministry` address and saved register links with `page` or `through` redirect to their new locations.
 

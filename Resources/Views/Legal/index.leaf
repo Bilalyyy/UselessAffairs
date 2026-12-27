@@ -16,7 +16,10 @@
 
       <h2 id="cookies">Cookies and voting</h2>
       <p>The site uses no advertising or analytics cookies. The banner inviting you to refuse
-        optional cookies is satire. Its buttons save nothing and have no effect on voting.</p>
+        optional cookies is satire. If you close it or select either refusal, this tab’s
+        session storage remembers only that you dismissed the banner. This information stays in your
+        browser and has no effect on voting. If storage is unavailable, the banner may reappear
+        on the next page.</p>
       <p>Opening a live consultation sets one signed cookie for that poll, even if you only read
         the proposals. It helps prevent repeat votes from the same browser and expires when the
         poll closes. You can block or delete it in your browser. Voting requires the cookie.</p>

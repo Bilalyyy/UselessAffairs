@@ -18,6 +18,8 @@ Open [the Ministry homepage](http://127.0.0.1:8080/). Apply pending migrations b
 
 Run `swift test` to exercise the register and investigation recovery against isolated SQLite databases. Tests require no external services or credentials.
 
+Run `node --test Tests/Frontend/cookie-notice.test.mjs` with Node.js 20 or later to check the banner’s behavior across page loads, history navigation and storage failures. No npm packages are required.
+
 ## Register of Decrees
 
 Open [the register](http://127.0.0.1:8080/decrees). Use **Older** and **Newer** above or below the decrees to browse the archive. The links preserve the publication order as it was when you started browsing. Select **Latest publications** to include any decrees issued since then.
