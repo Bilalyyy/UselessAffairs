@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/main'
+    if: github.repository == 'Bilalyyy/UselessAffairs' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     container: swift:6.3.3-noble@sha256:d537278870c89bf370127584b7953f11885b9255b64970e681f7473a7cebfbc6
@@ -32,7 +32,7 @@ jobs:
           swift build --disable-automatic-resolution -c release --static-swift-stdlib -j 2 --product UselessAffairs
           mkdir stage
           install -m 755 .build/release/UselessAffairs stage/
-          cp -R Public Resources Scripts stage/
+          git -c safe.directory="$GITHUB_WORKSPACE" archive HEAD Public Resources Scripts | tar xf - -C stage
           cd stage
           VAPOR_ENV=production ./UselessAffairs migrate --yes
           tar -czf ../ministry.tar.gz UselessAffairs Public Resources Scripts
@@ -67,8 +67,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SPRITE_TOKEN: ${{ secrets.SPRITE_TOKEN }}
         run: |
-          if [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" != "$GITHUB_SHA" ]]; then
+          current=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [[ "$current" != "$GITHUB_SHA" ]]; then
             echo "Superseded by a newer commit."
             exit 0
           fi
+          unset GH_TOKEN
           bash .github/deploy-sprite.sh ministry.tar.gz "$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"

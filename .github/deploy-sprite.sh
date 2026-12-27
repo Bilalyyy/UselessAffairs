@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
 
 : "${SPRITE_TOKEN:?Missing deployment credential}"
 archive=${1:?Missing archive}
@@ -71,7 +71,8 @@ remote bash -ec '
     db=runtime/data/ministry.sqlite
     sqlite3 "$db" ".timeout 10000" ".backup $2/backups/$3.sqlite"
     test "$(sqlite3 "$2/backups/$3.sqlite" "PRAGMA quick_check")" = ok
-    VAPOR_ENV=production ./UselessAffairs migrate --yes
+    # Migration output can contain database details. Keep it off public CI logs.
+    VAPOR_ENV=production ./UselessAffairs migrate --yes > migration.log 2>&1
 ' -- "$target" "$root" "$release"
 activate "$target"
 trap - ERR
