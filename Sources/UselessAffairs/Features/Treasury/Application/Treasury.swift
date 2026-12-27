@@ -26,6 +26,9 @@ struct TreasuryEntry: Sendable, Equatable {
 }
 
 struct CaseExpenditure: Sendable, Equatable {
+    // Selection and investigation share this ceiling. Deliberations are billed separately.
+    static let researchCeiling = ResearchBudget.maximumCredits * TreasuryResource.search.rate
+
     // A phase that predates the journal has no recorded amount.
     private var amounts: [ExpenditurePhase: Int] = [:]
     private(set) var deliberations = 0

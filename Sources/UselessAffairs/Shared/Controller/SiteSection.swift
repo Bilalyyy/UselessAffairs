@@ -1,9 +1,15 @@
 /// The active section follows the view, including archived consultation reports.
 enum SiteSection: String, CaseIterable, Sendable {
-    case decrees = "/"
+    case ministry = "/"
     case consultations = "/consultations"
+    case decrees = "/decrees"
     case treasury = "/treasury"
-    case ministry = "/ministry"
+
+    static func register(page: Int? = nil, through: Int? = nil) -> String {
+        let parameters = [page.map { "page=\($0)" }, through.map { "through=\($0)" }].compactMap { $0 }
+        guard !parameters.isEmpty else { return decrees.rawValue }
+        return decrees.rawValue + "?" + parameters.joined(separator: "&")
+    }
 
     struct Link: Encodable, Sendable {
         let path: String

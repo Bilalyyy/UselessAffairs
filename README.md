@@ -2,7 +2,7 @@
 
 *Solving problems nobody has.*
 
-A fictional institution created for satire. The Swift application serves a read-only register of published decrees at `/`, newest first, five per page. Public ballots and electoral integrity reports are available at `/consultations`. A new database has no entries. The investigation CLI runs a synthetic case offline by default and supports an opt-in OpenRouter planner on Sprites 2. Only completed consultation investigations publish automatically.
+A fictional institution created for satire. The Swift application serves a read-only register of published decrees at `/decrees`, newest first, five per page. Public ballots and electoral integrity reports are available at `/consultations`. A new database has no entries. The investigation CLI runs a synthetic case offline by default and supports an opt-in OpenRouter planner on Sprites 2. Only completed consultation investigations publish automatically.
 
 ## Local development
 
@@ -14,19 +14,19 @@ swift run UselessAffairs migrate --yes
 swift run UselessAffairs serve
 ```
 
-Open [the register](http://127.0.0.1:8080/). Apply pending migrations before starting the server after a schema change. Local state lives in `runtime/data/ministry.sqlite`. The application leaves the Vapor starter database untouched.
+Open [the Ministry homepage](http://127.0.0.1:8080/). Apply pending migrations before starting the server after a schema change. Local state lives in `runtime/data/ministry.sqlite`. The application leaves the Vapor starter database untouched.
 
 Run `swift test` to exercise the register and investigation recovery against isolated SQLite databases. Tests require no external services or credentials.
 
 ## Register of Decrees
 
-Use **Older** and **Newer** above or below the decrees to browse the archive. The links preserve the publication order as it was when you started browsing. Select **Latest publications** to include any decrees issued since then.
+Open [the register](http://127.0.0.1:8080/decrees). Use **Older** and **Newer** above or below the decrees to browse the archive. The links preserve the publication order as it was when you started browsing. Select **Latest publications** to include any decrees issued since then.
 
 ## The Ministry
 
-[The Ministry](http://127.0.0.1:8080/ministry) describes the appointments, rules of procedure and standing services. Hover over an office or select it with a pointer, touch or keyboard to inspect its technical designation. Model appointments illustrate a possible configuration. The page does not attribute a decree to a particular model.
+[The Ministry](http://127.0.0.1:8080/) describes the appointments, rules of procedure and standing services. Hover over an office or select it with a pointer, touch or keyboard to inspect its technical designation. Model appointments illustrate a possible configuration. The page does not attribute a decree to a particular model.
 
-The latest published case links to its decree and electoral report. The figures come from the same case, even when a newer ballot has opened. Before the first publication, the page presents the standing limits for proposals, ballot places and research.
+The latest published case links to its decree and electoral report. The figures come from the same case, even when a newer ballot has opened. Before the first publication, the page shows the number of proposals per round, ballot places and the maximum research allowance per case in Ministerial Dollars. This allowance covers documentary searches during selection and investigation. Deliberations are charged separately.
 
 ## Treasury
 
@@ -224,7 +224,7 @@ A push to `main` runs the Linux tests and builds a release from the locked depen
 
 Configure the GitHub environment `ministry-production` for the `main` branch only. Its `SPRITE_TOKEN` secret needs `read,exec,services` on the target Sprite. Rotate it before expiry. The build job has no deployment credentials.
 
-The active application lives at `/home/sprite/mua/current`. Use this path for `MUA_APP_DIR` after the first deployment. The original `/home/sprite/ministry/runtime` directory remains the single durable data directory. The deployment takes a SQLite backup before migrating, checks both public pages over loopback and retains the previous application and five backups under `/home/sprite/mua`. Keep schema changes compatible with the previous executable. Recovery switches back to the previous application without restoring the database over newer writes. Backups on the same disk do not protect against loss of the Sprite.
+The active application lives at `/home/sprite/mua/current`. Use this path for `MUA_APP_DIR` after the first deployment. The original `/home/sprite/ministry/runtime` directory remains the single durable data directory. The deployment takes a SQLite backup before migrating, checks the homepage, register and consultations over loopback and retains the previous application and five backups under `/home/sprite/mua`. Keep schema changes compatible with the previous executable. Recovery switches back to the previous application without restoring the database over newer writes. Backups on the same disk do not protect against loss of the Sprite.
 
 ## Optional Docker Compose setup
 

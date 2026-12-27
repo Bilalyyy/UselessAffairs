@@ -20,10 +20,11 @@
 .case-file dl div { display: flex; flex-direction: column-reverse; justify-content: end; }
 .case-file dt, .directory-note, .office div { font: .925rem/1.5 system-ui, sans-serif; color: #43586a; }
 .case-file dd { margin: 0; font-size: 1.55rem; font-variant-numeric: tabular-nums; }
-.file-links, .contents { display: flex; flex-wrap: wrap; gap: .3rem 1.6rem; font: .975rem/1.5 system-ui, sans-serif; }
+.public-records, .file-links, .contents { display: flex; flex-wrap: wrap; gap: .3rem 1.6rem; font: .975rem/1.5 system-ui, sans-serif; }
+.public-records { margin-top: 1rem; }
 .file-links { margin-top: 1.25rem; border-top: 1px solid #cbc6b7; padding-top: .9rem; }
 .contents { margin: 2rem 0 .5rem; }
-.contents a, .file-links a { padding-block: .25rem; }
+.public-records a, .contents a, .file-links a { padding-block: .25rem; }
 .directory-note { margin: 0; }
 @media (any-hover: none) { .hover-note { display: none; } }
 section:not(.case-file) h2 {
@@ -73,6 +74,21 @@ ol.directory summary::before {
 }
 .office[open] summary::after { content: "−"; }
 .office div { color: #705022; padding-top: .35rem; }
+@media (prefers-reduced-motion: no-preference) {
+  .office[open] > div { animation: reveal-designation 160ms ease-out; }
+  @keyframes reveal-designation {
+    from { opacity: 0; transform: translateY(-.2rem); }
+  }
+  @supports (interpolate-size: allow-keywords) and selector(details::details-content) {
+    .office::details-content {
+      interpolate-size: allow-keywords;
+      block-size: 0;
+      overflow: clip;
+      transition: block-size 160ms ease-out, content-visibility 160ms allow-discrete;
+    }
+    .office[open]::details-content { block-size: auto; }
+  }
+}
 @media (max-width: 45rem) {
   .introduction, .directory li { grid-template-columns: 1fr; gap: 0; }
   .introduction p { max-width: none; }
@@ -81,7 +97,7 @@ ol.directory summary::before {
   .case-file dl { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem .75rem; }
   .case-file dl div:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .case-file dd { font-size: 1.3rem; }
-  .file-links, .contents { gap: 0 1.25rem; }
-  .file-links a, .contents a { display: flex; align-items: center; min-height: 44px; padding: 0; }
+  .public-records, .file-links, .contents { gap: 0 1.25rem; }
+  .public-records a, .file-links a, .contents a { display: flex; align-items: center; min-height: 44px; padding: 0; }
   .office div { margin-bottom: .65rem; }
 }

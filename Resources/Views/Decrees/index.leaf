@@ -11,7 +11,7 @@
       <div class="register-heading">
         #if(isArchive):
           <h2>Earlier publications</h2>
-          <a href="/">Latest publications</a>
+          <a href="/decrees">Latest publications</a>
         #else:
           <h2>Latest publications</h2>
         #endif

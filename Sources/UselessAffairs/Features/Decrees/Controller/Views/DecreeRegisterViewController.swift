@@ -4,7 +4,7 @@ struct DecreeRegisterViewController: RouteCollection, Sendable {
     let readRegister: ReadDecreeRegister
 
     func boot(routes: any RoutesBuilder) throws {
-        routes.get(use: index)
+        routes.get("decrees", use: index)
     }
 
     private struct Query: Decodable {

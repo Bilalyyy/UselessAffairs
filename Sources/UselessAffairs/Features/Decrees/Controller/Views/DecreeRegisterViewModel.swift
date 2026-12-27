@@ -75,7 +75,7 @@ struct DecreeRegisterViewModel: Encodable, Sendable {
 
         init?(_ page: DecreePage) {
             guard page.pageCount > 1, let bound = page.through else { return nil }
-            func link(_ number: Int) -> String { "/?page=\(number)&through=\(bound)" }
+            func link(_ number: Int) -> String { SiteSection.register(page: number, through: bound) }
             number = page.number
             pageCount = page.pageCount
             newer = number > 1 ? link(number - 1) : nil

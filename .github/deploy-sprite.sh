@@ -44,15 +44,26 @@ activate() {
         --env VAPOR_ENV=production --restart on-failure -- \
         "$root/current/UselessAffairs" serve --hostname 0.0.0.0 --port 8080 || return 1
     remote bash -ec '
+        base=http://127.0.0.1:8080
+        check_pages() {
+            # During rollback the previous binary may still serve the register at /.
+            local home
+            home=$(curl -fsS --max-time 3 "$base/") || return 1
+            if [[ $home == *"<h1>The Ministry</h1>"* ]]; then
+                curl -fsS --max-time 3 "$base/decrees" | grep -q "<h1>Register of Decrees</h1>" || return 1
+            elif [[ $1 != "$2" || $home != *"<h1>Register of Decrees</h1>"* ]]; then
+                return 1
+            fi
+            curl -fsS --max-time 3 "$base/consultations" -o /dev/null
+        }
         for attempt in {1..30}; do
-            if curl -fsS --max-time 3 http://127.0.0.1:8080/ | grep -q "Register of Decrees" &&
-               curl -fsS --max-time 3 http://127.0.0.1:8080/consultations -o /dev/null; then
+            if check_pages "$1" "$2"; then
                 exit 0
             fi
             sleep 1
         done
         exit 1
-    '
+    ' -- "$1" "$previous"
 }
 
 rollback() {

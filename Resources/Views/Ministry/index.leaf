@@ -10,6 +10,10 @@
         <h1>The Ministry</h1>
         <p class="motto">Solving problems nobody has.</p>
         <p>The Ministry of Useless Affairs is charged with the examination and formal settlement of matters of no practical consequence.</p>
+        <nav class="public-records" aria-label="Public business">
+          <a href="/consultations">Public consultations</a>
+          <a href="/decrees">Register of Decrees</a>
+        </nav>
       </div>
       <img src="/assets/ministry/premises.svg" width="480" height="242" alt="">
     </div>

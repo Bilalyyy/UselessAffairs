@@ -142,7 +142,7 @@ struct DailyCycleTests {
             #expect(journal.filter { $0.resource == .deliberation }.count == 5)
             let next = try await treasury.journal(for: "consultation-\(day + 1)")
             #expect(CaseExpenditure(next).total == 10_500)
-            try await app.testing().test(.GET, "/", afterResponse: { response async in
+            try await app.testing().test(.GET, "/decrees", afterResponse: { response async in
                 let html = response.body.string
                 #expect(response.status == .ok)
                 #expect(html.contains("Preliminary assessment · M$ 10,500"))
@@ -151,11 +151,11 @@ struct DailyCycleTests {
                 #expect(!html.contains("consultation-\(day)"))
             })
             // The Ministry page must follow the issued decree, not tomorrow's open ballot.
-            let directory = try await app.testing().sendRequest(.GET, "/ministry")
+            let directory = try await app.testing().sendRequest(.GET, "/")
             let html = directory.body.string
             #expect(directory.status == .ok)
             let publicationID = try decree.requireID()
-            #expect(html.contains("href=\"/?through=\(publicationID)#MUA-DEC-\(day)\""))
+            #expect(html.contains("href=\"/decrees?through=\(publicationID)#MUA-DEC-\(day)\""))
             #expect(html.contains("href=\"/consultations/\(day)\""))
             #expect(html.contains(choice.question))
             #expect(html.contains("M$ 15,000"))

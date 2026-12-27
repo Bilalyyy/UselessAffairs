@@ -20,7 +20,7 @@ struct MinistryTests {
             record.signingKey = Data(repeating: 0, count: 32)
             try await record.create(on: app.db)
             let client = try app.testing()
-            let paths = ["/", "/consultations", "/treasury", "/ministry"]
+            let paths = ["/", "/consultations", "/decrees", "/treasury"]
             for path in paths + ["/consultations/42"] {
                 let response = try await client.sendRequest(.GET, path)
                 #expect(response.status == .ok)
@@ -32,7 +32,7 @@ struct MinistryTests {
                 #expect(directives.contains("frame-ancestors 'none'"))
                 #expect(directives.contains("script-src 'self'"))
                 #expect(directives.contains(active == "/consultations" ? "form-action 'self'" : "form-action 'none'"))
-                #expect(directives.contains("img-src 'self'") == (active == "/ministry"))
+                #expect(directives.contains("img-src 'self'") == (active == "/"))
                 #expect(html.contains("href=\"#main\""))
                 #expect(html.contains("aria-controls=\"primary\""))
                 #expect(html.contains("aria-expanded=\"false\""))
@@ -44,6 +44,25 @@ struct MinistryTests {
                 #expect(menu.contains("href=\"\(active)\" aria-current=\"page\""))
                 for link in paths { #expect(menu.contains("href=\"\(link)\"")) }
             }
+        }
+    }
+
+    @Test func sharedLinksKeepTheirDestinationAfterTheHomepageMove() async throws {
+        try await withApp(configure: prepare) { app in
+            let client = try app.testing()
+            for (old, new) in [
+                ("/ministry", "/"),
+                ("/?through=7", "/decrees?through=7"),
+                ("/?page=2&through=18", "/decrees?page=2&through=18"),
+                ("/?page=3&next=https://example.org", "/decrees?page=3")
+            ] {
+                let response = try await client.sendRequest(.GET, old)
+                #expect(response.status == .movedPermanently)
+                #expect(response.headers.first(name: "Location") == new)
+            }
+            let home = try await client.sendRequest(.GET, "/?ref=announcement")
+            #expect(home.status == .ok)
+            #expect(home.body.string.contains("<h1>The Ministry</h1>"))
         }
     }
 
@@ -59,13 +78,13 @@ struct MinistryTests {
             try await record.create(on: app.db)
 
             let client = try app.testing()
-            let response = try await client.sendRequest(.GET, "/ministry")
+            let response = try await client.sendRequest(.GET, "/")
             let html = response.body.string
             #expect(response.status == .ok)
             #expect(html.contains("Standing orders"))
             #expect(!html.contains(record.title))
             #expect(!html.contains("/consultations/42"))
-            let register = try await client.sendRequest(.GET, "/")
+            let register = try await client.sendRequest(.GET, "/decrees")
             #expect(register.body.string.contains(record.title))
             #expect(!register.body.string.contains("/consultations/42"))
         }
@@ -74,11 +93,15 @@ struct MinistryTests {
     @Test func directoryExplainsTheOfficesWithoutOpeningACase() async throws {
         try await withApp(configure: prepare) { app in
             let client = try app.testing()
-            let response = try await client.sendRequest(.GET, "/ministry")
+            let response = try await client.sendRequest(.GET, "/")
             let html = response.body.string
             #expect(response.status == .ok)
             #expect(response.headers.first(name: "Set-Cookie") == nil)
+            #expect(html.contains("href=\"/consultations\">Public consultations"))
+            #expect(html.contains("href=\"/decrees\">Register of Decrees"))
             #expect(html.contains("Standing orders"))
+            #expect(html.contains("Research allowance per case</dt><dd>M$ 62,500</dd>"))
+            #expect(!html.contains("Search limit per case"))
             #expect(!html.contains("Latest case"))
             #expect(!html.contains("<form"))
             #expect(html.contains("fictional institution"))
@@ -92,7 +115,7 @@ struct MinistryTests {
             let offices = directory.appointments + directory.procedure + directory.services
             #expect(html.components(separatedBy: "<details class=\"office\">").count == offices.count + 1)
             for office in offices { #expect(html.contains("<summary>\(office.title)</summary>")) }
-            let post = try await client.sendRequest(.POST, "/ministry")
+            let post = try await client.sendRequest(.POST, "/")
             #expect(post.status == .notFound || post.status == .methodNotAllowed)
             #expect(try await InvestigationRecord.query(on: app.db).count() == 0)
             #expect(try await TreasuryEntryRecord.query(on: app.db).count() == 0)

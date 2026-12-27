@@ -20,7 +20,7 @@ struct DecreeRegisterTests {
 
     @Test func emptyRegister() async throws {
         try await withApp(configure: prepare) { app in
-            try await app.testing().test(.GET, "/", afterResponse: { response async in
+            try await app.testing().test(.GET, "/decrees", afterResponse: { response async in
                 #expect(response.status == .ok)
                 #expect(response.body.string.contains("No decrees have been published."))
                 #expect(response.body.string.contains("fictional institution"))
@@ -50,7 +50,7 @@ struct DecreeRegisterTests {
             }
             #expect(references == (1...21).reversed().map { "REF-\($0)" })
 
-            try await app.testing().test(.GET, "/", afterResponse: { response async in
+            try await app.testing().test(.GET, "/decrees", afterResponse: { response async in
                 let html = response.body.string
                 #expect(response.status == .ok)
                 #expect(html.contains("REF-21"))
@@ -67,41 +67,41 @@ struct DecreeRegisterTests {
         try await withApp(configure: prepare) { app in
             let client = try app.testing()
             try await publish(1...5, on: app.db)
-            let single = try await client.sendRequest(.GET, "/")
+            let single = try await client.sendRequest(.GET, "/decrees")
             #expect(!single.body.string.contains("Decree pages"))
 
             try await publish(6...11, on: app.db)
-            let first = try await client.sendRequest(.GET, "/")
+            let first = try await client.sendRequest(.GET, "/decrees")
             #expect(first.body.string.contains("Page 1 of 3"))
             #expect(!first.body.string.contains("rel=\"prev\""))
-            #expect(first.body.string.contains("href=\"/?page=2&amp;through=11\""))
+            #expect(first.body.string.contains("href=\"/decrees?page=2&amp;through=11\""))
 
             try await publish(12...12, on: app.db)
-            let second = try await client.sendRequest(.GET, "/?page=2&through=11")
+            let second = try await client.sendRequest(.GET, "/decrees?page=2&through=11")
             let html = second.body.string
             #expect(second.status == .ok)
             #expect(html.contains("Page 2 of 3"))
-            #expect(html.contains("href=\"/?page=1&amp;through=11\""))
-            #expect(html.contains("href=\"/?page=3&amp;through=11\""))
-            #expect(html.contains("href=\"/\">Latest publications"))
+            #expect(html.contains("href=\"/decrees?page=1&amp;through=11\""))
+            #expect(html.contains("href=\"/decrees?page=3&amp;through=11\""))
+            #expect(html.contains("href=\"/decrees\">Latest publications"))
             #expect(!html.contains(">REF-7<"))
             #expect(html.contains(">REF-6<"))
             #expect(html.contains(">REF-2<"))
 
-            let last = try await client.sendRequest(.GET, "/?page=3&through=11")
+            let last = try await client.sendRequest(.GET, "/decrees?page=3&through=11")
             #expect(last.body.string.contains("Page 3 of 3"))
             #expect(last.body.string.contains(">REF-1<"))
             #expect(!last.body.string.contains("rel=\"next\""))
-            let back = try await client.sendRequest(.GET, "/?page=1&through=11")
+            let back = try await client.sendRequest(.GET, "/decrees?page=1&through=11")
             #expect(!back.body.string.contains(">REF-12<"))
             #expect(back.body.string.contains(">REF-7<"))
-            let current = try await client.sendRequest(.GET, "/")
+            let current = try await client.sendRequest(.GET, "/decrees")
             #expect(current.body.string.contains(">REF-12<"))
-            let saved = try await client.sendRequest(.GET, "/?through=5")
+            let saved = try await client.sendRequest(.GET, "/decrees?through=5")
             #expect(saved.body.string.contains("id=\"REF-5\""))
             #expect(!saved.body.string.contains("id=\"REF-6\""))
             #expect(!saved.body.string.contains("Decree pages"))
-            #expect(saved.body.string.contains("href=\"/\">Latest publications"))
+            #expect(saved.body.string.contains("href=\"/decrees\">Latest publications"))
         }
     }
 
@@ -115,9 +115,9 @@ struct DecreeRegisterTests {
             record.title = "A later decree"
             try await record.create(on: app.db)
             let client = try app.testing()
-            let missing = try await client.sendRequest(.GET, "/?through=8")
+            let missing = try await client.sendRequest(.GET, "/decrees?through=8")
             #expect(missing.status == .notFound)
-            let older = try await client.sendRequest(.GET, "/?page=2&through=9")
+            let older = try await client.sendRequest(.GET, "/decrees?page=2&through=9")
             #expect(older.status == .ok)
             #expect(older.body.string.contains("Page 2 of 2"))
             #expect(older.body.string.contains("id=\"REF-1\""))
@@ -132,11 +132,11 @@ struct DecreeRegisterTests {
                 "page=0", "page=-1", "page=abc", "page=2.5", "page=", "page=\(Int.max)0",
                 "through=no", "through=-1", "through=0", "through="
             ] {
-                let response = try await client.sendRequest(.GET, "/?\(query)")
+                let response = try await client.sendRequest(.GET, "/decrees?\(query)")
                 #expect(response.status == .badRequest, "\(query)")
             }
             for query in ["page=3", "through=11", "page=2&through=5", "page=\(Int.max)"] {
-                let response = try await client.sendRequest(.GET, "/?\(query)")
+                let response = try await client.sendRequest(.GET, "/decrees?\(query)")
                 #expect(response.status == .notFound, "\(query)")
             }
         }
@@ -164,7 +164,7 @@ struct DecreeRegisterTests {
                 })
             }
             for method in [HTTPMethod.POST, .PUT, .PATCH, .DELETE] {
-                try await client.test(method, "/", afterResponse: { response async in
+                try await client.test(method, "/decrees", afterResponse: { response async in
                     #expect(response.status == .notFound || response.status == .methodNotAllowed)
                 })
             }

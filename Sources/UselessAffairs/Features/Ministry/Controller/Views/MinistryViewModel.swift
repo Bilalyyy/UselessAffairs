@@ -17,14 +17,14 @@ struct MinistryViewModel: Encodable, Sendable {
         day = latest?.day
         reference = latest?.reference
         // A saved link must still reach this decree after it leaves the first page.
-        decreeLink = latest.map { "/?through=\($0.publicationID)#\($0.reference)" }
+        decreeLink = latest.map { SiteSection.register(through: $0.publicationID) + "#" + $0.reference }
         question = latest?.question
         hasReport = latest?.ballot != nil
         guard let latest else {
             figures = [
                 Figure(label: "Proposals per round", value: String(TopicEdition.batchSize)),
                 Figure(label: "Ballot places", value: String(TopicEdition.ballotSize)),
-                Figure(label: "Search limit per case", value: String(ResearchBudget.maximumCredits))
+                Figure(label: "Research allowance per case", value: ministerialAmount(CaseExpenditure.researchCeiling))
             ]
             return
         }

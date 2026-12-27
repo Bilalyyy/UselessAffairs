@@ -70,6 +70,9 @@ struct TreasuryTests {
             #expect(row.slot == 8)
             #expect(row.number == 1)
             #expect(row.amount == 1_000)
+            // The first reservation appears immediately, without importing earlier quota usage.
+            let statement = try await ReadMonthlyStatement(reader: treasury)(at: instant)
+            #expect(TreasuryViewModel(statement).committed == "M$ 1,000")
             #expect(try await ResearchBudgetRecord.find(period.month, on: app.db)?.ledger.available == 100)
         }
     }
