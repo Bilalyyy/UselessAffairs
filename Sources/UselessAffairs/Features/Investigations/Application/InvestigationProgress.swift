@@ -76,7 +76,7 @@ struct InvestigationProgress: Codable, Equatable, Sendable {
                   hasObservations == !investigation.observations.isEmpty,
                   (try? assessment.validate()) != nil else { return false }
         }
-        if let step = next.steps.last, !acceptsWebEvidence(step) { return false }
+        if let step = next.steps.last, !acceptsWebEvidence(step, requiresInquiry: investigation.debate != nil) { return false }
         return !isComplete && investigation.allowedActions(in: self).contains(action)
     }
 

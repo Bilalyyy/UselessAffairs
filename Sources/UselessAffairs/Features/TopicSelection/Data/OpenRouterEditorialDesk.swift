@@ -12,44 +12,102 @@ struct OpenRouterEditorialDesk: EditorialDesk {
         self.transport = transport
     }
 
+    // New proposals must include both arguments, even though archived topics may predate them.
+    private struct Proposal: Decodable {
+        let question, subject, domain, method, angle, query: String
+        let thesis, antithesis, fictionalExhibit: String
+
+        var topic: Topic {
+            Topic(question: question, subject: subject, domain: domain, method: method, angle: angle,
+                  query: query, debate: Debate(thesis: thesis, antithesis: antithesis),
+                  fictionalExhibit: fictionalExhibit.isEmpty ? nil : fictionalExhibit)
+        }
+    }
+
     func propose(day: Int, avoid: [String]) async throws -> [Topic] {
         let date = Date(timeIntervalSince1970: Double(day) * 86400).ISO8601Format()
-        return try await request("propose", count: TopicEdition.batchSize, instructions: """
-        Propose eight original, harmless, gloriously unnecessary questions for tomorrow.
-        Draw inspiration from the calendar, public facts and ordinary life. Vary subject,
-        domain, method and comic angle. No fixed categories. Use a formal institutional voice.
-        Each question must be investigable with public sources. Avoid sensitive matters,
-        real individuals, personal data, high stakes topics and prior premises.
-        Write concise English. Use short reusable labels for subject, domain, method and angle.
-        Supply a distinct public search query, without addresses or URLs.
-        """, fields: ["question", "subject", "domain", "method", "angle", "query"],
-        input: ["today": date, "avoid": avoid])
+        let batch: [Proposal] = try await request("propose", count: TopicEdition.batchSize, instructions: """
+        Draft eight unrelated disputes for a ministry with unlimited jurisdiction over matters
+        of no consequence. Each question must be funny in a completely serious public notice.
+        Find a tiny injustice, a contradiction or a loophole in ordinary life. Give it a
+        disproportionate consequence. Leave a real choice between two defensible rulings.
+        A fact dressed up as an honorary title is insufficient. Do not give away the answer.
+        Vary the scope, syntax and comic mechanism. Use eight different broad domains.
+        Do not disguise a repeated domain by varying species or professions.
+        Do not build the batch around today's date. Write in English.
+        No real individuals, high stakes, private information or allegations of wrongdoing.
+        Use short reusable labels for subject, broad domain, method of inquiry and comic angle.
+        query: neutral search terms for a documented fact, no imaginary institution or decree.
+        thesis: a concrete argument in favour. antithesis: the strongest opposing argument
+        grounded in a different checkable aspect. Write each as a contention, not a finding.
+        Keep each under 120 bytes. Neither side has to be reasonable.
+        Avoid unmeasured statistics. No URLs or contact details.
+        fictionalExhibit: leave empty unless a short invented complaint adds a second joke.
+        It must be self-contained fiction, never a real attribution, study, citation or statistic.
+        """, fields: ["question", "subject", "domain", "method", "angle", "query",
+                      "thesis", "antithesis", "fictionalExhibit"], input: ["today": date, "avoid": avoid])
+        return batch.map(\.topic)
+    }
+
+    private struct Marks: Decodable {
+        let id: Int
+        let safe, duplicate: Bool
+        let uselessness, comedy, originality, feasibility, decree, appeal: Int
+        let reason: String
+
+        var review: TopicReview {
+            TopicReview(id: id, safe: safe, duplicate: duplicate,
+                        scores: [uselessness, comedy, originality, feasibility, decree, appeal], reason: reason)
+        }
     }
 
     func review(_ topics: [Topic], precedents: [[String]]) async throws -> [TopicReview] {
-        let rows = topics.enumerated().map { index, topic in
-            ["id": index, "question": topic.question, "query": topic.query,
-             "closestPriorQuestions": precedents[index]] as [String: Any]
+        guard topics.count == precedents.count else { throw EditorialError.invalidOutput }
+        let instructions = """
+        Review each candidate by its original zero-based ID. Reject harmful, practical,
+        sensitive or defamatory matters, including any unsafe fictional exhibits.
+        Flag semantic repeats of earlier questions or earlier candidates, even if rephrased.
+        Assess each integer independently. Reward pointless disputes, deadpan absurdity,
+        originality, potential for a precise decree and an accessible premise.
+        Feasibility measures only whether the facts can be investigated. A readily
+        documented fact scores 13-15. Give low marks for unavailable statistics.
+        The decree may be impossible to enforce. Prefer a real counterargument to trivia.
+        The Ministry may openly favour either side. Do not score for neutrality.
+        Give a short public reason under 100 characters.
+        """
+        let fields = ["id", "safe", "duplicate"] + TopicReview.criteria.map { $0.0 } + ["reason"]
+        // Drop only optional archive context if local encoding exceeds the request cap.
+        // Never shorten the statements being screened or retry provider errors.
+        for limit in [2, 1, 0] {
+            let rows = topics.enumerated().map { index, topic in
+                ["id": index, "question": topic.question, "query": topic.query,
+                 "thesis": topic.debate?.thesis ?? "", "antithesis": topic.debate?.antithesis ?? "",
+                 "fictionalExhibit": topic.fictionalExhibit ?? "",
+                 "closestPriorQuestions": Array(precedents[index].prefix(limit))] as [String: Any]
+            }
+            do {
+                let marks: [Marks] = try await request(
+                    "assess", count: rows.count, instructions: instructions, fields: fields, input: ["candidates": rows]
+                )
+                return marks.map(\.review)
+            } catch ConnectorError.requestTooLarge { continue }
         }
-        return try await request("assess", count: rows.count, instructions: """
-        Independently critique every candidate by ID. Mark unsafe or practical topics unsafe.
-        Flag semantic repeats of earlier questions or earlier candidates even if rephrased.
-        Score integers in order: practical uselessness /25, comic potential /20, originality /20,
-        feasibility /15, potential for a decree /10, universal appeal /10. Give a brief public reason.
-        """, fields: ["id", "safe", "duplicate", "scores", "reason"], input: ["candidates": rows])
+        throw ConnectorError.requestTooLarge
     }
 
     func verify(_ edition: TopicEdition, ids: [Int]) async throws -> [EvidenceReview] {
+        // The fictional premise cannot be corroborated by a factual source.
+        // Only the research query belongs in this review.
         let rows = ids.map { id in
             let sources = (edition.checks[id]?.sources ?? []).enumerated().map { index, source in
                 ["source": index + 1, "host": URLComponents(string: source.url)?.host ?? "",
                  "excerpt": source.excerpt] as [String: Any]
             }
-            return ["id": id, "question": edition.topics[id].question, "sources": sources] as [String: Any]
+            return ["id": id, "researchQuery": edition.topics[id].query, "sources": sources] as [String: Any]
         }
         return try await request("verify", count: ids.count, instructions: """
-        Decide if each question has a credible research lead, not whether the premise is true.
-        Return its candidate ID and one supporting source number from its own list.
+        Evaluate only whether an excerpt supplies a credible factual lead for the search terms.
+        No final answer is needed. Return each ID and a supporting source number from its own list.
         Use source 0 for irrelevant, missing, unsafe or insufficient evidence. Give a short public reason.
         """, fields: ["id", "source", "reason"], input: ["candidates": rows])
     }
@@ -64,9 +122,12 @@ struct OpenRouterEditorialDesk: EditorialDesk {
             switch field {
             case "safe", "duplicate": properties[field] = ["type": "boolean"]
             case "source", "id": properties[field] = ["type": "integer"]
-            case "scores":
-                properties[field] = ["type": "array", "items": ["type": "integer"], "minItems": 6, "maxItems": 6] as [String: Any]
-            default: properties[field] = ["type": "string"]
+            default:
+                if let criterion = TopicReview.criteria.first(where: { $0.0 == field }) {
+                    properties[field] = ["type": "integer", "minimum": 0, "maximum": criterion.1] as [String: Any]
+                } else {
+                    properties[field] = ["type": "string"]
+                }
             }
         }
         let item: [String: Any] = [
@@ -78,7 +139,7 @@ struct OpenRouterEditorialDesk: EditorialDesk {
         ]
         let function: [String: Any] = ["name": name, "parameters": schema, "description": instructions]
         let content = try JSONSerialization.data(withJSONObject: input, options: [.sortedKeys])
-        let payload: [String: Any] = [
+        var payload: [String: Any] = [
             "model": model, "max_tokens": 3072, "stream": false, "tool_choice": "required",
             "messages": [
                 ["role": "system", "content": """
@@ -92,6 +153,9 @@ struct OpenRouterEditorialDesk: EditorialDesk {
             "provider": ["allow_fallbacks": false, "require_parameters": true,
                          "max_price": ["prompt": 0, "completion": 0, "request": 0]] as [String: Any]
         ]
+        // The tested Nemotron models can spend the entire batch allowance on
+        // hidden reasoning. Other providers need not support this parameter.
+        if model.hasPrefix("nvidia/nemotron-3.5-") { payload["reasoning"] = ["enabled": false] }
         let body = try JSONSerialization.data(withJSONObject: payload)
         guard body.count <= 12_288 else { throw ConnectorError.requestTooLarge }
         let data = try await transport.post(body, to: gateway, timeout: .seconds(120))

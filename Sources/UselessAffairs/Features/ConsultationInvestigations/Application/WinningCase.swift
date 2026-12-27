@@ -4,6 +4,7 @@ import Foundation
 struct WinningCase: Sendable {
     let day: Int
     let seed: Investigation
+    let fictionalExhibit: String?
     let initial: InvestigationProgress
     private let remainingCredits: Int
     private let selectionAttempts: Int
@@ -23,7 +24,10 @@ struct WinningCase: Sendable {
         }
         let topic = edition.topics[winner.id]
         try topic.validate()
-        guard topic.question == winner.question else { throw ConsultationError.invalidSlate }
+        guard topic.question == winner.question, topic.fictionalExhibit == winner.fictionalExhibit else {
+            throw ConsultationError.invalidSlate
+        }
+        fictionalExhibit = winner.fictionalExhibit
 
         day = poll.day
         remainingCredits = edition.remainingInvestigationCredits
@@ -31,7 +35,7 @@ struct WinningCase: Sendable {
         seed = Investigation(
             id: "consultation-\(day)", question: winner.question,
             source: "MUA-\(day)-\(winner.id) — \(report.reason)",
-            observations: [], method: .question, webEnabled: true
+            observations: [], method: .question, webEnabled: true, debate: topic.debate
         )
         // Replay only validated journal transitions. Importing an existing
         // receipt must never call the search provider or debit the ledger.

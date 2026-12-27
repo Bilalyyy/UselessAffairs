@@ -1,6 +1,10 @@
 extension InvestigationReport {
     var findings: [String] {
         var lines: [String] = []
+        if let debate = investigation.debate {
+            lines.append("Thesis: \(debate.thesis)")
+            lines.append("Antithesis: \(debate.antithesis)")
+        }
         for step in progress.steps {
             switch step {
             case .assessed(let assessment, _):
@@ -18,7 +22,11 @@ extension InvestigationReport {
                     lines.append("Search outcome unknown. The request was not repeated.")
                 }
             case .cited(let finding):
-                lines.append("Provisional finding: \(finding.summary)")
+                if let position = finding.position {
+                    lines.append("Conclusion (\(position.rawValue)): \(finding.summary)")
+                } else {
+                    lines.append("Provisional finding: \(finding.summary)")
+                }
                 if let reason = finding.reason { lines.append("Reasons: \(reason)") }
                 let sources = progress.sources
                 for id in finding.citations where id > 0 && id <= sources.count {

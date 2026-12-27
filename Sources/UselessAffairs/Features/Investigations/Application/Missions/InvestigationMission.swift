@@ -7,7 +7,7 @@ enum InvestigationMethod: String, Codable, Sendable {
 extension Investigation {
     func mission(for progress: InvestigationProgress) -> any InvestigationMission {
         guard method == .question, let assessment = progress.assessment else { return mission }
-        if assessment.usesWeb { return WebResearchMission() }
+        if assessment.usesWeb { return WebResearchMission(requiresInquiry: debate != nil) }
         switch assessment.method {
         case .frequency: return FrequencyMission()
         case .hyphens: return HyphenMission(review: assessment.requiresReview)

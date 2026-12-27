@@ -33,6 +33,7 @@ struct WebFinding: Codable, Equatable, Sendable {
     let citations: [Int]
     // Older journals predate the separate public statement of reasons.
     var reason: String? = nil
+    var position: Debate.Position? = nil
 
     static func validStatement(_ text: String) -> Bool {
         QuestionAssessment.isPlainText(text, maximumBytes: 480)

@@ -59,8 +59,10 @@ struct SelectDailyTopics: Sendable {
                 let topics = try await request(edition: &edition, active: &active) { current, _ in
                     let candidates = try await current.propose(day: day, avoid: avoid)
                     guard candidates.count == TopicEdition.batchSize else { throw EditorialError.invalidOutput }
-                    for topic in candidates { try topic.validate() }
-                    return candidates
+                    // One malformed row must not discard seven independent proposals.
+                    let valid = candidates.filter { (try? $0.validate()) != nil }
+                    guard !valid.isEmpty else { throw EditorialError.invalidOutput }
+                    return valid
                 }
                 edition.topics += topics
             case .review:
@@ -72,8 +74,19 @@ struct SelectDailyTopics: Sendable {
                 let reviews = try await request(edition: &edition, active: &active) { current, _ in
                     let results = try await current.review(batch, precedents: batch.map(archive.closest))
                     guard results.map(\.id).sorted() == Array(batch.indices) else { throw EditorialError.invalidOutput }
-                    for review in results { try review.validate() }
-                    return results
+                    // Preserve one journal entry per candidate so a resumed review keeps its IDs.
+                    // An unusable assessment cannot admit a topic or discard its valid peers.
+                    guard results.contains(where: { (try? $0.validate()) != nil }) else {
+                        throw EditorialError.invalidOutput
+                    }
+                    return results.map { review in
+                        guard (try? review.validate()) != nil else {
+                            return TopicReview(id: review.id, safe: false, duplicate: false,
+                                               scores: TopicReview.criteria.map { _ in 0 },
+                                               reason: "Excluded because the assessment was malformed.")
+                        }
+                        return review
+                    }
                 }
                 for review in reviews {
                     let id = offset + review.id
@@ -113,7 +126,7 @@ struct SelectDailyTopics: Sendable {
             case .finalize:
                 let approved = Set(edition.decisions.filter { $0.source > 0 }.map(\.id))
                 let ranked = edition.diverse(edition.ranking.filter(approved.contains))
-                edition.shortlist = Array(ranked.prefix(TopicEdition.ballotSize))
+                edition.shortlist = ranked
             }
             edition = try await store.save(edition)
         } while !oneStep && edition.shortlist == nil

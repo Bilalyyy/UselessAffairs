@@ -27,7 +27,9 @@
           <thead><tr><th scope="col">Matter</th><th scope="col">Votes</th><th scope="col">Flagged</th></tr></thead>
           <tbody>
           #for(option in options):
-            <tr><th scope="row">#(option.question)</th><td>#(option.votes)</td><td>#(option.flagged)</td></tr>
+            <tr><th scope="row">#(option.question)#if(option.fictionalExhibit):
+                <small class="exhibit"><strong>Fictional filing · Bureau of Imaginary Grievances</strong> #(option.fictionalExhibit)</small>
+              #endif</th><td>#(option.votes)</td><td>#(option.flagged)</td></tr>
           #endfor
           </tbody>
         </table>
@@ -55,7 +57,9 @@
         #if(voted):
           <section role="status"><h2>Ballot recorded</h2><p>Your participation is on record. Results will be released upon closure.</p></section>
           #for(option in options):
-            <p class="entry">#(option.question)</p>
+            <p class="entry"><span>#(option.question)#if(option.fictionalExhibit):
+                <small class="exhibit"><strong>Fictional filing · Bureau of Imaginary Grievances</strong> #(option.fictionalExhibit)</small>
+              #endif</span></p>
           #endfor
         #else:
           <form method="post" action="/consultations/#(day)/vote">
@@ -63,7 +67,9 @@
             <fieldset>
               <legend>Which matter requires ministerial investigation?</legend>
               #for(option in options):
-                <label><input type="radio" name="candidate" required value="#(option.id)"><span>#(option.question)</span></label>
+                <label><input type="radio" name="candidate" required value="#(option.id)"><span>#(option.question)#if(option.fictionalExhibit):
+                <small class="exhibit"><strong>Fictional filing · Bureau of Imaginary Grievances</strong> #(option.fictionalExhibit)</small>
+              #endif</span></label>
               #endfor
             </fieldset>
             <p class="notice">One ballot per browser credential. A submitted vote is final. A signed cookie identifies this browser until closure.</p>

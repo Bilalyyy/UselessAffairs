@@ -47,16 +47,33 @@ struct TopicEdition: Codable, Sendable {
     }
 
     func diverse(_ ids: [Int]) -> [Int] {
+        // Choose the strongest proposal first. Prefer a different world and a
+        // different joke for the next seat, then a different way to investigate.
+        // A repeated label is a preference, never a reason to leave a seat empty.
         var result: [Int] = []
-        for id in ids {
+        var remaining = ids
+        var domains = Set<String>()
+        var angles = Set<String>()
+        var methods = Set<String>()
+        func novelty(_ id: Int) -> Int {
             let topic = topics[id]
-            if result.contains(where: {
-                let other = topics[$0]
-                return Topic.key(topic.subject) == Topic.key(other.subject)
-                    || Topic.key(topic.query) == Topic.key(other.query)
-                    || topic.similarity(to: other) >= 0.8
-            }) { continue }
+            return (domains.contains(Topic.key(topic.domain)) ? 0 : 4)
+                + (angles.contains(Topic.key(topic.angle)) ? 0 : 2)
+                + (methods.contains(Topic.key(topic.method)) ? 0 : 1)
+        }
+        while result.count < Self.ballotSize,
+              let id = remaining.max(by: { novelty($0) < novelty($1) }) {
+            let pick = topics[id]
             result.append(id)
+            domains.insert(Topic.key(pick.domain))
+            angles.insert(Topic.key(pick.angle))
+            methods.insert(Topic.key(pick.method))
+            remaining.removeAll { other in
+                let candidate = topics[other]
+                return Topic.key(pick.subject) == Topic.key(candidate.subject)
+                    || Topic.key(pick.query) == Topic.key(candidate.query)
+                    || pick.similarity(to: candidate) >= 0.8
+            }
         }
         return result
     }
@@ -86,10 +103,11 @@ struct TopicEdition: Codable, Sendable {
         if reviews.count < topics.count { return calls >= 2 ? .review : .finalize }
 
         // Leave room to review a second batch and verify its evidence.
-        if topics.count == Self.batchSize, eligible.count < Self.ballotSize,
+        let candidates = eligible
+        if topics.count <= Self.batchSize, candidates.count < Self.ballotSize,
            checks.keys.allSatisfy({ id in decisions.contains { $0.id == id } }),
            searchesUsed < Self.searchLimit, calls >= 3 { return .propose }
-        let pending = eligible.prefix(Self.ballotSize).filter { id in !decisions.contains { $0.id == id } }
+        let pending = candidates.filter { id in !decisions.contains { $0.id == id } }
         if searchesUsed < Self.searchLimit, let id = pending.first(where: { checks[$0] == nil }) {
             return .search(id)
         }

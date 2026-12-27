@@ -12,6 +12,9 @@ struct DecreeRegisterViewModel: Encodable, Sendable {
         let issued: String
         let decision: String
         let reason: String
+        let debate: Debate?
+        let conclusion: String
+        let fictionalExhibit: String?
         let sourceHeading: String
         let sources: [Link]
 
@@ -20,6 +23,14 @@ struct DecreeRegisterViewModel: Encodable, Sendable {
             issued = decree.issuedAt.ISO8601Format()
             decision = decree.decision
             reason = decree.reason
+            debate = decree.debate
+            conclusion = switch decree.position {
+            case .thesis: "Thesis upheld"
+            case .antithesis: "Antithesis upheld"
+            case .alternative: "Alternative ruling"
+            case nil: "Determination withheld"
+            }
+            fictionalExhibit = decree.fictionalExhibit
             sourceHeading = decree.outcome == .ruling ? "Sources cited" : "Sources examined"
             sources = decree.sources.compactMap(Link.init)
         }

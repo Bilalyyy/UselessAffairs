@@ -1,6 +1,7 @@
 /// Operator rows stay local. Web research also supplies bounded public excerpts.
 struct InvestigationPlan: Sendable {
     let question: String
+    let debate: Debate?
     let guidance: String
     let facts: [String: Int]
     let webEnabled: Bool
@@ -12,6 +13,7 @@ struct InvestigationPlan: Sendable {
     init(_ investigation: Investigation, progress: InvestigationProgress, budget: InvestigationBudget) {
         let mission = investigation.mission(for: progress)
         question = investigation.question
+        debate = investigation.debate
         webEnabled = investigation.webEnabled == true
         usesWebResearch = progress.assessment?.usesWeb == true
         sources = progress.sources
@@ -25,6 +27,7 @@ struct InvestigationPlan: Sendable {
         if let remaining = summary["remainingSearches"] {
             summary["remainingSearches"] = min(remaining, searches)
         }
+        if debate != nil { summary["screeningSourceCount"] = progress.screeningSourceCount }
         facts = summary
         let eligible = investigation.allowedActions(in: progress)
         let affordable = mission.preferences(in: progress, budget: budget).filter {

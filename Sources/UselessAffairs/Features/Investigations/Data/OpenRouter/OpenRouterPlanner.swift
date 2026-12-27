@@ -63,9 +63,12 @@ struct OpenRouterPlanner: InvestigationPlanner {
         Remaining tokens: \(budget.remainingModelUsage.tokens). Available micro-USD: \(budget.remainingModelUsage.microUSD).
         """
         var input: [String: Any] = ["question": plan.question, "facts": plan.facts]
+        if let debate = plan.debate {
+            input["positions"] = ["thesis": debate.thesis, "antithesis": debate.antithesis]
+        }
         if !plan.queries.isEmpty { input["priorQueries"] = Array(plan.queries.suffix(4)) }
         let tools = plan.choices.map { action -> [String: Any] in
-            let parameters = Self.parameters(for: action, webEnabled: plan.webEnabled, researching: plan.usesWebResearch)
+            let parameters = Self.parameters(for: action, plan: plan)
             let function: [String: Any] = [
                 "name": action.rawValue, "description": action.description,
                 "parameters": parameters
@@ -110,22 +113,23 @@ struct OpenRouterPlanner: InvestigationPlanner {
         throw ConnectorError.requestTooLarge
     }
 
-    private static func parameters(
-        for action: InvestigationAction, webEnabled: Bool, researching: Bool
-    ) -> [String: Any] {
+    private static func parameters(for action: InvestigationAction, plan: InvestigationPlan) -> [String: Any] {
         if action != .assessQuestion {
             var fields: [String: Any] = [:]
             if action == .searchWeb { fields["query"] = ["type": "string", "maxLength": 160] as [String: Any] }
-            if action == .citeSources || (action == .withhold && researching) {
+            if action == .citeSources || (action == .withhold && plan.usesWebResearch) {
                 fields["reason"] = ["type": "string", "maxLength": 240, "minLength": 1] as [String: Any]
             }
             if action == .citeSources {
+                if plan.debate != nil {
+                    fields["position"] = ["type": "string", "enum": Debate.Position.allCases.map(\.rawValue)] as [String: Any]
+                }
                 fields["summary"] = ["type": "string", "maxLength": 240] as [String: Any]
                 fields["citations"] = ["type": "array", "items": ["type": "integer"], "minItems": 1] as [String: Any]
             }
             return ["type": "object", "properties": fields, "required": fields.keys.sorted(), "additionalProperties": false]
         }
-        let catalog = QuestionAssessment.catalog.filter { webEnabled || $0 != .searchWeb }
+        let catalog = QuestionAssessment.catalog.filter { plan.webEnabled || $0 != .searchWeb }
         let items: [String: Any] = ["type": "string", "enum": catalog.map(\.rawValue)]
         let properties: [String: Any] = [
             "verdict": ["type": "string", "enum": QuestionAssessment.Verdict.allCases.map(\.rawValue)] as [String: Any],

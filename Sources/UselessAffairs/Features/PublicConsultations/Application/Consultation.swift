@@ -24,6 +24,7 @@ struct ConsultationPolicy: Sendable {
 struct BallotOption: Codable, Equatable, Sendable {
     let id: Int
     let question: String
+    var fictionalExhibit: String? = nil
 }
 
 enum VoteOutcome: Sendable { case accepted, duplicate, invalid }

@@ -4,6 +4,7 @@ struct ConsultationViewModel: Encodable {
     struct Option: Encodable {
         let id: Int
         let question: String
+        let fictionalExhibit: String?
         let votes: Int?
         let flagged: Int?
     }
@@ -39,7 +40,7 @@ struct ConsultationViewModel: Encodable {
         let report = poll?.report(at: now)
         rejected = report == nil ? nil : (poll?.duplicates ?? 0) + (poll?.invalid ?? 0)
         options = (poll?.options ?? []).sorted { $0.question < $1.question }.map { option in
-            Option(id: option.id, question: option.question,
+            Option(id: option.id, question: option.question, fictionalExhibit: option.fictionalExhibit,
                    votes: report == nil ? nil : poll?.counts[option.id, default: 0],
                    flagged: report == nil ? nil : poll?.flagged[option.id, default: 0])
         }

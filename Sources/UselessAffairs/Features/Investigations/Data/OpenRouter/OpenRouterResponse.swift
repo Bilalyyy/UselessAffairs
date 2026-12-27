@@ -63,8 +63,13 @@ struct OpenRouterResponse: Decodable {
             if action == .withhold, fields.count == 1, let reason = fields["reason"] as? String {
                 return PlannerDecision(withholdingReason: reason, usage: usage)
             }
-            if action == .citeSources, Set(fields.keys) == ["summary", "citations", "reason"],
-               let finding = try? JSONDecoder().decode(WebFinding.self, from: data), finding.reason != nil {
+            if action == .citeSources {
+                var expected: Set<String> = ["summary", "citations", "reason"]
+                if plan.debate != nil { expected.insert("position") }
+                guard Set(fields.keys) == expected,
+                      let finding = try? JSONDecoder().decode(WebFinding.self, from: data),
+                      finding.reason != nil, (finding.position != nil) == (plan.debate != nil)
+                else { throw ConnectorError.invalidToolCall }
                 return PlannerDecision(finding: finding, usage: usage)
             }
             throw ConnectorError.invalidToolCall

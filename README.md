@@ -134,6 +134,8 @@ Scripts/select-topic "$MUA_MODEL"
 
 Append `--one-step` to commit one editorial checkpoint. Repeat the command on the same UTC day to resume. After a crash, allow 150 seconds for an outstanding request reservation to expire. A finished edition returns the same ordered shortlist without new provider calls. The first topic is the ministry's recommendation. There can be fewer than three qualifying topics, including none.
 
+Each proposed dispute pairs two opposing arguments with a factual lead. The desk favors a mix of subjects and comic premises. An invented complaint may accompany a question under the explicit label “Fictional filing”. It never counts as evidence.
+
 The command only prepares a private slate. A separate operator command opens voting.
 
 ## Open a consultation
@@ -159,6 +161,8 @@ The server accepts one vote per signed browser credential. Clearing cookies or s
 ## Investigate closed ballots
 
 Opening a ballot also schedules its winner in SQLite. The deadline freezes the result even when the site has no visitors. The first worker run at or after that deadline starts the investigation. Each run handles one due ballot. It resumes interrupted work and publishes the final decree at `/#MUA-DEC-<day>` while it is among the 20 latest entries.
+
+For new debates the Ministry investigates beyond the initial screening and must cite fresh evidence to issue a ruling. The register presents the thesis, antithesis and conclusion. The Ministry may openly side with either argument or issue its own alternative ruling.
 
 The decree records the question, UTC publication time, decision, statement of reasons and a link to the electoral report. A ruling lists the sources cited by the agent. If evidence is insufficient, the decree explains why the Ministry withheld judgment and lists the sources examined. Links point to external sites. The register omits search queries, snippets and internal case records. Manual `investigate` runs remain private.
 

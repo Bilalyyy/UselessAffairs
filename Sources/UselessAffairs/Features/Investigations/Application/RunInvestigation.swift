@@ -169,7 +169,9 @@ struct RunInvestigation: Sendable {
             let mission = session.investigation.mission(for: progress)
             step = try mission.execute(decision.action, on: session.investigation.observations)
         }
-        guard progress.acceptsWebEvidence(step) else { throw InvestigationError.invalidPlan }
+        guard progress.acceptsWebEvidence(step, requiresInquiry: session.investigation.debate != nil) else {
+            throw InvestigationError.invalidPlan
+        }
         return step
     }
 }

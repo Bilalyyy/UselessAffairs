@@ -7,8 +7,21 @@ struct Topic: Codable, Sendable, Equatable {
     let method: String
     let angle: String
     let query: String
+    // Earlier editions have no adversarial briefs or fictional filings.
+    var debate: Debate? = nil
+    var fictionalExhibit: String? = nil
 
     func validate() throws {
+        if let debate {
+            let positions = [debate.thesis, debate.antithesis]
+            guard positions.allSatisfy(Self.validBrief),
+                  Self.key(debate.thesis) != Self.key(debate.antithesis),
+                  Set(positions.map(Self.key)).isDisjoint(with: [Self.key(question), Self.key(query)])
+            else { throw EditorialError.invalidOutput }
+        }
+        if let fictionalExhibit {
+            guard debate != nil, Self.validBrief(fictionalExhibit) else { throw EditorialError.invalidOutput }
+        }
         guard QuestionAssessment.isPlainText(question, maximumBytes: 200),
               Self.key(question).count >= 10,
               [subject, domain, method, angle].allSatisfy({
@@ -16,6 +29,11 @@ struct Topic: Codable, Sendable, Equatable {
               }),
               InvestigationProgress.pending.acceptsWebEvidence(.requested(query)),
               !question.contains("://"), !question.contains("@") else { throw EditorialError.invalidOutput }
+    }
+
+    private static func validBrief(_ text: String) -> Bool {
+        QuestionAssessment.isPlainText(text, maximumBytes: 160) && key(text).count >= 10
+            && !text.contains("://") && !text.contains("@") && !text.lowercased().contains("www.")
     }
 
     static func key(_ text: String) -> String {
@@ -40,8 +58,13 @@ struct TopicReview: Codable, Sendable {
     let scores: [Int]
     let reason: String
 
+    static let criteria = [
+        ("uselessness", 25), ("comedy", 20), ("originality", 20),
+        ("feasibility", 15), ("decree", 10), ("appeal", 10)
+    ]
+
     func validate() throws {
-        let maxima = [25, 20, 20, 15, 10, 10]
+        let maxima = Self.criteria.map { $0.1 }
         guard scores.count == maxima.count, zip(scores, maxima).allSatisfy({ (0...$1).contains($0) }),
               QuestionAssessment.isPlainText(reason, maximumBytes: 240) else { throw EditorialError.invalidOutput }
     }
@@ -71,8 +94,10 @@ struct EditorialPolicy {
     }
 
     func score(_ topic: Topic, review: TopicReview) -> Int? {
-        guard review.safe, !review.duplicate, review.scores.count == 6,
-              review.scores[0] >= 18, review.scores[2] >= 14, review.scores[3] >= 9,
+        // A peculiar but researchable premise can survive a middling individual mark.
+        // Recent themes affect ordering only. Safety and repetition remain vetoes.
+        guard review.safe, !review.duplicate, (try? review.validate()) != nil,
+              review.scores[0] >= 13, review.scores.reduce(0, +) >= 50,
               !history.contains(where: { topic.similarity(to: $0.topic) >= 0.8 }) else { return nil }
 
         // Repetition across several days incurs each penalty once.
@@ -85,6 +110,6 @@ struct EditorialPolicy {
                 day - $0.day <= days && Topic.key($0.topic[keyPath: field]) == Topic.key(topic[keyPath: field])
             }) { score -= penalty }
         }
-        return score >= 75 ? score : nil
+        return score
     }
 }

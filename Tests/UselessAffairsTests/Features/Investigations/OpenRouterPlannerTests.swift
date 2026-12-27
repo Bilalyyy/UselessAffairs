@@ -382,6 +382,61 @@ struct OpenRouterPlannerTests {
 }
 
 extension OpenRouterPlannerTests {
+    @Test func debateRequiresNewEvidenceAndAllowsEitherSideToPrevail() throws {
+        var seed = try QuestionSnapshot.make(question: "Do clouds wear hats?", observations: [])
+        seed.webEnabled = true
+        seed.debate = Debate(thesis: "Clouds warrant formal attire.", antithesis: "Clouds must travel light.")
+        let assessment = QuestionAssessment(verdict: .admit, reason: "Test", tools: [.searchWeb])
+        let first = SearchEvidence(retrievedAt: Date(), sources: [.init(url: "https://example.org/a", excerpt: "A")])
+        let second = SearchEvidence(retrievedAt: Date(), sources: [.init(url: "https://example.org/b", excerpt: "B")])
+        let initial = InvestigationProgress(steps: [
+            .assessed(assessment, hasObservations: false), .requested("clouds"), .received(first)
+        ])
+        var capacity = InvestigationBudget(
+            limits: .init(maximumSteps: 10), remainingExecutionDuration: .seconds(800),
+            remainingSteps: 7, remainingToolCalls: 3, remainingModelUsage: OpenRouterPlanner.researchAllowance
+        )
+        #expect(InvestigationPlan(seed, progress: initial, budget: capacity).choices == [.searchWeb])
+        #expect(!initial.acceptsWebEvidence(.requested("CLOUDS?"), requiresInquiry: true))
+        #expect(initial.acceptsWebEvidence(.requested("CLOUDS?")))
+        capacity.searchCredits = 0
+        #expect(InvestigationPlan(seed, progress: initial, budget: capacity).choices == [.withhold])
+        let repeated = InvestigationProgress(steps: initial.steps + [.requested("headwear"), .received(first)])
+        #expect(!seed.allowedActions(in: repeated).contains(.citeSources))
+        let progress = InvestigationProgress(steps: initial.steps + [.requested("headwear"), .received(second)])
+        let context = InvestigationPlan(seed, progress: progress, budget: capacity)
+        let adapter = try OpenRouterPlanner(
+            model: Self.model, connector: SpriteGateway(discovery: Self.discovery()),
+            transport: SpriteTransport { _, _ in throw ConnectorError.transportFailure }, research: true
+        )
+        let text = String(decoding: try adapter.makeRequest(plan: context, budget: capacity), as: UTF8.self)
+        #expect(text.contains("Clouds warrant formal attire."))
+        #expect(text.contains("Clouds must travel light."))
+        #expect(text.contains("position"))
+        func finding(_ position: String) throws -> WebFinding {
+            let arguments = """
+            {"summary":"Ordered.","reason":"The brim prevails.","citations":[2],"position":"\(position)"}
+            """
+            let response = try Self.response(action: "citeSources", arguments: arguments)
+            let parsed = try OpenRouterResponse.decision(from: response, plan: context, allowance: adapter.maximumUsagePerCall)
+            return try #require(parsed.finding)
+        }
+        for position in Debate.Position.allCases {
+            let result = try finding(position.rawValue)
+            #expect(result.position == position)
+            let next = InvestigationProgress(steps: progress.steps + [.cited(result)])
+            #expect(progress.canAdvance(to: next, for: seed))
+        }
+        #expect(throws: ConnectorError.invalidToolCall) { try finding("unrecognized") }
+        for invalid in [
+            WebFinding(summary: "Ordered.", citations: [1], reason: "A reason.", position: .thesis),
+            WebFinding(summary: "Ordered.", citations: [2], reason: "A reason.")
+        ] {
+            let next = InvestigationProgress(steps: progress.steps + [.cited(invalid)])
+            #expect(!progress.canAdvance(to: next, for: seed))
+        }
+    }
+
     @Test func fullWebContextFitsTheRequestAndPreservesSourceIDs() throws {
         var seed = try QuestionSnapshot.make(question: String(repeating: "q", count: 480), observations: [])
         seed.webEnabled = true

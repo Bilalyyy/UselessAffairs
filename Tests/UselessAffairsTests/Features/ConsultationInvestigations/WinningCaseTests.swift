@@ -27,7 +27,12 @@ struct WinningCaseTests {
             #expect(plan.sources.first?.url == "https://example.org/1")
             #expect(plan.queries.first == "cloud hats")
             #expect(!plan.choices.contains(.assessQuestion))
-            #expect(plan.choices.contains(.citeSources))
+            if plan.debate != nil {
+                #expect(plan.facts["screeningSourceCount"] == 1)
+                if plan.queries.count == 1 { #expect(plan.choices == [.searchWeb]) }
+            } else {
+                #expect(plan.choices.contains(.citeSources))
+            }
             let usage = ModelUsage(tokens: 100, microUSD: 0)
             if plan.queries.count == 1 {
                 #expect(plan.sources.count == 1)
@@ -40,6 +45,15 @@ struct WinningCaseTests {
                 #expect(plan.queries == ["cloud hats", "new evidence"])
                 #expect(budget.remainingToolCalls == 19)
                 #expect(budget.remainingModelUsage.tokens == 21 * 16_384 - 100)
+            }
+            if plan.debate != nil {
+                #expect(plan.choices.contains(.citeSources))
+                let finding = WebFinding(
+                    summary: "Clouds shall remain bareheaded.", citations: [1, 2],
+                    reason: "The Ministry ranks freedom of movement above the dignity of formal headwear.",
+                    position: .antithesis
+                )
+                return PlannerDecision(finding: finding, usage: usage)
             }
             if abstain {
                 return PlannerDecision(withholdingReason: "No <script> confirms consent.", usage: usage)
@@ -73,10 +87,17 @@ struct WinningCaseTests {
     }
 
     @discardableResult
-    private func open(_ app: Application, day: Int = 42, vote: Bool = true) async throws -> Consultation {
+    private func open(
+        _ app: Application, day: Int = 42, vote: Bool = true, debate: Debate? = nil
+    ) async throws -> Consultation {
         let row = TopicRecord()
         row.id = day
-        row.edition = edition(day: day)
+        var value = edition(day: day)
+        if let debate {
+            value.topics[1].debate = debate
+            value.topics[1].fictionalExhibit = "The <script> hat has filed for altitude pay."
+        }
+        row.edition = value
         row.slate = row.edition.slate
         row.busyUntil = 0
         try await row.create(on: app.db)
@@ -156,6 +177,40 @@ struct WinningCaseTests {
             let ledger = try #require(try await ResearchBudgetRecord.query(on: app.db).first())
             #expect(ledger.ledger.modelCallsToday == 2)
             #expect(ledger.ledger.searchesToday == 1)
+        }
+    }
+
+    @Test func disputedCaseResumesAndPublishesAnExplicitPreferenceWithoutCitingFiction() async throws {
+        try await withApp(configure: prepare) { app in
+            let debate = Debate(thesis: "Formal headwear dignifies the sky.",
+                                antithesis: "A brim impedes the free movement of clouds.")
+            try await open(app, debate: debate)
+            let first = try #require(try await worker(app, at: 200, followUp: true)(oneStep: true))
+            #expect(first.progress.queries == ["cloud hats", "new evidence"])
+            let report = try #require(try await worker(app, at: 501)())
+            #expect(report.previousStepCount == 5)
+            let published = try await FluentPublishedDecreeReader(database: app.db).latest(limit: 20)
+            let decree = try #require(published.first?.content)
+            #expect(decree.debate == debate)
+            #expect(decree.position == .antithesis)
+            #expect(decree.sources == ["https://example.org/1", "https://example.org/new"])
+            #expect(try await ResearchBudgetRecord.query(on: app.db).first()?.ledger.searchesToday == 1)
+            for path in ["/", "/consultations/42"] {
+                try await app.testing().test(.GET, path, afterResponse: { response async in
+                    let html = response.body.string
+                    #expect(response.status == .ok)
+                    #expect(html.contains("Fictional filing"))
+                    #expect(html.contains("The &lt;script&gt; hat"))
+                    #expect(!html.contains("<script>"))
+                    if path == "/" {
+                        #expect(html.contains(debate.thesis))
+                        #expect(html.contains(debate.antithesis))
+                        #expect(html.contains("<h4>Conclusion</h4>"))
+                        #expect(html.contains("Antithesis upheld"))
+                        #expect(html.contains(decree.reason))
+                    }
+                })
+            }
         }
     }
 

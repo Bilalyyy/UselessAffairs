@@ -4,14 +4,26 @@
 
 The Ministry of Useless Affairs is a fictional institution that investigates absurd questions with administrative rigor. Its public record is designed to let readers follow a decision from the original question through the evidence, calculation and any subsequent appeal.
 
-## How a case works
+## The daily dispute
+
+The Ministry invites citizens to choose between absurd matters drawn from different walks of life. Each proposal has a factual starting point and two opposing arguments. A fictional filing, where present, is explicitly marked and kept apart from evidence.
+
+Consider a hypothetical petition to count the time spent waiting for a lift as part of the journey.
+
+- **Thesis.** Pressing the call button commits the passenger to a destination. The journey has begun.
+- **Antithesis.** A passenger standing still has yet to travel. The lift alone is on a journey.
+- **Conclusion.** The Ministry sides with the passenger. For the purposes of punctuality, a person waiting on the ground floor shall be deemed to be in transit.
+
+This illustration makes no claim about actual lift operation. In a live case the agent investigates the winning question, states the preference that decides the dispute and cites its factual basis. A decree may favor either side without attempting a compromise.
+
+## Quantitative cases
 
 1. **Define the question.** Identify the subject, geographic scope, reference date and eligibility criteria.
 2. **Examine the evidence.** The agent selects an authorized tool. Swift code checks its inputs and performs a reproducible calculation against a specific version of the source data.
 3. **Issue a decree.** Publish the decision alongside the rule, sources, exclusions and limitations. Preserve ties and allow an inconclusive finding when the evidence is insufficient.
 4. **Review an appeal.** If an objection challenges the rule, record the objection and explain whether the rule should change. Recalculate against the same snapshot when comparing rules. Keep the original decree accessible alongside the reasoned decision on appeal.
 
-## Illustrative case
+## Illustrative quantitative case
 
 Which municipality has the highest number of roundabouts? The answer depends on what qualifies. An appeal might challenge whether two junction types with different priority rules belong in the same count.
 
@@ -25,4 +37,4 @@ Source attribution for this example — © OpenStreetMap contributors and Le Sen
 
 The subject supplies the absurdity. Decrees, forms, empty states and error messages use a formal, precise voice. A visible disclosure identifies the Ministry as a fictional institution created for satire. Its visual identity must remain distinct from real public authorities.
 
-Each decree leads with its reference, date, status and decision. Readers can then inspect the method, sources and revision history. Pages must support small screens, keyboard navigation, visible focus, adequate contrast and status indicators that work without color.
+The register identifies each decree by reference and date. Readers can inspect the arguments, decision, reasons and sources. Pages must support small screens, keyboard navigation, visible focus, adequate contrast and status indicators that work without color.

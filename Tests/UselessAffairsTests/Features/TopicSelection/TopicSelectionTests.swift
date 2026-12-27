@@ -13,20 +13,27 @@ struct TopicSelectionTests {
         var reject = false
         var invalidCitation = false
         var rejectFirst = false
+        var malformedFirst = false
+        var invalidMark = false
 
         func propose(day: Int, avoid: [String]) async throws -> [Topic] {
             if unavailable { throw ConnectorError.gatewayStatus(429) }
             let labels = ["umbrellas", "socks", "clouds", "doors", "hats", "spoons", "snails", "pigeons"]
             return labels.map { label in
                 let word = repeatOne ? "umbrellas" : label
-                return Topic(question: "Can \(word) qualify for honorary \(word) status?", subject: word,
-                             domain: word, method: word, angle: word, query: "history of \(word)")
+                var proposal = Topic(question: "Can \(word) qualify for honorary \(word) status?", subject: word,
+                                     domain: word, method: word, angle: word, query: "history of \(word)")
+                if malformedFirst && label == "umbrellas" {
+                    proposal.debate = Debate(thesis: "Keep them open.", antithesis: "KEEP THEM OPEN!")
+                }
+                return proposal
             }
         }
 
         func review(_ topics: [Topic], precedents: [[String]]) async throws -> [TopicReview] {
             topics.indices.map { id in
-                TopicReview(id: id, safe: !reject, duplicate: false, scores: [25, 20, 20, 15, 10, 10], reason: "Admissible")
+                TopicReview(id: id, safe: !reject, duplicate: false,
+                            scores: [invalidMark && id == 0 ? 26 : 25, 20, 20, 15, 10, 10], reason: "Admissible")
             }
         }
 
@@ -50,6 +57,50 @@ struct TopicSelectionTests {
 
     private func store(_ app: Application, day: Int) -> FluentTopicStore {
         FluentTopicStore(database: app.db, now: { Double(day * 86400) + 60 })
+    }
+
+    @Test func oneInvalidArgumentPairDoesNotWasteTheWholeBatch() async throws {
+        try await withApp(configure: configure) { app in
+            try await app.autoMigrate()
+            let select = SelectDailyTopics(store: store(app, day: day), desk: Desk(malformedFirst: true), search: Search())
+            let result = try await select(day: day)
+            #expect(result.slate.map(\.subject) == ["socks", "clouds", "doors"])
+            #expect(result.attempts == 3)
+        }
+    }
+
+    @Test func malformedMarkExcludesOnlyItsOwnCandidateAcrossResume() async throws {
+        try await withApp(configure: configure) { app in
+            try await app.autoMigrate()
+            let select = SelectDailyTopics(store: store(app, day: day), desk: Desk(invalidMark: true), search: Search())
+            _ = try await select(day: day, oneStep: true)
+            let reviewed = try await select(day: day, oneStep: true)
+            #expect(reviewed.reviews.count == TopicEdition.batchSize)
+            #expect(reviewed.scores[0] == nil)
+            let result = try await select(day: day)
+            #expect(result.shortlist == [1, 2, 3])
+            #expect(result.attempts == 3)
+            #expect(result.checks[0] == nil)
+        }
+    }
+
+    @Test func modestScoresSurviveAndDiversityDoesNotCreateVacancies() throws {
+        var edition = TopicEdition(day: day)
+        let labels = [("kiwis", "animals", "award"), ("snails", "Animals", "award"), ("horses", "animals", "award"),
+                      ("clocks", "time", "liability"), ("croissants", "food", "jurisdiction")]
+        edition.topics = labels.map { subject, domain, angle in
+            Topic(question: "Can \(subject) claim \(angle)?", subject: subject, domain: domain,
+                  method: "survey", angle: angle, query: "history of \(subject)")
+        }
+        let policy = EditorialPolicy(day: day, history: [])
+        let review = TopicReview(id: 4, safe: true, duplicate: false, scores: [17, 14, 12, 6, 9, 8], reason: "Debatable.")
+        #expect(policy.score(edition.topics[4], review: review) == 66)
+        edition.scores = [0: 94, 1: 93, 2: 92, 3: 70, 4: 66]
+        #expect(edition.eligible == [0, 3, 4])
+        #expect(edition.diverse([0, 1, 2]) == [0, 1, 2])
+        edition.topics[0].debate = Debate(thesis: "Kiwis deserve a medal.", antithesis: "Medals impede nesting.")
+        edition.topics[0].fictionalExhibit = "See https://example.org for proof."
+        #expect(throws: EditorialError.invalidOutput) { try edition.topics[0].validate() }
     }
 
     @Test func editorialFallbackChargesEveryAttemptAndReleasesTheReservation() async throws {

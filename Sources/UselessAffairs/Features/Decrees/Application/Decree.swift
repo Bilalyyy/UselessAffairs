@@ -10,6 +10,9 @@ struct Decree: Codable, Equatable, Sendable {
     let decision: String
     let reason: String
     let sources: [String]
+    let debate: Debate?
+    let position: Debate.Position?
+    let fictionalExhibit: String?
 
     init(case item: WinningCase, progress: InvestigationProgress, issuedAt: Date) throws {
         guard progress.steps.starts(with: item.initial.steps) else { throw InvestigationError.invalidCheckpoint }
@@ -23,18 +26,22 @@ struct Decree: Codable, Equatable, Sendable {
         }
 
         day = item.day
+        debate = item.seed.debate
+        fictionalExhibit = item.fictionalExhibit
         self.issuedAt = issuedAt
         let evidence = journal.sources
         switch journal.steps.last {
         case .cited(let finding):
             guard let reason = finding.reason else { throw InvestigationError.invalidCheckpoint }
             outcome = .ruling
+            position = finding.position
             decision = finding.summary
             self.reason = reason
             // The journal validated one-based IDs against this exact deduplicated list.
             sources = finding.citations.map { evidence[$0 - 1].url }
         case .inconclusive(let reason):
             outcome = .withheld
+            position = nil
             decision = "The Ministry withholds a determination."
             self.reason = reason
             sources = evidence.map(\.url)
