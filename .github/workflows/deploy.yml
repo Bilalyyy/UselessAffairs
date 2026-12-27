@@ -1,0 +1,74 @@
+name: Test and deploy to Fly Sprite
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Never interrupt a running migration. Only the newest pending run is needed.
+concurrency:
+  group: ministry-production
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    container: swift:6.3.3-noble@sha256:d537278870c89bf370127584b7953f11885b9255b64970e681f7473a7cebfbc6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test locked dependencies on Linux
+        run: swift test --disable-automatic-resolution --no-parallel -j 2
+      - name: Package the release and verify migrations on a disposable database
+        shell: bash
+        run: |
+          set -euo pipefail
+          swift build --disable-automatic-resolution -c release --static-swift-stdlib -j 2 --product UselessAffairs
+          mkdir stage
+          install -m 755 .build/release/UselessAffairs stage/
+          cp -R Public Resources Scripts stage/
+          cd stage
+          VAPOR_ENV=production ./UselessAffairs migrate --yes
+          tar -czf ../ministry.tar.gz UselessAffairs Public Resources Scripts
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ministry-linux
+          path: ministry.tar.gz
+          if-no-files-found: error
+          retention-days: 2
+          compression-level: 0
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    environment: ministry-production
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ministry-linux
+      - name: Install verified flyctl
+        run: |
+          curl -fsSL --retry 3 https://github.com/superfly/flyctl/releases/download/v0.5.41/flyctl_0.5.41_Linux_x86_64.tar.gz -o flyctl.tar.gz
+          echo "dc28468e4c998e3c2f40dbd20cb76ab78a00e79300617706eb4f5bbd25abd303  flyctl.tar.gz" | sha256sum -c -
+          tar -xzf flyctl.tar.gz -C "$RUNNER_TEMP" flyctl
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Deploy only the current main commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SPRITE_TOKEN: ${{ secrets.SPRITE_TOKEN }}
+        run: |
+          if [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" != "$GITHUB_SHA" ]]; then
+            echo "Superseded by a newer commit."
+            exit 0
+          fi
+          bash .github/deploy-sprite.sh ministry.tar.gz "$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"

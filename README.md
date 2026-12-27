@@ -174,6 +174,14 @@ flyctl sprites automations create -o "$FLY_ORG" "$MUA_SPRITE" investigate-due \
 
 For a controlled run on the Sprite, use `VAPOR_ENV=production Scripts/investigate-due "$MUA_MODEL" --one-step`. The next attempt becomes eligible five minutes after the previous claim. A live investigation lease prevents overlapping runs.
 
+## Continuous deployment
+
+A push to `main` runs the Linux tests and builds a release from the locked dependencies. GitHub Actions tests migrations on an empty database and sends only the executable, assets, templates and launchers to the existing private Sprite. A manual run on the current `main` commit can repeat a failed deployment.
+
+Configure the GitHub environment `ministry-production` for the `main` branch only. Its `SPRITE_TOKEN` secret needs `read,exec,services` on the target Sprite. Rotate it before expiry. The build job has no deployment credentials.
+
+The active application lives at `/home/sprite/mua/current`. Use this path for `MUA_APP_DIR` after the first deployment. The original `/home/sprite/ministry/runtime` directory remains the single durable data directory. The deployment takes a SQLite backup before migrating, checks both public pages over loopback and retains the previous application and five backups under `/home/sprite/mua`. Keep schema changes compatible with the previous executable. Recovery switches back to the previous application without restoring the database over newer writes. Backups on the same disk do not protect against loss of the Sprite.
+
 ## Optional Docker Compose setup
 
 ```sh
