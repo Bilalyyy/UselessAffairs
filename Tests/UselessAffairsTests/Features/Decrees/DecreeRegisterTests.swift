@@ -9,12 +9,22 @@ struct DecreeRegisterTests {
         try await app.autoMigrate()
     }
 
+    private func publish(_ numbers: ClosedRange<Int>, on db: any Database) async throws {
+        for number in numbers {
+            let record = PublishedDecreeRecord()
+            record.reference = "REF-\(number)"
+            record.title = "<script>test</script>"
+            try await record.create(on: db)
+        }
+    }
+
     @Test func emptyRegister() async throws {
         try await withApp(configure: prepare) { app in
             try await app.testing().test(.GET, "/", afterResponse: { response async in
                 #expect(response.status == .ok)
                 #expect(response.body.string.contains("No decrees have been published."))
                 #expect(response.body.string.contains("fictional institution"))
+                #expect(!response.body.string.contains("Decree pages"))
             })
             try await app.autoRevert()
             try await app.autoMigrate()
@@ -25,18 +35,20 @@ struct DecreeRegisterTests {
 
     @Test func latestPublicationsAreBoundedOrderedAndEscaped() async throws {
         try await withApp(configure: prepare) { app in
-            for number in 1...21 {
-                let record = PublishedDecreeRecord()
-                record.reference = "REF-\(number)"
-                record.title = "<script>test</script>"
-                try await record.create(on: app.db)
-            }
+            try await publish(1...21, on: app.db)
 
             let register = ReadDecreeRegister(
                 reader: FluentPublishedDecreeReader(database: app.db), treasury: FluentTreasury(database: app.db)
             )
-            let entries = try await register()
-            #expect(entries.map(\.reference) == (2...21).reversed().map { "REF-\($0)" })
+            let first = try #require(try await register())
+            #expect(first.entries.map(\.reference) == (17...21).reversed().map { "REF-\($0)" })
+            #expect(first.pageCount == 5)
+            var references = first.entries.map(\.reference)
+            for number in 2...first.pageCount {
+                let page = try #require(try await register(page: number, through: first.through))
+                references += page.entries.map(\.reference)
+            }
+            #expect(references == (1...21).reversed().map { "REF-\($0)" })
 
             try await app.testing().test(.GET, "/", afterResponse: { response async in
                 let html = response.body.string
@@ -48,6 +60,85 @@ struct DecreeRegisterTests {
             })
             let count = try await PublishedDecreeRecord.query(on: app.db).count()
             #expect(count == 21)
+        }
+    }
+
+    @Test func pageLinksKeepTheirPlaceWhenANewDecreeAppears() async throws {
+        try await withApp(configure: prepare) { app in
+            let client = try app.testing()
+            try await publish(1...5, on: app.db)
+            let single = try await client.sendRequest(.GET, "/")
+            #expect(!single.body.string.contains("Decree pages"))
+
+            try await publish(6...11, on: app.db)
+            let first = try await client.sendRequest(.GET, "/")
+            #expect(first.body.string.contains("Page 1 of 3"))
+            #expect(!first.body.string.contains("rel=\"prev\""))
+            #expect(first.body.string.contains("href=\"/?page=2&amp;through=11\""))
+
+            try await publish(12...12, on: app.db)
+            let second = try await client.sendRequest(.GET, "/?page=2&through=11")
+            let html = second.body.string
+            #expect(second.status == .ok)
+            #expect(html.contains("Page 2 of 3"))
+            #expect(html.contains("href=\"/?page=1&amp;through=11\""))
+            #expect(html.contains("href=\"/?page=3&amp;through=11\""))
+            #expect(html.contains("href=\"/\">Latest publications"))
+            #expect(!html.contains(">REF-7<"))
+            #expect(html.contains(">REF-6<"))
+            #expect(html.contains(">REF-2<"))
+
+            let last = try await client.sendRequest(.GET, "/?page=3&through=11")
+            #expect(last.body.string.contains("Page 3 of 3"))
+            #expect(last.body.string.contains(">REF-1<"))
+            #expect(!last.body.string.contains("rel=\"next\""))
+            let back = try await client.sendRequest(.GET, "/?page=1&through=11")
+            #expect(!back.body.string.contains(">REF-12<"))
+            #expect(back.body.string.contains(">REF-7<"))
+            let current = try await client.sendRequest(.GET, "/")
+            #expect(current.body.string.contains(">REF-12<"))
+            let saved = try await client.sendRequest(.GET, "/?through=5")
+            #expect(saved.body.string.contains("id=\"REF-5\""))
+            #expect(!saved.body.string.contains("id=\"REF-6\""))
+            #expect(!saved.body.string.contains("Decree pages"))
+            #expect(saved.body.string.contains("href=\"/\">Latest publications"))
+        }
+    }
+
+    @Test func missingPublicationCannotSilentlySelectAnEarlierDecree() async throws {
+        try await withApp(configure: prepare) { app in
+            try await publish(1...5, on: app.db)
+            // Database-generated IDs are ordered, but need not be consecutive.
+            let record = PublishedDecreeRecord()
+            record.id = 9
+            record.reference = "REF-9"
+            record.title = "A later decree"
+            try await record.create(on: app.db)
+            let client = try app.testing()
+            let missing = try await client.sendRequest(.GET, "/?through=8")
+            #expect(missing.status == .notFound)
+            let older = try await client.sendRequest(.GET, "/?page=2&through=9")
+            #expect(older.status == .ok)
+            #expect(older.body.string.contains("Page 2 of 2"))
+            #expect(older.body.string.contains("id=\"REF-1\""))
+        }
+    }
+
+    @Test func invalidPagesAreRejectedWithoutWrappingOrReturningTheFirstPage() async throws {
+        try await withApp(configure: prepare) { app in
+            let client = try app.testing()
+            try await publish(1...10, on: app.db)
+            for query in [
+                "page=0", "page=-1", "page=abc", "page=2.5", "page=", "page=\(Int.max)0",
+                "through=no", "through=-1", "through=0", "through="
+            ] {
+                let response = try await client.sendRequest(.GET, "/?\(query)")
+                #expect(response.status == .badRequest, "\(query)")
+            }
+            for query in ["page=3", "through=11", "page=2&through=5", "page=\(Int.max)"] {
+                let response = try await client.sendRequest(.GET, "/?\(query)")
+                #expect(response.status == .notFound, "\(query)")
+            }
         }
     }
 

@@ -1,4 +1,5 @@
 struct PublishedDecree: Sendable, Equatable {
+    let publicationID: Int
     let reference: String
     let title: String
     let content: Decree?
@@ -6,7 +7,8 @@ struct PublishedDecree: Sendable, Equatable {
 
     static func reference(for day: Int) -> String { "MUA-DEC-\(day)" }
 
-    init(reference: String, title: String, content: Decree?) {
+    init(publicationID: Int, reference: String, title: String, content: Decree?) {
+        self.publicationID = publicationID
         self.reference = reference
         self.title = title
         // Keep a title-only listing if the snapshot would link to a different case.

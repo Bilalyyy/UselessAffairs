@@ -2,7 +2,7 @@
 
 *Solving problems nobody has.*
 
-A fictional institution created for satire. The current Swift application serves a read-only register of the 20 most recently published decrees at `/`. Public ballots and electoral integrity reports are available at `/consultations`. A new database has no entries. The investigation CLI runs a synthetic case offline by default and supports an opt-in OpenRouter planner on Sprites 2. Only completed consultation investigations publish automatically.
+A fictional institution created for satire. The Swift application serves a read-only register of published decrees at `/`, newest first, five per page. Public ballots and electoral integrity reports are available at `/consultations`. A new database has no entries. The investigation CLI runs a synthetic case offline by default and supports an opt-in OpenRouter planner on Sprites 2. Only completed consultation investigations publish automatically.
 
 ## Local development
 
@@ -17,6 +17,10 @@ swift run UselessAffairs serve
 Open [the register](http://127.0.0.1:8080/). Apply pending migrations before starting the server after a schema change. Local state lives in `runtime/data/ministry.sqlite`. The application leaves the Vapor starter database untouched.
 
 Run `swift test` to exercise the register and investigation recovery against isolated SQLite databases. Tests require no external services or credentials.
+
+## Register of Decrees
+
+Use **Older** and **Newer** above or below the decrees to browse the archive. The links preserve the publication order as it was when you started browsing. Select **Latest publications** to include any decrees issued since then.
 
 ## The Ministry
 

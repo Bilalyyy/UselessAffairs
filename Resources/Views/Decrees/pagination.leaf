@@ -1,0 +1,11 @@
+#if(pagination):
+  <nav class="pagination" aria-label="Decree pages">
+    #if(pagination.newer):
+      <a rel="prev" href="#(pagination.newer)"><span aria-hidden="true">←</span> Newer</a>
+    #endif
+    <span aria-current="page">Page #(pagination.number) of #(pagination.pageCount)</span>
+    #if(pagination.older):
+      <a rel="next" href="#(pagination.older)">Older <span aria-hidden="true">→</span></a>
+    #endif
+  </nav>
+#endif

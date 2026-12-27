@@ -8,7 +8,15 @@
     #if(isEmpty):
       <p>No decrees have been published.</p>
     #else:
-      <h2>Latest publications</h2>
+      <div class="register-heading">
+        #if(isArchive):
+          <h2>Earlier publications</h2>
+          <a href="/">Latest publications</a>
+        #else:
+          <h2>Latest publications</h2>
+        #endif
+      </div>
+      #extend("Decrees/pagination")
       #for(entry in entries):
         <article id="#(entry.reference)">
           <div class="record">
@@ -60,6 +68,7 @@
           #endif
         </article>
       #endfor
+      #extend("Decrees/pagination")
     #endif
   #endexport
 #endextend

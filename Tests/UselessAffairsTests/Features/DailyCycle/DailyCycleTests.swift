@@ -154,7 +154,8 @@ struct DailyCycleTests {
             let directory = try await app.testing().sendRequest(.GET, "/ministry")
             let html = directory.body.string
             #expect(directory.status == .ok)
-            #expect(html.contains("href=\"/#MUA-DEC-\(day)\""))
+            let publicationID = try decree.requireID()
+            #expect(html.contains("href=\"/?through=\(publicationID)#MUA-DEC-\(day)\""))
             #expect(html.contains("href=\"/consultations/\(day)\""))
             #expect(html.contains(choice.question))
             #expect(html.contains("M$ 15,000"))

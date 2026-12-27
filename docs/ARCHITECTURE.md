@@ -102,6 +102,10 @@ The scheduled worker publishes only completed consultation cases. For a debate, 
 
 The worker writes an immutable public snapshot and removes the schedule entry in one SQLite transaction. The unique reference `MUA-DEC-<selection day>` makes retries idempotent. A conflicting publication or a missing justification leaves the case queued for review. No publication is inferred from an older journal without reasons. The register reads published snapshots, attaches recorded commitments in one batch and retains support for earlier title-only entries.
 
+The register serves five decrees per page. Fluent bounds both the count and the ordered page query by the highest publication ID observed at the start of browsing. The `through` parameter carries this bound across links so new entries cannot shift earlier pages. The Ministry link uses the same bound to keep the requested decree on the first page. Treasury reads cover only the displayed cases.
+
+Both `page` and `through` accept positive integers. Malformed values return HTTP 400. Missing pages and unknown publication IDs return HTTP 404, including gaps in the publication sequence.
+
 ## Ministry directory
 
 The shared Leaf layout provides primary navigation, a skip link and the institutional disclosure. A small script enables the compact menu on narrow screens. Without JavaScript all destinations remain available and native disclosure controls still reveal office designations.

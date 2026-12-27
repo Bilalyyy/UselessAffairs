@@ -28,7 +28,7 @@
       </dl>
       #if(question):
         <div class="file-links">
-          <a href="/\##(reference)">Read the decree</a>
+          <a href="#(decreeLink)">Read the decree</a>
           #if(hasReport):
             <a href="/consultations/#(day)">Electoral integrity report</a>
           #endif

@@ -8,13 +8,16 @@ struct MinistryViewModel: Encodable, Sendable {
     let directory = MinistryDirectory()
     let day: Int?
     let reference: String?
+    let decreeLink: String?
     let question: String?
     let hasReport: Bool
     let figures: [Figure]
 
     init(_ latest: MinistryCase?) {
         day = latest?.day
-        reference = latest.map { PublishedDecree.reference(for: $0.day) }
+        reference = latest?.reference
+        // A saved link must still reach this decree after it leaves the first page.
+        decreeLink = latest.map { "/?through=\($0.publicationID)#\($0.reference)" }
         question = latest?.question
         hasReport = latest?.ballot != nil
         guard let latest else {

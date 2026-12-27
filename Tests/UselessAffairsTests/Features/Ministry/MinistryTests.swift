@@ -119,7 +119,7 @@ struct MinistryTests {
     }
 
     @Test func olderWithheldDecisionHasNoInventedJournalOrBallot() {
-        let file = MinistryCase(day: 42, question: "A?", ballot: nil, sources: 2,
+        let file = MinistryCase(publicationID: 1, day: 42, question: "A?", ballot: nil, sources: 2,
                                 outcome: .withheld, commitments: nil)
         let model = MinistryViewModel(file)
         #expect(!model.hasReport)

@@ -10,12 +10,15 @@ protocol ClosedBallotReader: Sendable {
 }
 
 struct MinistryCase: Sendable {
+    let publicationID: Int
     let day: Int
     let question: String
     let ballot: ClosedBallot?
     let sources: Int
     let outcome: Decree.Outcome
     let commitments: CaseExpenditure?
+
+    var reference: String { PublishedDecree.reference(for: day) }
 }
 
 struct ReadMinistry: Sendable {
@@ -34,7 +37,7 @@ struct ReadMinistry: Sendable {
         let ballot = try await ballots.result(day: decree.day, at: min(date, decree.issuedAt))
         let commitments = try await treasury.expenditures(for: [id])[id]
         return MinistryCase(
-            day: decree.day, question: publication.title, ballot: ballot,
+            publicationID: publication.publicationID, day: decree.day, question: publication.title, ballot: ballot,
             sources: decree.sources.count, outcome: decree.outcome,
             commitments: commitments
         )

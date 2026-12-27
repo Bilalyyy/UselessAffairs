@@ -64,9 +64,29 @@ struct DecreeRegisterViewModel: Encodable, Sendable {
 
     let entries: [Entry]
     let isEmpty: Bool
+    let isArchive: Bool
+    let pagination: Pagination?
 
-    init(_ decrees: [PublishedDecree]) {
-        entries = decrees.map {
+    struct Pagination: Encodable, Sendable {
+        let number: Int
+        let pageCount: Int
+        let newer: String?
+        let older: String?
+
+        init?(_ page: DecreePage) {
+            guard page.pageCount > 1, let bound = page.through else { return nil }
+            func link(_ number: Int) -> String { "/?page=\(number)&through=\(bound)" }
+            number = page.number
+            pageCount = page.pageCount
+            newer = number > 1 ? link(number - 1) : nil
+            older = number < pageCount ? link(number + 1) : nil
+        }
+    }
+
+    init(_ page: DecreePage) {
+        isArchive = page.number > 1 || page.hasNewerPublications
+        pagination = Pagination(page)
+        entries = page.entries.map {
             Entry(reference: $0.reference, title: $0.title, content: $0.content.map(Content.init),
                   statement: $0.expenditure.map(Statement.init))
         }
