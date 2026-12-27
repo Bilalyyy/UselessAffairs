@@ -4,6 +4,7 @@ struct InvestigationPlan: Sendable {
     let guidance: String
     let facts: [String: Int]
     let webEnabled: Bool
+    let usesWebResearch: Bool
     let sources: [SearchSource]
     let queries: [String]
     let choices: [InvestigationAction]
@@ -12,6 +13,7 @@ struct InvestigationPlan: Sendable {
         let mission = investigation.mission(for: progress)
         question = investigation.question
         webEnabled = investigation.webEnabled == true
+        usesWebResearch = progress.assessment?.usesWeb == true
         sources = progress.sources
         queries = progress.queries
         guidance = webEnabled && progress.steps.isEmpty

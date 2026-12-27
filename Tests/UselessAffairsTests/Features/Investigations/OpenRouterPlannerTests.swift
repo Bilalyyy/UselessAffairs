@@ -55,6 +55,23 @@ struct OpenRouterPlannerTests {
         return InvestigationPlan(sample, progress: .init(steps: steps), budget: budget())
     }
 
+    @Test func webAbstentionRequiresAStatementOfReasons() async throws {
+        var seed = try QuestionSnapshot.make(question: "Do clouds wear hats?", observations: [])
+        seed.webEnabled = true
+        let assessment = QuestionAssessment(verdict: .admit, reason: "Ceremonial.", tools: [.searchWeb])
+        let progress = InvestigationProgress(steps: [.assessed(assessment, hasObservations: false)])
+        let context = InvestigationPlan(seed, progress: progress, budget: budget())
+        let adapter = try planner { _, _ in
+            (200, try Self.response(action: "withhold", arguments: #"{"reason":"No observations exist."}"#))
+        }
+        let decision = try await adapter.nextAction(for: context, budget: budget())
+        #expect(decision.withholdingReason == "No observations exist.")
+        let incomplete = try planner { _, _ in (200, try Self.response(action: "withhold")) }
+        await #expect(throws: ConnectorError.invalidToolCall) {
+            try await incomplete.nextAction(for: context, budget: budget())
+        }
+    }
+
     @Test func openQuestionUsesStructuredIntakeWithoutRawObservations() async throws {
         let seed = try QuestionSnapshot.make(
             question: "Which biscuit is most often left behind?", observations: ["Private row"]
@@ -373,7 +390,7 @@ extension OpenRouterPlannerTests {
                 ("assessQuestion", #"{"verdict":"admit","reason":"Ceremonial.","tools":["searchWeb"]}"#),
                 ("searchWeb", #"{"query":"cloud hats"}"#),
                 ("searchWeb", #"{"query":"pileus cloud formation"}"#),
-                ("citeSources", #"{"summary":"Pileus clouds resemble hats.","citations":[1]}"#)
+                ("citeSources", #"{"summary":"Pileus clouds resemble hats.","reason":"A cap forms above the cloud.","citations":[1]}"#)
             ]
             for (index, (action, arguments)) in path.enumerated() {
                 let adapter = try planner { _, _ in (200, try Self.response(action: action, arguments: arguments)) }

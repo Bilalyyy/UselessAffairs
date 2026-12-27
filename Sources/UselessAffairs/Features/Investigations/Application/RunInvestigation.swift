@@ -135,6 +135,9 @@ struct RunInvestigation: Sendable {
         } else if decision.action == .citeSources {
             guard let finding = decision.finding else { throw InvestigationError.invalidPlan }
             step = .cited(finding)
+        } else if decision.action == .withhold, progress.assessment?.usesWeb == true {
+            guard let reason = decision.withholdingReason else { throw InvestigationError.invalidPlan }
+            step = .inconclusive(reason)
         } else if decision.action == .assessQuestion {
             guard let assessment = decision.assessment else { throw InvestigationError.invalidPlan }
             try session.investigation.validate(assessment, budget: budget)

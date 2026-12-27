@@ -14,7 +14,15 @@ header {
 }
 main { padding: 3rem 0 5rem; }
 h1 { margin: 0 0 2rem; font-size: clamp(2rem, 6vw, 3.75rem); line-height: 1.1; }
-h2, dt, footer { font: 0.95rem/1.5 system-ui, sans-serif; }
+h2, h4, .record, .report, footer { font: 0.95rem/1.5 system-ui, sans-serif; }
 h2 { text-transform: uppercase; letter-spacing: 0.08em; }
-dt, footer { border-top: 1px solid #a6afb5; padding-top: 1rem; }
-dd { margin: 0.25rem 0 1rem; }
+article, footer { border-top: 1px solid #a6afb5; padding-top: 1rem; }
+a { color: #174e73; text-underline-offset: 0.16em; }
+article { margin: 1.5rem 0 3rem; }
+.record { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.5rem; }
+.record strong { letter-spacing: 0.06em; }
+time { color: #506273; font-variant-numeric: tabular-nums; }
+h3 { margin: 1.5rem 0; font-size: clamp(1.5rem, 4vw, 2rem); line-height: 1.2; }
+h4 { margin: 1.25rem 0 0; font-weight: bold; }
+article p, ol { margin: 0.25rem 0 1rem; }
+ol { padding-left: 1.5rem; }

@@ -51,7 +51,7 @@ struct WebResearchTests {
             #expect(!progress.acceptsWebEvidence(.requested(query)))
         }
         for ids in [[], [0], [2], [1, 1]] {
-            #expect(!progress.acceptsWebEvidence(.cited(.init(summary: "Clouds", citations: ids))))
+            #expect(!progress.acceptsWebEvidence(.cited(.init(summary: "Clouds", citations: ids, reason: "Observed."))))
         }
         var disabled = seed
         disabled.webEnabled = nil
@@ -87,12 +87,12 @@ struct WebResearchTests {
                 return PlannerDecision(assessment: .init(verdict: .admit, reason: "Ceremonial.", tools: [.searchWeb]))
             }
             if plan.sources.contains(where: { $0.excerpt.contains("Cap cloud") }) {
-                return PlannerDecision(finding: .init(summary: "A cap cloud.", citations: [1]), usage: .zero)
+                return PlannerDecision(finding: .init(summary: "A cap cloud.", citations: [1], reason: "A cap was observed."), usage: .zero)
             }
             if plan.choices.contains(.searchWeb) {
                 return PlannerDecision(query: plan.queries.isEmpty ? "cloud hats" : "pileus clouds", usage: .zero)
             }
-            return PlannerDecision(.withhold)
+            return PlannerDecision(withholdingReason: "Evidence is missing.", usage: .zero)
         }
     }
 
@@ -158,7 +158,7 @@ extension WebResearchTests {
             if plan.choices.contains(.searchWeb) {
                 return PlannerDecision(query: "query \(plan.queries.count)", usage: maximumUsagePerCall)
             }
-            return PlannerDecision(.withhold, usage: maximumUsagePerCall)
+            return PlannerDecision(withholdingReason: "Evidence is missing.", usage: maximumUsagePerCall)
         }
     }
 
@@ -241,7 +241,7 @@ extension WebResearchTests {
         func nextAction(for plan: InvestigationPlan, budget: InvestigationBudget) async throws -> PlannerDecision {
             #expect(plan.choices == [.withhold])
             #expect(plan.facts["remainingSearches"] == 0)
-            return PlannerDecision(.withhold, usage: maximumUsagePerCall)
+            return PlannerDecision(withholdingReason: "Evidence is missing.", usage: maximumUsagePerCall)
         }
     }
 

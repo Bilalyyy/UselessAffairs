@@ -5,6 +5,13 @@ struct PlannerDecision: Sendable {
     private(set) var query: String?
     private(set) var finding: WebFinding?
 
+    private(set) var withholdingReason: String?
+
+    init(withholdingReason: String, usage: ModelUsage) {
+        self.init(.withhold, usage: usage)
+        self.withholdingReason = withholdingReason
+    }
+
     init(query: String, usage: ModelUsage) {
         self.init(.searchWeb, usage: usage)
         self.query = query

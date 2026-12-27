@@ -1,14 +1,46 @@
+import Foundation
+
 struct DecreeRegisterViewModel: Encodable, Sendable {
     struct Entry: Encodable, Sendable {
         let reference: String
         let title: String
+        let content: Content?
+    }
+
+    struct Content: Encodable, Sendable {
+        let consultation: String
+        let issued: String
+        let decision: String
+        let reason: String
+        let sourceHeading: String
+        let sources: [Link]
+
+        init(_ decree: Decree) {
+            consultation = "/consultations/\(decree.day)"
+            issued = decree.issuedAt.ISO8601Format()
+            decision = decree.decision
+            reason = decree.reason
+            sourceHeading = decree.outcome == .ruling ? "Sources cited" : "Sources examined"
+            sources = decree.sources.compactMap(Link.init)
+        }
+    }
+
+    struct Link: Encodable, Sendable {
+        let url: String
+        let host: String
+
+        init?(_ address: String) {
+            guard let url = SearchSource.citationURL(address), let host = url.host else { return nil }
+            self.url = url.absoluteString
+            self.host = host
+        }
     }
 
     let entries: [Entry]
     let isEmpty: Bool
 
     init(_ decrees: [PublishedDecree]) {
-        entries = decrees.map { Entry(reference: $0.reference, title: $0.title) }
+        entries = decrees.map { Entry(reference: $0.reference, title: $0.title, content: $0.content.map(Content.init)) }
         isEmpty = entries.isEmpty
     }
 }

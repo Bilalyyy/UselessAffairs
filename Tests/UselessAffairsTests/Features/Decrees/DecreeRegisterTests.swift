@@ -49,6 +49,19 @@ struct DecreeRegisterTests {
         }
     }
 
+    @Test func storedLinksMustStillMeetTheEvidencePolicy() {
+        for address in [
+            "javascript:alert(1)", "http://example.org", "https://user@example.org",
+            "https://example.org:8443", "https://example.org/#fragment", "https://localhost"
+        ] {
+            #expect(DecreeRegisterViewModel.Link(address) == nil)
+        }
+        let address = "https://example.org/report?id=42&edition=1"
+        let link = DecreeRegisterViewModel.Link(address)
+        #expect(link?.host == "example.org")
+        #expect(link?.url == address)
+    }
+
     @Test func publicSurfaceIsReadOnly() async throws {
         try await withApp(configure: prepare) { app in
             let client = try app.testing()

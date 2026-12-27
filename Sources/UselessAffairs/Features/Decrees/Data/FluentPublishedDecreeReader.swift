@@ -8,6 +8,6 @@ struct FluentPublishedDecreeReader: PublishedDecreeReader {
             .sort(\.$id, .descending)
             .limit(limit)
             .all()
-            .map { PublishedDecree(reference: $0.reference, title: $0.title) }
+            .map { PublishedDecree(reference: $0.reference, title: $0.title, content: $0.content) }
     }
 }

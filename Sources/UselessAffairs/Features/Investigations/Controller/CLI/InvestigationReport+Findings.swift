@@ -19,6 +19,7 @@ extension InvestigationReport {
                 }
             case .cited(let finding):
                 lines.append("Provisional finding: \(finding.summary)")
+                if let reason = finding.reason { lines.append("Reasons: \(reason)") }
                 let sources = progress.sources
                 for id in finding.citations where id > 0 && id <= sources.count {
                     lines.append("[\(id)] \(sources[id - 1].url)")
@@ -31,6 +32,8 @@ extension InvestigationReport {
                 lines.append("Including typographic hyphens: \(result.maximum) — \(result.leaders.joined(separator: ", "))")
             case .tallied(let result):
                 lines.append("Most frequent: \(result.leaders.joined(separator: ", ")) (\(result.maximum) of \(investigation.observations.count))")
+            case .inconclusive(let reason):
+                lines.append("Finding withheld. \(reason)")
             case .withheld:
                 if progress.assessment?.usesWeb == true {
                     lines.append("Finding withheld. Public evidence was insufficient.")

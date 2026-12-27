@@ -36,11 +36,13 @@ struct InvestigationPersistenceTests {
             app.databases.use(.sqlite(.memory), as: .sqlite)
             app.migrations.add(CreatePublishedDecrees())
             try await app.autoMigrate()
-            let decree = PublishedDecreeRecord()
-            decree.reference = "TEST-1"
-            decree.title = "Existing decree"
-            try await decree.create(on: app.db)
+            // Insert only columns available in the original schema.
+            try await PublishedDecreeRecord.query(on: app.db)
+                .set(\.$reference, to: "TEST-1")
+                .set(\.$title, to: "Existing decree")
+                .create()
 
+            app.migrations.add(AddDecreeContent())
             app.migrations.add(CreateInvestigations())
             app.migrations.add(AddInvestigationUsage())
             try await app.autoMigrate()
@@ -48,6 +50,7 @@ struct InvestigationPersistenceTests {
             let session = try await store.acquire(.sample)
             #expect(session.progress == .pending)
             let records = try await PublishedDecreeRecord.query(on: app.db).all()
+            #expect(records.first?.content == nil)
             #expect(records.map(\.reference) == ["TEST-1"])
         }
     }

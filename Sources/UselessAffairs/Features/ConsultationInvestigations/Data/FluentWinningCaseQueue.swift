@@ -21,7 +21,7 @@ struct FluentWinningCaseQueue: WinningCaseQueue {
         // Commit the retry delay even if an old ballot has missing evidence.
         guard let day = claimed else { return nil }
         return try await sqliteTransaction(on: database) { db in
-            guard let entry = try await ConsultationSchedule.find(day, on: db) else { return nil }
+            guard try await ConsultationSchedule.find(day, on: db) != nil else { return nil }
             // The worker has no use for the ballot signing key.
             let poll = try await ConsultationRecord.query(on: db)
                 .field(\.$poll).filter(\.$id == day).first()?.poll
@@ -38,7 +38,7 @@ struct FluentWinningCaseQueue: WinningCaseQueue {
                 }
                 if existing.progress.isComplete {
                     // A previous worker may have stopped after its final checkpoint.
-                    try await entry.delete(on: db)
+                    try await publishAndFinish(item, record: existing, on: db)
                     return nil
                 }
                 if existing.leaseUntil > timestamp { return nil }
@@ -59,7 +59,16 @@ struct FluentWinningCaseQueue: WinningCaseQueue {
         try await sqliteTransaction(on: database) { db in
             guard let record = try await InvestigationRecord.find(item.seed.id, on: db),
                   record.progress.isComplete else { throw InvestigationError.invalidCheckpoint }
-            try await ConsultationSchedule.query(on: db).filter(\.$id == item.day).delete()
+            try await publishAndFinish(item, record: record, on: db)
         }
+    }
+
+    // Normal completion and crash recovery must commit the same two writes.
+    private func publishAndFinish(
+        _ item: WinningCase, record: InvestigationRecord, on db: any Database
+    ) async throws {
+        let issuedAt = Date(timeIntervalSince1970: now())
+        try await FluentDecreePublisher.publish(item, record: record, at: issuedAt, on: db)
+        try await ConsultationSchedule.query(on: db).filter(\.$id == item.day).delete()
     }
 }

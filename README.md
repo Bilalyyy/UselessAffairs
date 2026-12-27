@@ -2,7 +2,7 @@
 
 *Solving problems nobody has.*
 
-A fictional institution created for satire. The current Swift application serves a read-only register of the 20 most recently published decrees at `/`. Public ballots and electoral integrity reports are available at `/consultations`. A new database has no entries. The investigation CLI runs a synthetic case offline by default and supports an opt-in OpenRouter planner on Sprites 2. Publication is not yet implemented.
+A fictional institution created for satire. The current Swift application serves a read-only register of the 20 most recently published decrees at `/`. Public ballots and electoral integrity reports are available at `/consultations`. A new database has no entries. The investigation CLI runs a synthetic case offline by default and supports an opt-in OpenRouter planner on Sprites 2. Only completed consultation investigations publish automatically.
 
 ## Local development
 
@@ -146,7 +146,11 @@ The server accepts one vote per signed browser credential. Clearing cookies or s
 
 ## Investigate closed ballots
 
-Opening a ballot also schedules its winner in SQLite. The deadline freezes the result even when the site has no visitors. The first worker run at or after that deadline starts the investigation. Each run handles one due ballot. It can resume interrupted work and never publishes a decree.
+Opening a ballot also schedules its winner in SQLite. The deadline freezes the result even when the site has no visitors. The first worker run at or after that deadline starts the investigation. Each run handles one due ballot. It resumes interrupted work and publishes the final decree at `/#MUA-DEC-<day>` while it is among the 20 latest entries.
+
+The decree records the question, UTC publication time, decision, statement of reasons and a link to the electoral report. A ruling lists the sources cited by the agent. If evidence is insufficient, the decree explains why the Ministry withheld judgment and lists the sources examined. Links point to external sites. The register omits search queries, snippets and internal case records. Manual `investigate` runs remain private.
+
+Run the new database migration before upgrading the worker and HTTP service. Existing title-only entries remain readable. Previously closed cases already removed from the queue are not republished.
 
 Back up the database and run production migrations before starting the worker. The upgrade queues existing ballots, including closed ones. Install the executable and Scripts directory together on the Sprite, in the same working directory as the HTTP service. Configure both connectors and choose a free tool-calling model. To enable [Fly Automations](https://docs.fly.io/sprites/sprites-2/automations), set the organization, Sprite name, absolute application directory and model locally, then register the schedule once.
 

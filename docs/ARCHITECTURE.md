@@ -77,9 +77,15 @@ The report flags every accepted vote within a fixed ten-second interval containi
 
 ## From ballot to investigation
 
-Opening a consultation writes its deadline to SQLite in the same transaction. The schedule migration also queues earlier ballots. A worker claims the oldest due entry and defers its next attempt by five minutes before loading evidence. This lets later ballots proceed if an edition is incomplete. The existing renewable investigation lease protects execution. A final checkpoint lets the next worker remove a stale queue entry without calling a provider.
+Opening a consultation writes its deadline to SQLite in the same transaction. The schedule migration also queues earlier ballots. A worker claims the oldest due entry and defers its next attempt by five minutes before loading evidence. This lets later ballots proceed if an edition is incomplete. The existing renewable investigation lease protects execution. A final checkpoint lets the next worker publish a pending decision without calling a provider.
 
 The case ID is `consultation-<selection day>`. The worker checks the official result against the frozen shortlist and imports only the winning query and its sources. The agent can cite those sources immediately, investigate further or withhold a finding. All screening searches, including unsuccessful attempts and other candidates, count toward the 25-credit ceiling. Each editorial model attempt consumes its full local allowance because the journal lacks exact token usage. Importing the evidence leaves the shared daily ledger unchanged.
+
+## Decree publication
+
+The scheduled worker publishes only completed consultation cases. The last tool call supplies a short public justification, without a second model request. The application rechecks the transition history against the winning case and resolves one-based citations against the recorded URLs in first-seen order. Withheld decisions list the sources examined separately from the reasons for uncertainty. Citation validation checks references, not the factual accuracy of a conclusion.
+
+The worker writes an immutable public snapshot and removes the schedule entry in one SQLite transaction. The unique reference `MUA-DEC-<selection day>` makes retries idempotent. A conflicting publication or a missing justification leaves the case queued for review. No publication is inferred from an older journal without reasons. The register reads only published snapshots and retains support for earlier title-only entries.
 
 ## One executable, five commands
 
@@ -116,7 +122,7 @@ Restrict the [OpenRouter API key connector](https://docs.fly.io/sprites/api/2026
 
 The startup configuration injects a planner factory into the CLI. Only an explicit `--openrouter owner/model:free` selects the network adapter. The launcher supplies `MUA_SPRITE_DISCOVERY` for that process. The adapter accepts connected discovery records on `sprite.internal/v1/gateway/`, derives the chat completions path from the gateway and usage example, and never executes example code. Redirects are disabled. Status errors omit the URL and response body.
 
-Each decision exposes all eligible functions within the current budget. [Tool calls](https://openrouter.ai/docs/guides/features/tool-calling) must contain exactly one function. Structured arguments are limited to `assessQuestion` (verdict, reason, tools), `searchWeb` (query) and `citeSources` (summary, citations). Other calls require an empty object. The adapter rejects truncated output, unexpected actions, malformed usage, nonzero charges and oversized responses. Application independently checks transitions. The operator still selects the case. The planner selects its investigative actions.
+Each decision exposes all eligible functions within the current budget. [Tool calls](https://openrouter.ai/docs/guides/features/tool-calling) must contain exactly one function. Structured arguments are limited to `assessQuestion` (verdict, reason, tools), `searchWeb` (query) `citeSources` (summary, reason, citations) and web `withhold` (reason). Other calls require an empty object. The adapter rejects truncated output, unexpected actions, malformed usage, nonzero charges and oversized responses. Application independently checks transitions. The operator still selects the case. The planner selects its investigative actions.
 
 A standard connected case allows 16,384 tokens and reserves 4,096 per attempt. The request is capped at 3,072 UTF-8 bytes, with 256 output tokens and a 64 KiB response limit. Input bytes are a conservative size check, not an exact provider token count. Successful calls settle against reported total tokens. A failed or ambiguous response retains the reservation. No automatic retry is issued.
 
@@ -128,7 +134,7 @@ For `investigate`, both the launcher and the executable require an explicit `--t
 
 Application allows a web mission only after explicit opt-in and admission. Each search consumes two journal entries. A committed reservation precedes the HTTP request. A second checkpoint retains the outcome. If the process loses a response, the next invocation records the uncertainty and never automatically repeats the request. Normalized duplicate queries are rejected. Up to 52 journal entries allow intake, 25 basic searches and a terminal decision.
 
-The model sees untrusted excerpts with stable one-based IDs and source hosts. The application never follows result links. It deduplicates URLs, validates citation references and permits a provisional conclusion only with recorded evidence. Empty results allow a distinct follow-up query or abstention. The raw provider response stays out of storage and no web finding is automatically published.
+The model sees untrusted excerpts with stable one-based IDs and source hosts. The application never follows result links. It deduplicates URLs, validates citation references and permits a provisional conclusion only with recorded evidence. Empty results allow a distinct follow-up query or abstention. The raw provider response stays out of storage and manual investigations stay private.
 
 ### Shared research budget
 

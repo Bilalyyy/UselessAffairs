@@ -11,6 +11,7 @@ enum InvestigationStep: Codable, Equatable, Sendable {
     case compared(Ranking)
     case concluded
     case withheld
+    case inconclusive(String)
 
     var action: InvestigationAction {
         switch self {
@@ -23,7 +24,7 @@ enum InvestigationStep: Codable, Equatable, Sendable {
         case .counted: .countHyphens
         case .compared: .compareHyphens
         case .concluded: .conclude
-        case .withheld: .withhold
+        case .withheld, .inconclusive: .withhold
         }
     }
 }
@@ -40,7 +41,7 @@ struct InvestigationProgress: Codable, Equatable, Sendable {
 
     var isComplete: Bool {
         switch steps.last {
-        case .cited, .concluded, .withheld: true
+        case .cited, .concluded, .withheld, .inconclusive: true
         case .assessed(let result, let hasObservations): (!hasObservations && !result.usesWeb) || result.tools.isEmpty
         default: false
         }

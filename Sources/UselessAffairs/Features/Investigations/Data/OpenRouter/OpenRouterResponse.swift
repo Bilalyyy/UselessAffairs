@@ -45,13 +45,13 @@ struct OpenRouterResponse: Decodable {
         return (call.function.name, call.function.arguments, ModelUsage(tokens: response.usage.total_tokens, microUSD: 0))
     }
 
-    static func decision(from data: Data, allowed: [InvestigationAction], allowance: ModelUsage) throws -> PlannerDecision {
+    static func decision(from data: Data, plan: InvestigationPlan, allowance: ModelUsage) throws -> PlannerDecision {
         let call = try toolCall(from: data, allowance: allowance)
-        guard let action = InvestigationAction(rawValue: call.name), allowed.contains(action) else {
+        guard let action = InvestigationAction(rawValue: call.name), plan.choices.contains(action) else {
             throw ConnectorError.invalidToolCall
         }
         let usage = call.usage
-        if action == .searchWeb || action == .citeSources {
+        if action == .searchWeb || action == .citeSources || (action == .withhold && plan.usesWebResearch) {
             let data = Data(call.arguments.utf8)
             guard data.count <= 2_048,
                   let fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
@@ -60,8 +60,11 @@ struct OpenRouterResponse: Decodable {
             if action == .searchWeb, fields.count == 1, let query = fields["query"] as? String {
                 return PlannerDecision(query: query, usage: usage)
             }
-            if action == .citeSources, Set(fields.keys) == ["summary", "citations"],
-               let finding = try? JSONDecoder().decode(WebFinding.self, from: data) {
+            if action == .withhold, fields.count == 1, let reason = fields["reason"] as? String {
+                return PlannerDecision(withholdingReason: reason, usage: usage)
+            }
+            if action == .citeSources, Set(fields.keys) == ["summary", "citations", "reason"],
+               let finding = try? JSONDecoder().decode(WebFinding.self, from: data), finding.reason != nil {
                 return PlannerDecision(finding: finding, usage: usage)
             }
             throw ConnectorError.invalidToolCall

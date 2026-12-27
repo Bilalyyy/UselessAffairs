@@ -52,7 +52,7 @@ extension InvestigationAction {
     var description: String {
         switch self {
         case .searchWeb: "Search public sources with a new query."
-        case .citeSources: "Give a tentative finding with source IDs."
+        case .citeSources: "State a decision with reasons and supporting source IDs."
         case .recordSearch: "Record the gateway response."
         case .assessQuestion: "Assess the question and propose an ordered plan."
         case .inspectNames: "Check how many names use typographic hyphens."

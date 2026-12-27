@@ -13,5 +13,8 @@ final class PublishedDecreeRecord: Model, @unchecked Sendable {
     @Field(key: "title")
     var title: String
 
+    @OptionalField(key: "content")
+    var content: Decree?
+
     init() {}
 }

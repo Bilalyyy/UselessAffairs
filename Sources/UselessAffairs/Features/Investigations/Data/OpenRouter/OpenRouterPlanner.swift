@@ -36,7 +36,7 @@ struct OpenRouterPlanner: InvestigationPlanner {
 
         let body = try makeRequest(plan: plan, budget: budget)
         let response = try await transport.post(body, to: connector, timeout: budget.maximumCallDuration)
-        return try OpenRouterResponse.decision(from: response, allowed: plan.choices, allowance: maximumUsagePerCall)
+        return try OpenRouterResponse.decision(from: response, plan: plan, allowance: maximumUsagePerCall)
     }
 
     func makeRequest(plan: InvestigationPlan, budget: InvestigationBudget) throws -> Data {
@@ -57,7 +57,7 @@ struct OpenRouterPlanner: InvestigationPlanner {
         var input: [String: Any] = ["question": plan.question, "facts": plan.facts]
         if !plan.queries.isEmpty { input["priorQueries"] = Array(plan.queries.suffix(4)) }
         let tools = plan.choices.map { action -> [String: Any] in
-            let parameters = Self.parameters(for: action, webEnabled: plan.webEnabled)
+            let parameters = Self.parameters(for: action, webEnabled: plan.webEnabled, researching: plan.usesWebResearch)
             let function: [String: Any] = [
                 "name": action.rawValue, "description": action.description,
                 "parameters": parameters
@@ -102,10 +102,15 @@ struct OpenRouterPlanner: InvestigationPlanner {
         throw ConnectorError.requestTooLarge
     }
 
-    private static func parameters(for action: InvestigationAction, webEnabled: Bool) -> [String: Any] {
+    private static func parameters(
+        for action: InvestigationAction, webEnabled: Bool, researching: Bool
+    ) -> [String: Any] {
         if action != .assessQuestion {
             var fields: [String: Any] = [:]
             if action == .searchWeb { fields["query"] = ["type": "string", "maxLength": 160] as [String: Any] }
+            if action == .citeSources || (action == .withhold && researching) {
+                fields["reason"] = ["type": "string", "maxLength": 240, "minLength": 1] as [String: Any]
+            }
             if action == .citeSources {
                 fields["summary"] = ["type": "string", "maxLength": 240] as [String: Any]
                 fields["citations"] = ["type": "array", "items": ["type": "integer"], "minItems": 1] as [String: Any]

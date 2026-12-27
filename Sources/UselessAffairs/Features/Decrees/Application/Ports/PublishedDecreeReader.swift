@@ -1,6 +1,7 @@
 struct PublishedDecree: Sendable, Equatable {
     let reference: String
     let title: String
+    var content: Decree? = nil
 }
 
 protocol PublishedDecreeReader: Sendable {

@@ -19,6 +19,7 @@ struct WinningCaseTests {
 
     private struct Planner: InvestigationPlanner {
         var followUp = false
+        var abstain = false
         let maximumUsagePerCall = ModelUsage(tokens: 16_384, microUSD: 0)
 
         func nextAction(for plan: InvestigationPlan, budget: InvestigationBudget) async throws -> PlannerDecision {
@@ -40,7 +41,10 @@ struct WinningCaseTests {
                 #expect(budget.remainingToolCalls == 19)
                 #expect(budget.remainingModelUsage.tokens == 21 * 16_384 - 100)
             }
-            return PlannerDecision(finding: .init(summary: "Plausible.", citations: [1]), usage: usage)
+            if abstain {
+                return PlannerDecision(withholdingReason: "No <script> confirms consent.", usage: usage)
+            }
+            return PlannerDecision(finding: .init(summary: "Plausible.", citations: [1], reason: "The cloud has a cap."), usage: usage)
         }
     }
 
@@ -82,11 +86,11 @@ struct WinningCaseTests {
         return poll
     }
 
-    private func worker(_ app: Application, at time: Double, followUp: Bool = false) -> RunDueInvestigation {
+    private func worker(_ app: Application, at time: Double, followUp: Bool = false, abstain: Bool = false) -> RunDueInvestigation {
         let queue = FluentWinningCaseQueue(database: app.db, now: { time })
         let store = FluentInvestigationStore(database: app.db, now: { time })
         return RunDueInvestigation(queue: queue) { item in
-            let planner = Planner(followUp: followUp)
+            let planner = Planner(followUp: followUp, abstain: abstain)
             let limits = try item.limits(modelAllowance: OpenRouterPlanner.researchAllowance, perCall: planner.maximumUsagePerCall)
             return RunInvestigation(planner: planner, store: store, limits: limits, webSearch: Search())
         }
@@ -136,11 +140,19 @@ struct WinningCaseTests {
             try await open(app)
             let first = try #require(try await worker(app, at: 500, followUp: true)(oneStep: true))
             #expect(!first.progress.isComplete)
+            #expect(try await PublishedDecreeRecord.query(on: app.db).count() == 0)
             #expect(try await worker(app, at: 799.9)() == nil)
             let next = try #require(try await worker(app, at: 800)())
             #expect(next.progress.isComplete)
             #expect(next.previousStepCount == 5)
             #expect(next.progress.sources.count == 2)
+            let published = try await FluentPublishedDecreeReader(database: app.db).latest(limit: 20)
+            #expect(published.count == 1)
+            let decree = try #require(published.first?.content)
+            #expect(decree.outcome == .ruling)
+            #expect(decree.sources == ["https://example.org/1"])
+            #expect(decree.decision == "Plausible.")
+            #expect(decree.reason == "The cloud has a cap.")
             let ledger = try #require(try await ResearchBudgetRecord.query(on: app.db).first())
             #expect(ledger.ledger.modelCallsToday == 2)
             #expect(ledger.ledger.searchesToday == 1)
@@ -180,9 +192,68 @@ struct WinningCaseTests {
             let item = try #require(try await queue.prepareNext())
             let runner = try worker(app, at: 200).makeRunner(item)
             _ = try await runner(item.seed)
+            #expect(try await PublishedDecreeRecord.query(on: app.db).count() == 0)
             #expect(try await worker(app, at: 501)() == nil)
+            try await queue.finish(item)
+            let records = try await PublishedDecreeRecord.query(on: app.db).all()
+            #expect(records.count == 1)
+            #expect(records.first?.content?.issuedAt == Date(timeIntervalSince1970: 501))
             #expect(try await ConsultationSchedule.query(on: app.db).count() == 0)
             #expect(try await ResearchBudgetRecord.query(on: app.db).first()?.ledger.modelCallsToday == 1)
+        }
+    }
+
+    @Test func withholdingPublishesEscapedReasonsAndExaminedSources() async throws {
+        try await withApp(configure: prepare) { app in
+            try await open(app)
+            _ = try await worker(app, at: 200, abstain: true)()
+            try await app.testing().test(.GET, "/", afterResponse: { response async in
+                let html = response.body.string
+                #expect(response.status == .ok)
+                #expect(html.contains("MUA-DEC-42"))
+                #expect(html.contains("The Ministry withholds a determination."))
+                #expect(html.contains("No &lt;script&gt; confirms consent."))
+                #expect(html.contains("Sources examined"))
+                #expect(html.contains("https://example.org/1"))
+                #expect(html.contains("/consultations/42"))
+                #expect(!html.contains("Source 1"))
+                #expect(!html.contains("cloud hats"))
+                #expect(!html.contains("<script>"))
+            })
+        }
+    }
+
+    @Test func rejectsInvalidPublicationEvidenceAndMissingReasons() async throws {
+        try await withApp(configure: prepare) { app in
+            try await open(app)
+            let queue = FluentWinningCaseQueue(database: app.db, now: { 200 })
+            let item = try #require(try await queue.prepareNext())
+            let invalid: [InvestigationStep] = [
+                .cited(.init(summary: "Yes.", citations: [2], reason: "Observed.")),
+                .cited(.init(summary: "Yes.", citations: [1])),
+                .inconclusive("  "), .withheld, .concluded
+            ]
+            for step in invalid {
+                let progress = InvestigationProgress(steps: item.initial.steps + [step])
+                #expect(throws: InvestigationError.invalidCheckpoint) {
+                    try Decree(case: item, progress: progress, issuedAt: Date())
+                }
+            }
+        }
+    }
+
+    @Test func referenceConflictPreservesQueueAndExistingPublication() async throws {
+        try await withApp(configure: prepare) { app in
+            try await open(app)
+            let existing = PublishedDecreeRecord()
+            existing.reference = "MUA-DEC-42"
+            existing.title = "Earlier decree"
+            try await existing.create(on: app.db)
+            await #expect(throws: InvestigationError.invalidCheckpoint) {
+                try await worker(app, at: 200)()
+            }
+            #expect(try await ConsultationSchedule.query(on: app.db).count() == 1)
+            #expect(try await PublishedDecreeRecord.query(on: app.db).first()?.title == "Earlier decree")
         }
     }
 }

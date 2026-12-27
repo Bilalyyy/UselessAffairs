@@ -1,0 +1,45 @@
+import Foundation
+
+/// Only this projection crosses the boundary from the private case to the register.
+struct Decree: Codable, Equatable, Sendable {
+    enum Outcome: String, Codable, Sendable { case ruling, withheld }
+
+    let day: Int
+    let issuedAt: Date
+    let outcome: Outcome
+    let decision: String
+    let reason: String
+    let sources: [String]
+
+    init(case item: WinningCase, progress: InvestigationProgress, issuedAt: Date) throws {
+        guard progress.steps.starts(with: item.initial.steps) else { throw InvestigationError.invalidCheckpoint }
+
+        // Check each transition again before making stored evidence public.
+        var journal = item.initial
+        for step in progress.steps.dropFirst(journal.steps.count) {
+            let next = InvestigationProgress(steps: journal.steps + [step])
+            guard journal.canAdvance(to: next, for: item.seed) else { throw InvestigationError.invalidCheckpoint }
+            journal = next
+        }
+
+        day = item.day
+        self.issuedAt = issuedAt
+        let evidence = journal.sources
+        switch journal.steps.last {
+        case .cited(let finding):
+            guard let reason = finding.reason else { throw InvestigationError.invalidCheckpoint }
+            outcome = .ruling
+            decision = finding.summary
+            self.reason = reason
+            // The journal validated one-based IDs against this exact deduplicated list.
+            sources = finding.citations.map { evidence[$0 - 1].url }
+        case .inconclusive(let reason):
+            outcome = .withheld
+            decision = "The Ministry withholds a determination."
+            self.reason = reason
+            sources = evidence.map(\.url)
+        default:
+            throw InvestigationError.invalidCheckpoint
+        }
+    }
+}
