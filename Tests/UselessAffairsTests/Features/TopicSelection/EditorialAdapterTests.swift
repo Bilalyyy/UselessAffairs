@@ -39,11 +39,29 @@ struct EditorialAdapterTests {
         #expect(proposals[0].fictionalExhibit != nil)
         #expect(proposals[1].fictionalExhibit == nil)
         let assessor = try desk(action: "assess", arguments: """
-        {"items":[{"id":0,"safe":true,"duplicate":false,"decree":8,"appeal":9,"feasibility":12,
-        "originality":16,"comedy":14,"uselessness":24,"reason":"A matter of public indifference."}]}
+        {"items":[{"id":0,"safe":true,"duplicate":false,"decree":8,"appeal":9,"feasibility":7,
+        "originality":8,"comedy":7,"uselessness":9,"reason":"A matter of public indifference."}]}
         """)
         let reviews = try await assessor.review([proposals[0]], precedents: [[]])
-        #expect(reviews.first?.scores == [24, 14, 16, 12, 8, 9])
+        #expect(reviews.first?.scores == [23, 14, 16, 11, 8, 9])
+    }
+
+    @Test func rejectsOutOfRangeRatingsBeforeWeightingWithoutLosingValidPeers() async throws {
+        let topic = Topic(question: "Should lifts qualify for mileage reimbursement?", subject: "lifts",
+                          domain: "transport", method: "comparison", angle: "mileage", query: "lift travel distance")
+        func row(_ id: Int, mark: Int) -> String {
+            """
+            {"id":\(id),"safe":true,"duplicate":false,"decree":10,"appeal":10,"feasibility":10,
+            "originality":10,"comedy":10,"uselessness":\(mark),"reason":"Reviewed."}
+            """
+        }
+        let invalid = row(0, mark: Int.max)
+        let mixed = try desk(action: "assess", arguments: "{\"items\":[\(invalid),\(row(1, mark: 10))]}")
+        let reviews = try await mixed.review([topic, topic], precedents: [[], []])
+        #expect(!reviews[0].safe)
+        #expect(reviews[1].scores == [25, 20, 20, 15, 10, 10])
+        let rejected = try desk(action: "assess", arguments: "{\"items\":[\(invalid)]}")
+        await #expect(throws: EditorialError.invalidOutput) { try await rejected.review([topic], precedents: [[]]) }
     }
 
     @Test func fullReviewFitsByReducingOnlyArchiveContext() async throws {
@@ -56,8 +74,8 @@ struct EditorialAdapterTests {
         try candidate.validate()
         let rows = (0..<8).map { id in
             """
-            {"id":\(id),"safe":true,"duplicate":false,"decree":8,"appeal":9,"feasibility":12,
-            "originality":16,"comedy":14,"uselessness":24,"reason":"Filed."}
+            {"id":\(id),"safe":true,"duplicate":false,"decree":8,"appeal":9,"feasibility":7,
+            "originality":8,"comedy":7,"uselessness":9,"reason":"Filed."}
             """
         }
         let assessor = try desk(action: "assess", arguments: "{\"items\":[\(rows.joined(separator: ","))]}")

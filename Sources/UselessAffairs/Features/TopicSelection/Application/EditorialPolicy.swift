@@ -63,6 +63,11 @@ struct TopicReview: Codable, Sendable {
         ("feasibility", 15), ("decree", 10), ("appeal", 10)
     ]
 
+    static func excluded(id: Int) -> Self {
+        Self(id: id, safe: false, duplicate: false, scores: criteria.map { _ in 0 },
+             reason: "Excluded because the assessment was malformed.")
+    }
+
     func validate() throws {
         let maxima = Self.criteria.map { $0.1 }
         guard scores.count == maxima.count, zip(scores, maxima).allSatisfy({ (0...$1).contains($0) }),

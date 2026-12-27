@@ -81,9 +81,7 @@ struct SelectDailyTopics: Sendable {
                     }
                     return results.map { review in
                         guard (try? review.validate()) != nil else {
-                            return TopicReview(id: review.id, safe: false, duplicate: false,
-                                               scores: TopicReview.criteria.map { _ in 0 },
-                                               reason: "Excluded because the assessment was malformed.")
+                            return TopicReview.excluded(id: review.id)
                         }
                         return review
                     }
