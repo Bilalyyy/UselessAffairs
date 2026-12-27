@@ -33,4 +33,5 @@ private func registerMigrations(_ app: Application) {
     app.migrations.add(CreateResearchBudgets())
     app.migrations.add(CreateTopicEditions())
     app.migrations.add(CreateConsultations())
+    app.migrations.add(CreateConsultationSchedule())
 }

@@ -57,6 +57,7 @@ struct FluentConsultations: ConsultationReader, BallotWriter {
             row.poll = try Consultation(day: day, options: options, now: timestamp, duration: policy.enabled ? duration : 0)
             row.signingKey = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
             try await row.create(on: db)
+            try await ConsultationSchedule.enqueue(row.poll, on: db)
             return row.poll
         }
     }

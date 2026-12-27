@@ -199,6 +199,7 @@ extension ConsultationTests {
             app.databases.use(.sqlite(.file(path)), as: .sqlite)
             app.migrations.add(CreateTopicEditions())
             app.migrations.add(CreateConsultations())
+            app.migrations.add(CreateConsultationSchedule())
             try await app.autoMigrate()
         }
         let cookie = try await withApp(configure: prepareDatabase) { app in

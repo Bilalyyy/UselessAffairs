@@ -72,3 +72,22 @@ private enum ConnectorDiscovery {
         return try TavilySearch(discovery: data, transport: transport)
     }
 }
+
+func registerDueInvestigationCommand(_ app: Application) {
+    let store = FluentInvestigationStore(database: app.db)
+    let queue = FluentWinningCaseQueue(database: app.db)
+    let command = InvestigateDueCommand { [client = app.http.client.shared] model in
+        RunDueInvestigation(queue: queue) { item in
+            let transport = SpriteTransport(client: client)
+            let planner = try OpenRouterPlanner(
+                model: model, connector: ConnectorDiscovery.openRouter(), transport: transport, research: true
+            )
+            return try RunInvestigation(
+                planner: planner, store: store,
+                limits: item.limits(modelAllowance: OpenRouterPlanner.researchAllowance, perCall: planner.maximumUsagePerCall),
+                webSearch: ConnectorDiscovery.webSearch(using: transport)
+            )
+        }
+    }
+    app.asyncCommands.use(command, as: "investigate-due")
+}

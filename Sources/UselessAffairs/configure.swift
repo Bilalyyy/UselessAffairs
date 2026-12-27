@@ -8,6 +8,7 @@ func configure(_ app: Application) async throws {
 
     registerInvestigationCommand(app)
     registerTopicSelectionCommand(app)
+    registerDueInvestigationCommand(app)
 
     app.views.use(.leaf)
     app.middleware.use(FileMiddleware(publicDirectory: app.directory.publicDirectory))

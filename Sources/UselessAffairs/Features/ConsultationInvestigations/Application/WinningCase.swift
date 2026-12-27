@@ -1,0 +1,82 @@
+import Foundation
+
+/// The day identifies one case even if a later wake uses another model.
+struct WinningCase: Sendable {
+    let day: Int
+    let seed: Investigation
+    let initial: InvestigationProgress
+    private let remainingCredits: Int
+    private let selectionAttempts: Int
+
+    init(poll: Consultation, edition: TopicEdition, now: TimeInterval) throws {
+        guard let report = poll.report(at: now) else { throw ConsultationError.unavailable }
+        let winner = report.winner
+        guard poll.day == edition.day, edition.shortlist == poll.options.map(\.id),
+              edition.topics.indices.contains(winner.id),
+              edition.pendingSearch == nil,
+              (1...TopicEdition.searchLimit).contains(edition.searchesUsed),
+              (1...TopicEdition.modelLimit).contains(edition.attempts),
+              let evidence = edition.checks[winner.id],
+              let decision = edition.decisions.first(where: { $0.id == winner.id }),
+              decision.source > 0, decision.source <= evidence.sources.count else {
+            throw ConsultationError.invalidSlate
+        }
+        let topic = edition.topics[winner.id]
+        try topic.validate()
+        guard topic.question == winner.question else { throw ConsultationError.invalidSlate }
+
+        day = poll.day
+        remainingCredits = edition.remainingInvestigationCredits
+        selectionAttempts = edition.attempts
+        seed = Investigation(
+            id: "consultation-\(day)", question: winner.question,
+            source: "MUA-\(day)-\(winner.id) — \(report.reason)",
+            observations: [], method: .question, webEnabled: true
+        )
+        // Replay only validated journal transitions. Importing an existing
+        // receipt must never call the search provider or debit the ledger.
+        let assessment = QuestionAssessment(
+            verdict: .admit, reason: "The winning topic passed editorial review with supporting evidence.",
+            tools: [.searchWeb]
+        )
+        var progress = InvestigationProgress.pending
+        for step in [InvestigationStep.assessed(assessment, hasObservations: false),
+                     .requested(topic.query), .received(evidence)] {
+            let next = InvestigationProgress(steps: progress.steps + [step])
+            guard progress.canAdvance(to: next, for: seed) else { throw InvestigationError.invalidCheckpoint }
+            progress = next
+        }
+        initial = progress
+    }
+
+    func limits(modelAllowance: ModelUsage, perCall: ModelUsage) throws -> InvestigationLimits {
+        var remaining = modelAllowance
+        // The editorial journal counts attempts, including ambiguous failures.
+        // Reserve their full ceiling locally without charging the daily ledger again.
+        for _ in 0..<selectionAttempts { remaining = try remaining.subtracting(perCall) }
+        let imported = initial.actions.count { $0.usesTool }
+        return InvestigationLimits(
+            maximumSteps: initial.steps.count + 2 * remainingCredits + 1,
+            maximumToolCalls: imported + remainingCredits,
+            maximumModelUsage: remaining
+        )
+    }
+}
+
+protocol WinningCaseQueue: Sendable {
+    func prepareNext() async throws -> WinningCase?
+    func finish(_ item: WinningCase) async throws
+}
+
+struct RunDueInvestigation: Sendable {
+    let queue: any WinningCaseQueue
+    let makeRunner: @Sendable (WinningCase) throws -> RunInvestigation
+
+    func callAsFunction(oneStep: Bool = false) async throws -> InvestigationReport? {
+        guard let item = try await queue.prepareNext() else { return nil }
+        let runner = try makeRunner(item)
+        let report = try await runner(item.seed, oneStep: oneStep)
+        if report.progress.isComplete { try await queue.finish(item) }
+        return report
+    }
+}

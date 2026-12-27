@@ -122,7 +122,7 @@ Scripts/select-topic "$MUA_MODEL"
 
 Append `--one-step` to commit one editorial checkpoint. Repeat the command on the same UTC day to resume. After a crash, allow 150 seconds for an outstanding request reservation to expire. A finished edition returns the same ordered shortlist without new provider calls. The first topic is the ministry's recommendation. There can be fewer than three qualifying topics, including none.
 
-The command only prepares a private slate. A separate operator command opens voting. Scheduling and opening the winning investigation remain separate tasks.
+The command only prepares a private slate. A separate operator command opens voting.
 
 ## Open a consultation
 
@@ -143,6 +143,20 @@ The command uses today's UTC selection by default. Pass `--day 21000` to use the
 Visit `/consultations` for the latest ballot or `/consultations/<day>` for a specific one. Two or three qualifying topics open a vote. One qualifies directly. An empty shortlist cannot open. The highest vote count wins. The prior ranking resolves ties among leaders and determines the result if nobody votes.
 
 The server accepts one vote per signed browser credential. Clearing cookies or switching browsers can permit additional votes. Live totals remain hidden. At the deadline the same URL displays the integrity report, including rejected submissions and sensitivity to bursts of activity. No model or search is invoked by a public request. Run Vapor in production mode behind HTTPS for secure cookies.
+
+## Investigate closed ballots
+
+Opening a ballot also schedules its winner in SQLite. The deadline freezes the result even when the site has no visitors. The first worker run at or after that deadline starts the investigation. Each run handles one due ballot. It can resume interrupted work and never publishes a decree.
+
+Back up the database and run production migrations before starting the worker. The upgrade queues existing ballots, including closed ones. Install the executable and Scripts directory together on the Sprite, in the same working directory as the HTTP service. Configure both connectors and choose a free tool-calling model. To enable [Fly Automations](https://docs.fly.io/sprites/sprites-2/automations), set the organization, Sprite name, absolute application directory and model locally, then register the schedule once.
+
+```sh
+flyctl sprites automations create -o "$FLY_ORG" "$MUA_SPRITE" investigate-due \
+  --cron '*/5 * * * *' --timezone UTC --exec --after sleep_if_woken --timeout 20m -- \
+  /usr/bin/env VAPOR_ENV=production "$MUA_APP_DIR/Scripts/investigate-due" "$MUA_MODEL"
+```
+
+For a controlled run on the Sprite, use `VAPOR_ENV=production Scripts/investigate-due "$MUA_MODEL" --one-step`. The next attempt becomes eligible five minutes after the previous claim. A live investigation lease prevents overlapping runs.
 
 ## Optional Docker Compose setup
 

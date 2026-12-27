@@ -75,7 +75,13 @@ Only authenticated form submissions reaching the open ballot count toward reconc
 
 The report flags every accepted vote within a fixed ten-second interval containing at least six accepted votes, measured from opening. It recalculates the winner without those votes, using the original ranking for ties. This is a sensitivity analysis, not a fraud estimate. No flagged ballot is removed from the official count.
 
-## One executable, four commands
+## From ballot to investigation
+
+Opening a consultation writes its deadline to SQLite in the same transaction. The schedule migration also queues earlier ballots. A worker claims the oldest due entry and defers its next attempt by five minutes before loading evidence. This lets later ballots proceed if an edition is incomplete. The existing renewable investigation lease protects execution. A final checkpoint lets the next worker remove a stale queue entry without calling a provider.
+
+The case ID is `consultation-<selection day>`. The worker checks the official result against the frozen shortlist and imports only the winning query and its sources. The agent can cite those sources immediately, investigate further or withhold a finding. All screening searches, including unsuccessful attempts and other candidates, count toward the 25-credit ceiling. Each editorial model attempt consumes its full local allowance because the journal lacks exact token usage. Importing the evidence leaves the shared daily ledger unchanged.
+
+## One executable, five commands
 
 - `select-topic` prepares an ordered shortlist for the following day.
 - `consult` opens the selected edition or reads its existing result.
@@ -83,7 +89,8 @@ The report flags every accepted vote within a fixed ten-second interval containi
 Run one Swift project on a [Sprite 2 with a durable root disk](https://docs.fly.io/sprites/sprites-2/disks). Verify persistence across sleep, restart and cold shutdown. Keep the deployment self-contained, with no secondary Machine or PostgreSQL server.
 
 - `serve` runs an [HTTP service that wakes on demand](https://docs.fly.io/sprites/concepts/services). Vapor, Leaf and Tailwind present cases, decrees, revisions, evidence and history. Public requests cannot start an investigation or invoke a model.
-- `investigate` runs once per scheduled wake through [Fly Automations](https://docs.fly.io/sprites/sprites-2/automations), with a timeout and `sleep_if_woken`. Resume an open case first, otherwise select an eligible mission. Exit when no work is available. The agent needs no continuously running process.
+- `investigate` runs an operator-selected investigation.
+- `investigate-due` starts or resumes one due consultation on each scheduled wake and exits when idle.
 
 The [frontend and backend contract](ENGINEERING.md#frontend-and-backend) separates templates and assets from Swift controllers. View controllers render Leaf using dedicated view models. Action controllers have separate routes and never render views. The only public write route is `POST /consultations/:day/vote`. Case operations remain private to the CLI.
 

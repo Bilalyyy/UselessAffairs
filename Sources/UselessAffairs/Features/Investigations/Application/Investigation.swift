@@ -2,7 +2,7 @@ enum InvestigationObjection: String, Codable, Sendable {
     case excludedTypographicHyphens
 }
 
-struct Investigation: Codable, Sendable {
+struct Investigation: Codable, Equatable, Sendable {
     // Keep the original SQLite snapshot key for existing cases.
     private enum CodingKeys: String, CodingKey {
         case id, question, source, objection, method, webEnabled
