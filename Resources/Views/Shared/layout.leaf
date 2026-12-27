@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>#import("title") — Ministry of Useless Affairs</title>
+  <link rel="stylesheet" href="/assets/shared/site.css">
+  <script defer src="/assets/shared/navigation.js"></script>
+  #import("head")
+</head>
+<body>
+  <a class="skip-link" href="\#main">Skip to content</a>
+  <header class="masthead">
+    <a class="wordmark" href="/">
+      <svg width="43" height="42" viewBox="0 0 44 42" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <path d="M2 12 22 2l20 10H2Zm3 4h34M5 35h34M2 39h40"/>
+        <path stroke-width="3" d="M9 19v13m9-13v13m8-13v13m9-13v13"/>
+        <circle cx="22" cy="8" r="1.7" stroke="none" fill="currentColor"/>
+      </svg>
+      <span>Ministry of<br>Useless Affairs</span>
+    </a>
+    <button hidden class="menu-toggle" type="button" aria-expanded="false" aria-controls="primary">Menu</button>
+    <nav id="primary" aria-label="Main">
+      #for(link in navigation):
+        <a href="#(link.path)"#if(link.current): aria-current="page"#endif>#(link.label)</a>
+      #endfor
+    </nav>
+  </header>
+  <main id="main" tabindex="-1">
+    #import("content")
+  </main>
+  <footer>The Ministry of Useless Affairs is a fictional institution created for satire.</footer>
+</body>
+</html>

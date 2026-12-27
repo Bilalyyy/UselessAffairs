@@ -1,25 +1,22 @@
-header { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: space-between; }
-a { color: inherit; text-underline-offset: .2em; }
-header a, .dates, .reference, .notice, nav { font: .94rem/1.6 system-ui, sans-serif; }
+.dates, .reference, .notice, main nav { font: .94rem/1.6 system-ui, sans-serif; }
 .reference { color: #73501e; text-transform: uppercase; letter-spacing: .08em; margin-top: 0; }
 .dates { border-block: 1px solid #a6afb5; padding: .9rem 0; }
 section { padding: .3rem 1.5rem; border-left: 4px solid #987337; background: #f2efe6; }
 section h2 { margin-top: 1rem; }
-h2, nav { margin-top: 2.5rem; }
+h2, main nav { margin-top: 2.5rem; }
 fieldset { min-width: 0; border: 0; margin: 2rem 0 1rem; padding: 0; }
 legend, .matter, caption { font: bold 1.45rem/1.35 Georgia, serif; margin: .5rem 0 1.5rem; text-align: left; }
 label, .entry { display: flex; align-items: baseline; gap: 1rem; padding: 1.25rem; border: 1px solid #a6afb5; margin-bottom: .75rem; }
 label { cursor: pointer; }
 label:hover, label:has(input:checked) { background: #e8eef1; border-color: #162c42; }
 input { accent-color: #162c42; width: 1.15rem; height: 1.15rem; flex-shrink: 0; }
-button { background: #162c42; color: white; padding: .85rem 2rem; font: 600 1rem system-ui; border: 0; cursor: pointer; }
-:focus-visible { outline: 3px solid #996118; outline-offset: 4px; }
+form button { background: #162c42; color: white; padding: .85rem 2rem; font: 600 1rem system-ui; border: 0; cursor: pointer; }
 table { width: 100%; border-collapse: collapse; }
 th, td { text-align: right; padding: .8rem .4rem; border-bottom: 1px solid #a6afb5; }
 th:first-child { text-align: left; }
 tbody th { font-weight: normal; }
 dl { display: grid; grid-template-columns: 1fr auto; }
 dt, dd { padding: .55rem 0; border-bottom: 1px solid #a6afb5; margin: 0; border-top: 0; }
-nav a { display: inline-block; padding: .5rem 1rem .5rem 0; }
+main nav a { display: inline-block; padding: .5rem 1rem .5rem 0; }
 @media (max-width: 32rem) { table { font-size: .9rem; } label { padding: .9rem; } }
 .timer { display: block; font-weight: 650; font-variant-numeric: tabular-nums; }

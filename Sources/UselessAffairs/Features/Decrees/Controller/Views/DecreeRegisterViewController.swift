@@ -7,8 +7,8 @@ struct DecreeRegisterViewController: RouteCollection, Sendable {
         routes.get(use: index)
     }
 
-    private func index(_ request: Request) async throws -> View {
+    private func index(_ request: Request) async throws -> Response {
         let entries = try await readRegister()
-        return try await request.view.render("Decrees/index", DecreeRegisterViewModel(entries))
+        return try await request.renderPage("Decrees/index", DecreeRegisterViewModel(entries))
     }
 }

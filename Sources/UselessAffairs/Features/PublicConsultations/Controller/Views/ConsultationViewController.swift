@@ -25,11 +25,8 @@ struct ConsultationViewController: RouteCollection, Sendable {
         }
         let archive = try await reader.archive().filter { $0 != snapshot?.poll.day }
         let model = ConsultationViewModel(poll: snapshot?.poll, now: now, token: identity?.token, voted: voted, archive: archive)
-        let view = try await request.view.render("PublicConsultations/index", model)
-        let response = try await view.encodeResponse(for: request)
+        let response = try await request.renderPage("PublicConsultations/index", model, allowing: .forms)
         response.headers.replaceOrAdd(name: .cacheControl, value: "private, no-store")
-        response.headers.replaceOrAdd(name: "Content-Security-Policy",
-            value: "default-src 'none'; style-src 'self'; script-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
         // Lax preserves the credential on top-level links from other sites.
         // The POST also requires a signed form token and checks Fetch Metadata.
         if let identity, let snapshot, request.cookies[identity.name]?.string != identity.cookie {

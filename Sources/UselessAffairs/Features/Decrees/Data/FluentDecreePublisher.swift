@@ -5,7 +5,7 @@ struct FluentDecreePublisher {
     // The caller owns the transaction so publication and queue removal commit together.
     static func publish(_ item: WinningCase, record: InvestigationRecord, at date: Date, on db: any Database) async throws {
         guard record.snapshot == item.seed else { throw InvestigationError.invalidCheckpoint }
-        let reference = "MUA-DEC-\(item.day)"
+        let reference = PublishedDecree.reference(for: item.day)
         let existing = try await PublishedDecreeRecord.query(on: db).filter(\.$reference == reference).first()
         let content = try Decree(case: item, progress: record.progress, issuedAt: existing?.content?.issuedAt ?? date)
         if let existing {

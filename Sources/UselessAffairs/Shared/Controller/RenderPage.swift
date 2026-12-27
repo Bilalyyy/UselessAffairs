@@ -1,0 +1,26 @@
+import Vapor
+
+extension Request {
+    /// The shared layout only needs local scripts and styles. Page-specific
+    /// capabilities stay opt-in, even when displaying model-generated text.
+    enum PageCapability {
+        case images
+        case forms
+    }
+
+    func renderPage(
+        _ template: String, _ model: some Encodable & Sendable, allowing capabilities: PageCapability...
+    ) async throws -> Response {
+        let page = try await view.render(template, model)
+        let response = try await page.encodeResponse(for: self)
+        var policy = [
+            "default-src 'none'", "base-uri 'none'", "frame-ancestors 'none'",
+            "style-src 'self'", "script-src 'self'",
+            capabilities.contains(.forms) ? "form-action 'self'" : "form-action 'none'"
+        ]
+        if capabilities.contains(.images) { policy.append("img-src 'self'") }
+        response.headers.replaceOrAdd(name: "Content-Security-Policy", value: policy.joined(separator: "; "))
+        response.headers.replaceOrAdd(name: "X-Content-Type-Options", value: "nosniff")
+        return response
+    }
+}

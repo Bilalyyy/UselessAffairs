@@ -1,0 +1,129 @@
+import Fluent
+import Foundation
+import Testing
+import VaporTesting
+@testable import UselessAffairs
+
+struct MinistryTests {
+    private func prepare(_ app: Application) async throws {
+        try await configure(app)
+        try await app.autoMigrate()
+    }
+
+    @Test func allSectionsShareOneAccessibleMenuIncludingArchivedBallots() async throws {
+        try await withApp(configure: prepare) { app in
+            let record = ConsultationRecord()
+            record.id = 42
+            record.poll = try Consultation(
+                day: 42, options: [.init(id: 1, question: "A matter of record?")], now: 0, duration: 60
+            )
+            record.signingKey = Data(repeating: 0, count: 32)
+            try await record.create(on: app.db)
+            let client = try app.testing()
+            let paths = ["/", "/consultations", "/treasury", "/ministry"]
+            for path in paths + ["/consultations/42"] {
+                let response = try await client.sendRequest(.GET, path)
+                #expect(response.status == .ok)
+                let html = response.body.string
+                let active = path == "/consultations/42" ? "/consultations" : path
+                let policy = try #require(response.headers.first(name: "Content-Security-Policy"))
+                let directives = Set(policy.components(separatedBy: "; "))
+                #expect(directives.contains("default-src 'none'"))
+                #expect(directives.contains("frame-ancestors 'none'"))
+                #expect(directives.contains("script-src 'self'"))
+                #expect(directives.contains(active == "/consultations" ? "form-action 'self'" : "form-action 'none'"))
+                #expect(directives.contains("img-src 'self'") == (active == "/ministry"))
+                #expect(html.contains("href=\"#main\""))
+                #expect(html.contains("aria-controls=\"primary\""))
+                #expect(html.contains("aria-expanded=\"false\""))
+                #expect(html.contains("src=\"/assets/shared/navigation.js\""))
+                let start = try #require(html.range(of: "<nav id=\"primary\""))
+                let end = try #require(html[start.upperBound...].range(of: "</nav>"))
+                let menu = String(html[start.upperBound..<end.lowerBound])
+                #expect(menu.components(separatedBy: "aria-current=").count == 2)
+                #expect(menu.contains("href=\"\(active)\" aria-current=\"page\""))
+                for link in paths { #expect(menu.contains("href=\"\(link)\"")) }
+            }
+        }
+    }
+
+    @Test func mismatchedReferenceCannotLinkAnUnrelatedCase() async throws {
+        try await withApp(configure: prepare) { app in
+            let record = PublishedDecreeRecord()
+            record.reference = "MUA-DEC-43"
+            record.title = "An inconsistent entry"
+            let snapshot = """
+            {"day":42,"issuedAt":0,"outcome":"withheld","decision":"Withheld","reason":"Insufficient evidence","sources":[]}
+            """
+            record.content = try JSONDecoder().decode(Decree.self, from: Data(snapshot.utf8))
+            try await record.create(on: app.db)
+
+            let client = try app.testing()
+            let response = try await client.sendRequest(.GET, "/ministry")
+            let html = response.body.string
+            #expect(response.status == .ok)
+            #expect(html.contains("Standing orders"))
+            #expect(!html.contains(record.title))
+            #expect(!html.contains("/consultations/42"))
+            let register = try await client.sendRequest(.GET, "/")
+            #expect(register.body.string.contains(record.title))
+            #expect(!register.body.string.contains("/consultations/42"))
+        }
+    }
+
+    @Test func directoryExplainsTheOfficesWithoutOpeningACase() async throws {
+        try await withApp(configure: prepare) { app in
+            let client = try app.testing()
+            let response = try await client.sendRequest(.GET, "/ministry")
+            let html = response.body.string
+            #expect(response.status == .ok)
+            #expect(response.headers.first(name: "Set-Cookie") == nil)
+            #expect(html.contains("Standing orders"))
+            #expect(!html.contains("Latest case"))
+            #expect(!html.contains("<form"))
+            #expect(html.contains("fictional institution"))
+            for term in ["Minister of Useless Affairs", "Deputy Minister", "The Citizens", "OpenRouter",
+                         "Tavily", "Fly Sprites", "SQLite", "Vapor", "National Archives", "GitHub Actions",
+                         "DailyCycle", "TopicSelection", "PublicConsultations", "ConsultationInvestigations",
+                         "Directorate of Investigations", "Decrees", "Treasury"] {
+                #expect(html.contains(term), "Missing directory entry for \(term)")
+            }
+            let directory = MinistryDirectory()
+            let offices = directory.appointments + directory.procedure + directory.services
+            #expect(html.components(separatedBy: "<details class=\"office\">").count == offices.count + 1)
+            for office in offices { #expect(html.contains("<summary>\(office.title)</summary>")) }
+            let post = try await client.sendRequest(.POST, "/ministry")
+            #expect(post.status == .notFound || post.status == .methodNotAllowed)
+            #expect(try await InvestigationRecord.query(on: app.db).count() == 0)
+            #expect(try await TreasuryEntryRecord.query(on: app.db).count() == 0)
+            #expect(try await TopicRecord.query(on: app.db).count() == 0)
+        }
+    }
+
+    @Test func onlyClosedBallotsSupplyFigures() async throws {
+        try await withApp(configure: prepare) { app in
+            let record = ConsultationRecord()
+            record.id = 42
+            record.poll = try Consultation(
+                day: 42, options: [.init(id: 1, question: "A?"), .init(id: 2, question: "B?")],
+                now: 100, duration: 60
+            )
+            record.signingKey = Data(repeating: 0, count: 32)
+            try await record.create(on: app.db)
+            let reader = FluentClosedBallotReader(database: app.db)
+            #expect(try await reader.result(day: 42, at: Date(timeIntervalSince1970: 159)) == nil)
+            let result = try await reader.result(day: 42, at: Date(timeIntervalSince1970: 160))
+            #expect(result?.accepted == 0)
+            #expect(result?.matters == 2)
+        }
+    }
+
+    @Test func olderWithheldDecisionHasNoInventedJournalOrBallot() {
+        let file = MinistryCase(day: 42, question: "A?", ballot: nil, sources: 2,
+                                outcome: .withheld, commitments: nil)
+        let model = MinistryViewModel(file)
+        #expect(!model.hasReport)
+        #expect(model.figures.map(\.label) == ["Sources examined"])
+        #expect(model.figures.map(\.value) == ["2"])
+    }
+}

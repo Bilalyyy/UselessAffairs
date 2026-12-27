@@ -1,17 +1,10 @@
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Register of Decrees — Ministry of Useless Affairs</title>
-  <link rel="stylesheet" href="/assets/decrees/register.css">
-</head>
-<body>
-  <header>Ministry of Useless Affairs</header>
-  <main>
+#extend("Shared/layout"):
+  #export("title", "Register of Decrees")
+  #export("head"):
+    <link rel="stylesheet" href="/assets/decrees/register.css">
+  #endexport
+  #export("content"):
     <h1>Register of Decrees</h1>
-    <p><a href="/consultations">Public consultations and electoral integrity reports</a></p>
-    <p><a href="/treasury">Treasury and public expenditure</a></p>
     #if(isEmpty):
       <p>No decrees have been published.</p>
     #else:
@@ -68,7 +61,5 @@
         </article>
       #endfor
     #endif
-  </main>
-  <footer>The Ministry of Useless Affairs is a fictional institution created for satire.</footer>
-</body>
-</html>
+  #endexport
+#endextend

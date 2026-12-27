@@ -132,6 +132,12 @@ struct TreasuryTests {
             entry.number = 1
             entry.amount = 2_345
             try await entry.create(on: app.db)
+            let treasury = FluentTreasury(database: app.db)
+            let totals = try await treasury.expenditures(for: [entry.investigationID])
+            let recorded = try #require(totals[entry.investigationID])
+            #expect(recorded.searches == 1)
+            #expect(recorded.deliberations == 0)
+            #expect(recorded.total == 2_345)
             let client = try app.testing()
             try await client.test(.GET, "/treasury", afterResponse: { response async in
                 let html = response.body.string

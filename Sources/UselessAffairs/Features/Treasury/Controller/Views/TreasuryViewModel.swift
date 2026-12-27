@@ -1,6 +1,8 @@
 import Foundation
 
 struct TreasuryViewModel: Encodable, Sendable {
+    let navigation = SiteSection.treasury.navigation
+
     struct Line: Encodable, Sendable {
         let service: String
         let rate: String

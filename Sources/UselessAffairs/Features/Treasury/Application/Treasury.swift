@@ -28,17 +28,24 @@ struct TreasuryEntry: Sendable, Equatable {
 struct CaseExpenditure: Sendable, Equatable {
     // A phase that predates the journal has no recorded amount.
     private var amounts: [ExpenditurePhase: Int] = [:]
+    private(set) var deliberations = 0
+    private(set) var searches = 0
     var selection: Int? { amounts[.selection] }
     var investigation: Int? { amounts[.investigation] }
     var total: Int { amounts.values.reduce(0, +) }
 
     init(_ entries: [TreasuryEntry] = []) {
         for entry in entries {
-            add(entry.amount, to: entry.phase)
+            add(entry.amount, for: entry.resource, to: entry.phase)
         }
     }
 
-    mutating func add(_ amount: Int, to phase: ExpenditurePhase) {
+    mutating func add(_ amount: Int, for resource: TreasuryResource, to phase: ExpenditurePhase) {
+        // Count reservations directly. Historical tariffs can differ from today's rates.
+        switch resource {
+        case .deliberation: deliberations += 1
+        case .search: searches += 1
+        }
         amounts[phase, default: 0] += amount
     }
 }

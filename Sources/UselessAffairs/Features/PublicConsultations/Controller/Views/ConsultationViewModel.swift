@@ -1,6 +1,8 @@
 import Foundation
 
 struct ConsultationViewModel: Encodable {
+    let navigation = SiteSection.consultations.navigation
+
     struct Option: Encodable {
         let id: Int
         let question: String

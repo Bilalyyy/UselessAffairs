@@ -1,0 +1,7 @@
+<li>
+  <details class="office">
+    <summary>#(office.title)</summary>
+    <div>#(office.designation)</div>
+  </details>
+  <p>#(office.duty)</p>
+</li>

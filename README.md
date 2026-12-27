@@ -18,6 +18,12 @@ Open [the register](http://127.0.0.1:8080/). Apply pending migrations before sta
 
 Run `swift test` to exercise the register and investigation recovery against isolated SQLite databases. Tests require no external services or credentials.
 
+## The Ministry
+
+[The Ministry](http://127.0.0.1:8080/ministry) describes the appointments, rules of procedure and standing services. Hover over an office or select it with a pointer, touch or keyboard to inspect its technical designation. Model appointments illustrate a possible configuration. The page does not attribute a decree to a particular model.
+
+The latest published case links to its decree and electoral report. The figures come from the same case, even when a newer ballot has opened. Before the first publication, the page presents the standing limits for proposals, ballot places and research.
+
 ## Treasury
 
 The [monthly statement](http://127.0.0.1:8080/treasury) reports authorized and committed amounts in Ministerial Dollars (M$), the Ministry’s internal unit of account. Each model reservation commits M$ 1,000 and each search reservation commits M$ 2,500. The monthly ceiling reflects the daily model allowance and the maximum included research allocation after reserves. Actual availability depends on current quotas.

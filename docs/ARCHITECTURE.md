@@ -102,6 +102,14 @@ The scheduled worker publishes only completed consultation cases. For a debate, 
 
 The worker writes an immutable public snapshot and removes the schedule entry in one SQLite transaction. The unique reference `MUA-DEC-<selection day>` makes retries idempotent. A conflicting publication or a missing justification leaves the case queued for review. No publication is inferred from an older journal without reasons. The register reads published snapshots, attaches recorded commitments in one batch and retains support for earlier title-only entries.
 
+## Ministry directory
+
+The shared Leaf layout provides primary navigation, a skip link and the institutional disclosure. A small script enables the compact menu on narrow screens. Without JavaScript all destinations remain available and native disclosure controls still reveal office designations.
+
+All four sections share a content security policy that permits local styles and scripts. Only consultations permit form submissions, restricted to the same origin. Only the Ministry page loads local images.
+
+The directory at `/ministry` reads one published decree. Its reference must match the snapshot before the selection day can identify a closed ballot and a Treasury statement. The ballot query omits the signing key. The Treasury supplies totals and reservation counts without exposing individual entries. A missing journal or report leaves those figures absent. Model names in the directory are examples and do not come from private deployment configuration. Viewing the directory cannot wake an investigation or invoke an external service.
+
 ## Treasury
 
 The shared research budget authorizes work. The Treasury records the corresponding commitments using a fixed schedule of whole Ministerial Dollars (M$). It cannot grant access to a service or extend a quota. A deliberation slot costs M$ 1,000 and a documentary search costs M$ 2,500. Token settlement, elapsed time, hosting, quota observations and offline actions have no separate tariff. Provider billing remains independent.

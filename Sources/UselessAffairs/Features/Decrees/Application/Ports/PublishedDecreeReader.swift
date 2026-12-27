@@ -1,8 +1,17 @@
 struct PublishedDecree: Sendable, Equatable {
     let reference: String
     let title: String
-    var content: Decree? = nil
-    var expenditure: CaseExpenditure? = nil
+    let content: Decree?
+    var expenditure: CaseExpenditure?
+
+    static func reference(for day: Int) -> String { "MUA-DEC-\(day)" }
+
+    init(reference: String, title: String, content: Decree?) {
+        self.reference = reference
+        self.title = title
+        // Keep a title-only listing if the snapshot would link to a different case.
+        self.content = content.flatMap { reference == Self.reference(for: $0.day) ? $0 : nil }
+    }
 
     var investigationID: String? { content.map { Investigation.id(forConsultation: $0.day) } }
 }

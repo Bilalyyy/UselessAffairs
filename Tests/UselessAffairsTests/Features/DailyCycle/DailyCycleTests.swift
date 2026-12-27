@@ -5,7 +5,8 @@ import VaporTesting
 @testable import UselessAffairs
 
 struct DailyCycleTests {
-    private let day = 21_000
+    // The HTTP views use the wall clock. Keep the simulated election in the past.
+    private let day = 20_000
     private var start: TimeInterval { Double(day * 86_400 + 3_600) }
 
     private struct Desk: EditorialDesk {
@@ -149,6 +150,21 @@ struct DailyCycleTests {
                 #expect(html.contains("Total recorded · M$ 15,000"))
                 #expect(!html.contains("consultation-\(day)"))
             })
+            // The Ministry page must follow the issued decree, not tomorrow's open ballot.
+            let directory = try await app.testing().sendRequest(.GET, "/ministry")
+            let html = directory.body.string
+            #expect(directory.status == .ok)
+            #expect(html.contains("href=\"/#MUA-DEC-\(day)\""))
+            #expect(html.contains("href=\"/consultations/\(day)\""))
+            #expect(html.contains(choice.question))
+            #expect(html.contains("M$ 15,000"))
+            #expect(html.contains("Sources cited</dt><dd>2"))
+            #expect(html.contains("Ballots accepted</dt><dd>1"))
+            #expect(html.contains("Deliberations reserved</dt><dd>5"))
+            #expect(html.contains("Searches reserved</dt><dd>4"))
+            #expect(!html.contains("M$ 10,500"))
+            #expect(!html.contains("clock drift"))
+            #expect(!html.contains("name=\"token\""))
         }
     }
 

@@ -1,16 +1,10 @@
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <script defer src="/assets/consultations/clock.js"></script>
-  <title>Public consultations — Ministry of Useless Affairs</title>
-  <link rel="stylesheet" href="/assets/decrees/register.css">
-  <link rel="stylesheet" href="/assets/consultations/ballot.css">
-</head>
-<body>
-  <header>Ministry of Useless Affairs <a href="/">Register of Decrees</a></header>
-  <main>
+#extend("Shared/layout"):
+  #export("title", "Public consultations")
+  #export("head"):
+    <script defer src="/assets/consultations/clock.js"></script>
+    <link rel="stylesheet" href="/assets/consultations/ballot.css">
+  #endexport
+  #export("content"):
     #if(day):
       <p class="reference">Office of Electoral Integrity · Consultation No. #(day)</p>
       #if(winner):
@@ -91,7 +85,5 @@
         #endfor
       </nav>
     #endif
-  </main>
-  <footer>The Ministry of Useless Affairs is a fictional institution created for satire.</footer>
-</body>
-</html>
+  #endexport
+#endextend

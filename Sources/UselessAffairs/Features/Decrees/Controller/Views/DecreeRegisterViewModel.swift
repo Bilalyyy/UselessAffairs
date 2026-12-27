@@ -1,6 +1,8 @@
 import Foundation
 
 struct DecreeRegisterViewModel: Encodable, Sendable {
+    let navigation = SiteSection.decrees.navigation
+
     struct Entry: Encodable, Sendable {
         let reference: String
         let title: String

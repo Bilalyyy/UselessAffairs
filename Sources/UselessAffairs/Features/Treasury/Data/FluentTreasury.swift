@@ -32,11 +32,11 @@ struct FluentTreasury: TreasuryJournal, CaseExpenditureReader, MonthlyExpenditur
         guard !investigationIDs.isEmpty else { return [:] }
         let rows = try await TreasuryEntryRecord.query(on: database)
             .filter(\.$investigationID ~~ investigationIDs)
-            .field(\.$investigationID).field(\.$phase).field(\.$amount)
+            .field(\.$investigationID).field(\.$phase).field(\.$resource).field(\.$amount)
             .all()
         var totals: [String: CaseExpenditure] = [:]
         for row in rows {
-            totals[row.investigationID, default: CaseExpenditure()].add(row.amount, to: row.phase)
+            totals[row.investigationID, default: CaseExpenditure()].add(row.amount, for: row.resource, to: row.phase)
         }
         return totals
     }

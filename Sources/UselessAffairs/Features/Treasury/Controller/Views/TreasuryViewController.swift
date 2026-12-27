@@ -7,8 +7,8 @@ struct TreasuryViewController: RouteCollection, Sendable {
         routes.get("treasury", use: index)
     }
 
-    private func index(_ request: Request) async throws -> View {
+    private func index(_ request: Request) async throws -> Response {
         let statement = try await readStatement(at: Date())
-        return try await request.view.render("Treasury/index", TreasuryViewModel(statement))
+        return try await request.renderPage("Treasury/index", TreasuryViewModel(statement))
     }
 }
