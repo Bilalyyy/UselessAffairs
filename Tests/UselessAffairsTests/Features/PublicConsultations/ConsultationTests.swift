@@ -51,6 +51,24 @@ struct ConsultationTests {
         #expect(throws: ConsultationError.closed) { try poll.cast(5, duplicate: false, at: 160) }
     }
 
+    @Test func recommendationsOnlyExplainADifferentOutcomeAndDatesUseUTC() throws {
+        var poll = try Consultation(day: 1, options: options, now: 86_370, duration: 60)
+        let live = ConsultationViewModel(poll: poll, now: 86_380, token: nil, voted: false, archive: [])
+        #expect(live.openedOn == "1970-01-01 23:59")
+        #expect(live.closedOn == "1970-01-02 00:00")
+        #expect(live.deadline == "1970-01-02T00:00:30Z")
+        #expect(live.seconds == 50)
+        #expect(live.recommendation == nil)
+        let abstention = ConsultationViewModel(poll: poll, now: poll.closes, token: nil, voted: false, archive: [])
+        #expect(abstention.recommendation == nil)
+        _ = try poll.cast(2, duplicate: false, at: 86_390)
+        let other = ConsultationViewModel(poll: poll, now: poll.closes, token: nil, voted: false, archive: [])
+        #expect(other.recommendation == options.first?.question)
+        _ = try poll.cast(7, duplicate: false, at: 86_395)
+        let tied = ConsultationViewModel(poll: poll, now: poll.closes, token: nil, voted: false, archive: [])
+        #expect(tied.recommendation == nil)
+    }
+
     @Test func sensitivityUsesActualDistributionAndPreservesAllVotes() throws {
         var poll = try Consultation(day: 1, options: options, now: 0, duration: 60)
         _ = try poll.cast(7, duplicate: false, at: 0)
@@ -163,6 +181,10 @@ struct ConsultationTests {
             #expect(html.contains("Second and final candidacy · Consultation No. 20990"))
             #expect(!html.contains("secret query"))
             #expect(!html.contains("Official count"))
+            #expect(html.contains("Closing time ·"))
+            #expect(html.contains("data-seconds="))
+            #expect(!html.contains("Case status"))
+            #expect(!html.contains("Prior ministerial recommendation"))
             #expect(html.components(separatedBy: "type=\"radio\"").count == 4)
             #expect(html.contains("href=\"/legal#cookies\""))
             let formEnd = try #require(html.range(of: "</form>"))
@@ -205,6 +227,50 @@ struct ConsultationTests {
         }
     }
 
+    @Test func reportDistinguishesPendingFromActiveWorkWithoutDisclosingPrivateData() async throws {
+        try await withApp(configure: prepare) { app in
+            try await seed(app.db)
+            let store = FluentConsultations(database: app.db, now: { 100 })
+            _ = try await store.open(day: 21000, policy: .init(duration: "60"))
+            _ = try await store.vote(day: 21000, candidate: 2, marker: "citizen")
+            let client = try app.testing()
+            let queued = try await client.sendRequest(.GET, "/consultations")
+            #expect(queued.body.string.contains("Awaiting referral"))
+            #expect(!queued.body.string.contains("Prior ministerial recommendation"))
+            #expect(queued.body.string.contains("Opened ·"))
+            #expect(queued.body.string.contains(">1970-01-01 00:02</time> (UTC)"))
+            #expect(try await InvestigationRecord.query(on: app.db).count() == 0)
+
+            let record = InvestigationRecord()
+            record.id = Investigation.id(forConsultation: 21000)
+            record.snapshot = .sample
+            record.progress = .pending
+            record.leaseToken = "private lease"
+            record.leaseUntil = Date().timeIntervalSince1970 + 300
+            try await record.create(on: app.db)
+            let active = try await client.sendRequest(.GET, "/consultations/21000")
+            #expect(active.body.string.contains("Under examination by the Directorate"))
+            #expect(!active.body.string.contains("private lease"))
+            #expect(!active.body.string.contains(record.snapshot.question))
+            #expect(!active.body.string.contains("Read decree"))
+            record.leaseUntil = 0
+            try await record.update(on: app.db)
+            let pending = try await client.sendRequest(.GET, "/consultations")
+            #expect(pending.body.string.contains("Examination adjourned pending the next sitting"))
+            #expect(!pending.body.string.contains("Under examination"))
+            #expect(try await ConsultationSchedule.find(21000, on: app.db)?.nextAttempt == 160)
+            #expect(try await TreasuryEntryRecord.query(on: app.db).count() == 0)
+            #expect(try await PublishedDecreeRecord.query(on: app.db).count() == 0)
+
+            // A historical poll with no referral or decree must not imply ongoing work.
+            try await ConsultationSchedule.query(on: app.db).delete()
+            let historical = try await client.sendRequest(.GET, "/consultations/21000")
+            #expect(historical.status == .ok)
+            #expect(historical.body.string.contains("Official count"))
+            #expect(!historical.body.string.contains("Case status"))
+        }
+    }
+
     @Test func reportAppearsAfterClosureWithoutWritingOnRead() async throws {
         try await withApp(configure: prepare) { app in
             try await seed(app.db)
@@ -214,6 +280,10 @@ struct ConsultationTests {
             let page = try await app.testing().sendRequest(.GET, "/consultations/21000")
             #expect(page.body.string.contains("Electoral integrity report"))
             #expect(page.body.string.contains("Highest number of valid ballots"))
+            #expect(page.body.string.contains("Prior ministerial recommendation — C"))
+            #expect(page.body.string.contains("Awaiting referral to the Directorate of Investigations"))
+            #expect(page.body.string.contains(">1970-01-02 00:01</time> (UTC)"))
+            #expect(page.body.string.contains(">1970-01-01 00:01</time> (UTC)"))
             #expect(!page.body.string.contains("<form"))
             #expect(page.headers.first(name: "Set-Cookie") == nil)
         }

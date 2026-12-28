@@ -20,7 +20,8 @@ private func registerConsultations(_ app: Application) throws {
     registerDailyCommands(app, ballots: consultations)
     let secure = app.environment != .development && app.environment != .testing
     app.asyncCommands.use(OpenConsultationCommand(open: consultations.open), as: "consult")
-    try app.register(collection: ConsultationViewController(reader: consultations, secure: secure))
+    let cases = FluentConsultationCaseReader(database: app.db)
+    try app.register(collection: ConsultationViewController(reader: consultations, cases: cases, secure: secure))
     try app.register(collection: VoteActionController(reader: consultations, writer: consultations, secure: secure))
 }
 

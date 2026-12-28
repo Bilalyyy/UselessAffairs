@@ -13,9 +13,25 @@
           <h2>Selected matter</h2>
           <p class="matter">#(winner)</p>
           <p>#(reason).</p>
-          <p>Prior ministerial recommendation — #(recommendation)</p>
+          #if(recommendation):
+            <p>Prior ministerial recommendation — #(recommendation)</p>
+          #endif
+          #if(caseStatus):
+            <p class="case-status">
+              <strong>Case status</strong>
+              <span>#(caseStatus)</span>
+              #if(decreeLink):
+                <a href="#(decreeLink)">Read decree #(decreeReference)</a>
+              #endif
+            </p>
+          #endif
         </section>
-        <p class="dates">Opened #(opens) · Closed #(closes)</p>
+        <p class="dates">
+          #if(openedOn):
+            <span>Opened · <time datetime="#(opening)">#(openedOn)</time> (UTC)</span>
+          #endif
+          <span>Closed · <time datetime="#(deadline)">#(closedOn)</time> (UTC)</span>
+        </p>
         <table>
           <caption>Official count</caption>
           <thead><tr><th scope="col">Matter</th><th scope="col">Votes</th><th scope="col">Flagged</th></tr></thead>
@@ -51,7 +67,7 @@
         The number of distinct individuals cannot be established.</p>
       #else:
         <h1>Public consultation</h1>
-        <p class="dates">Closing time · <time datetime="#(closes)">#(closes)</time> (UTC)
+        <p class="dates"><span>Closing time · <time datetime="#(deadline)">#(closedOn)</time> (UTC)</span>
           <span class="timer" data-seconds="#(seconds)" data-day="#(day)"></span>
         </p>
         #if(voted):

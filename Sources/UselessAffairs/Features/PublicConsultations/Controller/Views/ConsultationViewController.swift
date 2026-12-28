@@ -2,6 +2,7 @@ import Vapor
 
 struct ConsultationViewController: RouteCollection, Sendable {
     let reader: any ConsultationReader
+    let cases: any ConsultationCaseReader
     let secure: Bool
 
     func boot(routes: any RoutesBuilder) throws {
@@ -24,7 +25,13 @@ struct ConsultationViewController: RouteCollection, Sendable {
             identity = voter
         }
         let archive = try await reader.archive().filter { $0 != snapshot?.poll.day }
-        let model = ConsultationViewModel(poll: snapshot?.poll, now: now, token: identity?.token, voted: voted, archive: archive)
+        var status: ConsultationCaseStatus?
+        if let poll = snapshot?.poll, now >= poll.closes {
+            status = try await cases.status(for: poll.day, at: now)
+        }
+        let model = ConsultationViewModel(
+            poll: snapshot?.poll, now: now, token: identity?.token, voted: voted, archive: archive, status: status
+        )
         let response = try await request.renderPage("PublicConsultations/index", model, allowing: .forms)
         response.headers.replaceOrAdd(name: .cacheControl, value: "private, no-store")
         // Lax preserves the credential on top-level links from other sites.

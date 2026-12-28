@@ -1,7 +1,10 @@
 .dates, .reference, .notice, main nav { font: .94rem/1.6 system-ui, sans-serif; }
 .reference { color: #73501e; text-transform: uppercase; letter-spacing: .08em; margin-top: 0; }
 .admission { display: block; margin-top: .45rem; color: #73501e; font: 600 .875rem/1.5 system-ui, sans-serif; }
-.dates { border-block: 1px solid #a6afb5; padding: .9rem 0; }
+.dates { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .3rem 1rem; border-block: 1px solid #a6afb5; padding: .9rem 0; }
+.case-status { display: flex; flex-wrap: wrap; gap: .25rem 1rem; align-items: baseline; border-top: 1px solid #c7bda4; padding-top: .85rem; font: .95rem/1.55 system-ui, sans-serif; }
+.case-status strong { color: #73501e; }
+.case-status a { margin-inline-start: auto; font-weight: 600; }
 section { padding: .3rem 1.5rem; border-left: 4px solid #987337; background: #f2efe6; }
 section h2 { margin-top: 1rem; }
 h2, main nav { margin-top: 2.5rem; }
@@ -19,5 +22,12 @@ tbody th { font-weight: normal; }
 dl { display: grid; grid-template-columns: 1fr auto; }
 dt, dd { padding: .55rem 0; border-bottom: 1px solid #a6afb5; margin: 0; border-top: 0; }
 main nav a { display: inline-block; padding: .5rem 1rem .5rem 0; }
-@media (max-width: 32rem) { table { font-size: .9rem; } label { padding: .9rem; } }
+@media (max-width: 32rem) {
+  table { font-size: .9rem; }
+  label { padding: .9rem; }
+  section { padding-inline: 1rem; }
+  .case-status { display: grid; }
+  .case-status a { margin-inline-start: 0; }
+  tbody th, .matter, .entry span, label span { overflow-wrap: anywhere; }
+}
 .timer { display: block; font-weight: 650; font-variant-numeric: tabular-nums; }

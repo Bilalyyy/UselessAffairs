@@ -12,9 +12,19 @@ struct ConsultationViewModel: Encodable {
         let flagged: Int?
     }
 
+    private static let utcMinute = Date.VerbatimFormatStyle(
+        format: "\(year: .defaultDigits)-\(month: .twoDigits)-\(day: .twoDigits) \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits)",
+        locale: Locale(identifier: "en_US_POSIX"), timeZone: .gmt, calendar: Calendar(identifier: .iso8601)
+    )
+
     let day: Int?
-    let opens: String?
-    let closes: String?
+    let opening: String?
+    let openedOn: String?
+    let closedOn: String?
+    let deadline: String?
+    let caseStatus: String?
+    let decreeLink: String?
+    let decreeReference: String?
     let seconds: Int?
     let rejected: Int?
     let token: String?
@@ -34,13 +44,18 @@ struct ConsultationViewModel: Encodable {
     let margin: Int?
     let sensitivity: String?
 
-    init(poll: Consultation?, now: TimeInterval, token: String?, voted: Bool, archive: [Int]) {
+    init(poll: Consultation?, now: TimeInterval, token: String?, voted: Bool, archive: [Int],
+         status: ConsultationCaseStatus? = nil) {
         day = poll?.day
         self.token = token
         self.voted = voted
         self.archive = archive
-        opens = poll.map { Date(timeIntervalSince1970: $0.opens).ISO8601Format() }
-        closes = poll.map { Date(timeIntervalSince1970: $0.closes).ISO8601Format() }
+        let start = poll.map { Date(timeIntervalSince1970: $0.opens) }
+        let end = poll.map { Date(timeIntervalSince1970: $0.closes) }
+        opening = start?.ISO8601Format()
+        deadline = end?.ISO8601Format()
+        openedOn = start == end ? nil : start?.formatted(Self.utcMinute)
+        closedOn = end?.formatted(Self.utcMinute)
         seconds = poll.map { Int(max(0, $0.closes - now).rounded(.up)) }
         let report = poll?.report(at: now)
         let routes = poll?.options.compactMap(\.admission) ?? []
@@ -61,7 +76,27 @@ struct ConsultationViewModel: Encodable {
                           flagged: report == nil ? nil : poll?.flagged[option.id, default: 0])
         }
         winner = report?.winner.question
-        recommendation = report == nil ? nil : poll?.options.first?.question
+        if let report, let first = poll?.options.first, first.id != report.winner.id {
+            recommendation = first.question
+        } else {
+            recommendation = nil
+        }
+        let disposition = report == nil ? nil : status
+        caseStatus = switch disposition {
+        case .awaitingReferral: "Awaiting referral to the Directorate of Investigations"
+        case .underExamination: "Under examination by the Directorate of Investigations"
+        case .pending: "Examination adjourned pending the next sitting"
+        case .published: "Decree published"
+        case nil: nil
+        }
+        if case .published(let id) = disposition, let day {
+            let reference = PublishedDecree.reference(for: day)
+            decreeReference = reference
+            decreeLink = SiteSection.register(through: id) + "#" + reference
+        } else {
+            decreeReference = nil
+            decreeLink = nil
+        }
         reason = report?.reason
         accepted = report?.accepted
         duplicates = report == nil ? nil : poll?.duplicates
