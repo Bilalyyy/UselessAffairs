@@ -311,6 +311,7 @@ extension ConsultationTests {
             app.migrations.add(CreateConsultations())
             app.migrations.add(CreateConsultationSchedule())
             app.migrations.add(CreateCivicCharges())
+            app.migrations.add(CreatePublicCommunications())
             try await app.autoMigrate()
         }
         let cookie = try await withApp(configure: prepareDatabase) { app in
@@ -329,6 +330,8 @@ extension ConsultationTests {
             #expect(voter.cookie == cookie)
             #expect(try await store.vote(day: 21000, candidate: 2, marker: voter.marker) == .duplicate)
             let after = try #require(try await store.read(day: nil))
+            let pending = try await FluentCommunicationOutbox(database: app.db).pending(at: 30)
+            #expect(pending == [.opening(day: 21000)])
             #expect(after.poll.closes == 70)
             #expect(after.poll.report(at: 70)?.winner.id == 1)
             #expect(try await CivicChargeRecord.query(on: app.db).count() == 1)

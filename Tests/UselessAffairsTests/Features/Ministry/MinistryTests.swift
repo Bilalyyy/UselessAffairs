@@ -118,7 +118,8 @@ struct MinistryTests {
                          "Tavily", "Fly Sprites", "SQLite", "Vapor", "National Archives", "GitHub Actions",
                          "DailyCycle", "TopicSelection", "PublicConsultations", "ConsultationInvestigations",
                          "Founding Commission", "Office of Rejected Affairs Appeals", "National Reserve of Unresolved Affairs",
-                         "Directorate of Investigations", "Decrees", "Treasury"] {
+                         "Directorate of Investigations", "Decrees", "Treasury",
+                         "Office of Public Communications", "Buffer", "LinkedIn"] {
                 #expect(html.contains(term), "Missing directory entry for \(term)")
             }
             let directory = MinistryDirectory()

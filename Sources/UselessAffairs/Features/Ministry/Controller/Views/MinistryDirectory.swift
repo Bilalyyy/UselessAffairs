@@ -75,6 +75,11 @@ struct MinistryDirectory: Encodable, Sendable {
             title: "Office of Official Publications",
             designation: "Decrees",
             duty: "Checks the record and citation references before entering the determination, its reasons and sources in the Register. Each consultation may give rise to one decree."
+        ),
+        .init(
+            title: "Office of Public Communications",
+            designation: "PublicCommunications · Buffer · LinkedIn",
+            duty: "Ensures that matters of no public interest receive the widest possible public attention. Drafts a notice for each ballot and decree for the Minister’s approval."
         )
     ]
 

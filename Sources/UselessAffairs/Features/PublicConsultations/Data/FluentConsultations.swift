@@ -84,6 +84,7 @@ struct FluentConsultations: ConsultationReader, BallotWriter, DailyBallots {
             }
             try await ConsultationSchedule.enqueue(row.poll, on: db)
             if row.poll.isOpen(at: timestamp) {
+                try await FluentCommunicationOutbox.enqueue(.opening(day: day), until: deadline, on: db)
                 try await FluentTreasury(database: db).post(
                     .opening, for: Investigation.id(forConsultation: day), at: Date(timeIntervalSince1970: timestamp)
                 )

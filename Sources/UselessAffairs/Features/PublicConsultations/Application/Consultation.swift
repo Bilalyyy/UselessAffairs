@@ -168,6 +168,11 @@ struct ConsultationListing: Sendable {
     }
 }
 
+/// Scheduling and communications need the latest poll without its signing key.
+protocol LatestBallotReader: Sendable {
+    func latestPoll() async throws -> Consultation?
+}
+
 protocol ConsultationReader: Sendable {
     func read(day: Int?) async throws -> ConsultationSnapshot?
     func participated(_ marker: String) async throws -> Bool

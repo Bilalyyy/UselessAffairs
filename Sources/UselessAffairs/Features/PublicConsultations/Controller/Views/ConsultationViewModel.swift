@@ -61,7 +61,7 @@ struct ConsultationViewModel: Encodable {
                 description: report == nil
                     ? "Vote on the matters submitted to the Ministry. Voting closes on \(closedOn) UTC."
                     : "Read the official count and electoral integrity report for \(number), including the selected matter and recorded irregularities.",
-                path: SiteSection.consultation(poll.day)
+                path: PublicRecordPath.consultation(poll.day)
             )
         } else {
             metadata = PageMetadata(
@@ -103,7 +103,7 @@ struct ConsultationViewModel: Encodable {
         if case .published(let id) = disposition, let day {
             let reference = PublishedDecree.reference(for: day)
             decreeReference = reference
-            decreeLink = SiteSection.decree(id)
+            decreeLink = PublicRecordPath.decree(id)
         } else {
             decreeReference = nil
             decreeLink = nil
@@ -147,7 +147,7 @@ private extension RegisterCard {
         }
         self.init(
             reference: "Consultation No. \(listing.day)", title: title,
-            path: SiteSection.consultation(listing.day), action: action, status: status,
+            path: PublicRecordPath.consultation(listing.day), action: action, status: status,
             dateLabel: dateLabel, date: Date(timeIntervalSince1970: listing.closes)
         )
     }

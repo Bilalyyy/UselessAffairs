@@ -11,4 +11,20 @@ case "$1" in ""|-*) exit 64 ;; esac
 MUA_SPRITE_DISCOVERY=$(sprite-env connectors find openrouter 2>/dev/null) || MUA_SPRITE_DISCOVERY=''
 MUA_TAVILY_DISCOVERY=$(sprite-env connectors find tavily 2>/dev/null) || MUA_TAVILY_DISCOVERY=''
 export MUA_SPRITE_DISCOVERY MUA_TAVILY_DISCOVERY
-exec "${MUA_EXECUTABLE:-./UselessAffairs}" daily-cycle --openrouter "$1"
+binary=${MUA_EXECUTABLE:-./UselessAffairs}
+if [ -z "${MUA_BUFFER_CHANNEL_ID:-}" ]; then
+    exec "$binary" daily-cycle --openrouter "$1"
+fi
+
+# Run communications separately, after the core work has released its leases.
+# A cycle can commit a decree before a later step fails. Preserve its exit status.
+status=0
+"$binary" daily-cycle --openrouter "$1" || status=$?
+unset MUA_SPRITE_DISCOVERY MUA_TAVILY_DISCOVERY
+if MUA_BUFFER_DISCOVERY=$(timeout 5 sprite-env connectors find api.buffer.com 2>/dev/null); then
+    export MUA_BUFFER_DISCOVERY
+    "$binary" draft-communications || echo "Communications deferred. Check Buffer and the draft journal." >&2
+else
+    echo "Communications deferred. Buffer discovery unavailable." >&2
+fi
+exit "$status"

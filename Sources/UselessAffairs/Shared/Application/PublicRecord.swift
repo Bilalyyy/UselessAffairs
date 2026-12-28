@@ -1,0 +1,18 @@
+import Foundation
+
+enum PublicRecordPath {
+    static func consultation(_ day: Int) -> String {
+        "/consultations/\(day)"
+    }
+
+    static func decree(_ publicationID: Int) -> String {
+        "/decrees/\(publicationID)"
+    }
+}
+
+extension Date.VerbatimFormatStyle {
+    static let utcMinute = Date.VerbatimFormatStyle(
+        format: "\(year: .defaultDigits)-\(month: .twoDigits)-\(day: .twoDigits) \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits)",
+        locale: Locale(identifier: "en_US_POSIX"), timeZone: .gmt, calendar: Calendar(identifier: .iso8601)
+    )
+}

@@ -41,6 +41,7 @@ let package = Package(
             name: "UselessAffairsTests",
             dependencies: [
                 .target(name: "UselessAffairs"),
+                .product(name: "NIOCore", package: "swift-nio"),
                 .product(name: "AsyncHTTPClient", package: "async-http-client"),
                 .product(name: "NIOHTTP1", package: "swift-nio"),
                 .product(name: "VaporTesting", package: "vapor"),

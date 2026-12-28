@@ -99,6 +99,27 @@ func registerDailyCommands(_ app: Application, ballots: any DailyBallots, policy
     app.asyncCommands.use(SelectTopicCommand(schedule: policy.schedule, makeSelection: makeSelection), as: "select-topic")
     app.asyncCommands.use(InvestigateDueCommand(worker: makeWorker), as: "investigate-due")
     app.asyncCommands.use(cycle, as: "daily-cycle")
+    registerCommunications(app, ballots: ballots)
+}
+
+private func registerCommunications(_ app: Application, ballots: any LatestBallotReader) {
+    let outbox = FluentCommunicationOutbox(database: app.db)
+    let register = ReadDecreeRegister(
+        reader: FluentPublishedDecreeReader(database: app.db), treasury: FluentTreasury(database: app.db)
+    )
+    let command = DraftCommunicationsCommand { [client = app.http.client.shared] in
+        guard let channel = Environment.get("MUA_BUFFER_CHANNEL_ID"),
+              let discovery = Environment.get("MUA_BUFFER_DISCOVERY") else {
+            throw CommunicationError.invalidConfiguration
+        }
+        let buffer = try BufferDraftDestination(
+            channelID: channel, discovery: discovery, transport: SpriteTransport(client: client)
+        )
+        return PrepareCommunications(
+            outbox: outbox, destination: buffer, ballots: ballots, register: register, origin: PublicOrigin.configured
+        )
+    }
+    app.asyncCommands.use(command, as: "draft-communications")
 }
 
 // Resolve connectors only when the selected command needs them. Offline

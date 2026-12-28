@@ -32,9 +32,9 @@ struct MinistryViewModel: Encodable, Sendable {
         } ?? []
         reference = latest?.reference
         // A saved link must still reach this decree after it leaves the first page.
-        decreeLink = latest.map { SiteSection.decree($0.publicationID) }
+        decreeLink = latest.map { PublicRecordPath.decree($0.publicationID) }
         question = latest?.question
-        reportLink = latest.flatMap { $0.ballot == nil ? nil : SiteSection.consultation($0.day) }
+        reportLink = latest.flatMap { $0.ballot == nil ? nil : PublicRecordPath.consultation($0.day) }
         guard let latest else {
             figures = [
                 Figure(label: "Proposals per round", value: String(TopicEdition.batchSize)),

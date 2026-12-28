@@ -12,7 +12,7 @@ struct DecreeViewModel: Encodable, Sendable {
         metadata = PageMetadata(
             "\(entry.title) · \(entry.reference)",
             description: entry.content?.decision ?? "Archived title and reference of \(entry.reference).",
-            path: SiteSection.decree(entry.publicationID), article: true
+            path: PublicRecordPath.decree(entry.publicationID), article: true
         )
         reference = entry.reference
         title = entry.title
@@ -49,7 +49,7 @@ struct DecreeViewModel: Encodable, Sendable {
         let sources: [Link]
 
         init(_ decree: Decree) {
-            consultation = SiteSection.consultation(decree.day)
+            consultation = PublicRecordPath.consultation(decree.day)
             issued = decree.issuedAt.ISO8601Format()
             issuedOn = decree.issuedAt.formatted(Date.VerbatimFormatStyle.utcMinute)
             decision = decree.decision

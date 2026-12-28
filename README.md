@@ -20,6 +20,8 @@ Run `swift test` to exercise the register and investigation recovery against iso
 
 Run `node --test Tests/Frontend/*.test.mjs` with Node.js 20 or later to check the ballot countdown and the banner’s behavior across page loads, history navigation and storage failures. No npm packages are required.
 
+Run `sh Tests/Scripts/daily-cycle.sh` to exercise the launcher with local stand-ins for the Sprite and the application.
+
 ## Register of Decrees
 
 Select a card in [the register](http://127.0.0.1:8080/decrees) to read a decree at its permanent address, `/decrees/<publication-id>`. Each published case links to its electoral report. Use **Older** and **Newer** to browse the archive. The links preserve the publication order as it was when you started browsing. Select **Latest publications** to include any decrees issued since then.
@@ -187,6 +189,26 @@ flyctl sprites automations create -o "$FLY_ORG" "$MUA_SPRITE" investigate-due \
 ```
 
 This example checks every five minutes. The vote closes at the stored deadline even if the Sprite wakes later. The timeout covers selection and investigation in sequence. Idle checks use no model or search credits, although Sprite wakeups can consume compute time. To change the voting window, pass the consultation settings below as additional arguments to `/usr/bin/env` before the script path. Changes apply to future ballots.
+
+### Office of Public Communications
+
+The Office prepares English text drafts for a single LinkedIn Page. It has no switch to publish or schedule a post. Review drafts in Buffer, including the closing time, before sharing them. The Office leaves existing Buffer drafts untouched, even after a vote closes.
+
+1. Apply the migrations. New ballots and decrees record their notices in SQLite. The migration does not import older records.
+2. Configure a Fly Custom API connector for `https://api.buffer.com` using Bearer authentication, restricted to the intended Sprite. Keep the Buffer credential in Fly. The worker needs permission to read the selected channel and create posts. Buffer’s write permission also allows publishing, so restrict access to the connector.
+3. Set `MUA_BUFFER_CHANNEL_ID` in the **automation** environment to the Buffer channel ID of the intended LinkedIn Page. Use the Buffer ID, not the LinkedIn company number. Leaving it unset disables delivery. The worker never selects a channel by name or list position.
+4. Optionally pass `PUBLIC_SITE_ORIGIN` to the same automation for permanent links. Settings on the HTTP service are separate. Omit the origin while the site is private.
+
+`Scripts/daily-cycle` runs `draft-communications` after the main command. A separate worker-only run inside the Sprite can use the following commands. This creates real [Buffer drafts](https://developers.buffer.com/examples/create-draft-post.html) for pending, unexpired events.
+
+```sh
+export MUA_BUFFER_CHANNEL_ID="${MUA_BUFFER_CHANNEL_ID:?Set the Buffer channel ID first}"
+MUA_BUFFER_DISCOVERY=$(sprite-env connectors find api.buffer.com)
+export MUA_BUFFER_DISCOVERY
+VAPOR_ENV=production ./UselessAffairs draft-communications
+```
+
+Check the private `public_communications` ledger if the process stops during delivery. An unconfirmed `reserved` event may already have a draft in Buffer. Compare the consultation or decree reference in Buffer before taking any manual action. The worker will not resend it.
 
 ## Prepare a ballot manually
 

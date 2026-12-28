@@ -38,7 +38,7 @@ struct DecreeRegisterViewModel: Encodable, Sendable {
             let outcome = entry.content?.disposition ?? "Archive entry"
             let cost = entry.expenditure.map { " · " + ministerialAmount($0.total) } ?? ""
             return RegisterCard(
-                reference: entry.reference, title: entry.title, path: SiteSection.decree(entry.publicationID),
+                reference: entry.reference, title: entry.title, path: PublicRecordPath.decree(entry.publicationID),
                 action: entry.content == nil ? "View entry" : "Read decree",
                 status: outcome + cost, dateLabel: "Issued", date: entry.content?.issuedAt
             )

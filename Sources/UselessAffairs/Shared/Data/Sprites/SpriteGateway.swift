@@ -41,6 +41,16 @@ struct SpriteGateway: Sendable {
                     && access_policy?.allowed_endpoints == [SpriteGateway.chatPath]
             }
 
+            let base_api_url: String?
+
+            var isBufferAPI: Bool {
+                guard provider == "custom_api", upstream_host == "api.buffer.com",
+                      let info = provider_info, info.auth_method == "header",
+                      info.auth_header_prefix == "Bearer",
+                      let base = info.base_api_url, base == base_api_url else { return false }
+                return base == "https://api.buffer.com" || base == "https://api.buffer.com/"
+            }
+
             let gateway_base_url: String
             let usage_snippet: String?
         }
@@ -52,7 +62,7 @@ struct SpriteGateway: Sendable {
     let endpoint: String
     let provider: Provider
 
-    enum Provider: String { case openrouter, tavily }
+    enum Provider: String { case openrouter, tavily, buffer }
 
     init(discovery: String, provider: Provider = .openrouter) throws {
         self.provider = provider
@@ -60,7 +70,8 @@ struct SpriteGateway: Sendable {
               let result = try? JSONDecoder().decode(Discovery.self, from: Data(discovery.utf8)),
               result.match == "connected", let connector = result.connector,
               connector.provider == nil || connector.provider == provider.rawValue
-                || (provider == .openrouter && connector.isOpenRouterAPI) else {
+                || (provider == .openrouter && connector.isOpenRouterAPI)
+                || (provider == .buffer && connector.isBufferAPI) else {
             throw ConnectorError.connectorUnavailable
         }
 
@@ -81,6 +92,14 @@ struct SpriteGateway: Sendable {
 
         let root = base.hasSuffix("/") ? String(base.dropLast()) : base
         let customPath = "/v1/gateway/custom_api/"
+        if provider == .buffer {
+            guard connector.isBufferAPI, url.path.hasPrefix(customPath),
+                  url.path.dropFirst(customPath.count).wholeMatch(of: /[a-zA-Z0-9_-]+\/?/) != nil else {
+                throw ConnectorError.unsupportedGateway
+            }
+            endpoint = root
+            return
+        }
         if url.path.hasPrefix(customPath) || connector.provider == "custom_api" {
             guard connector.isOpenRouterAPI, url.path.hasPrefix(customPath),
                   url.path.count > customPath.count else {

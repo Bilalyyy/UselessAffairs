@@ -25,6 +25,8 @@ jobs:
           persist-credentials: false
       - name: Test locked dependencies on Linux
         run: swift test --disable-automatic-resolution --no-parallel -j 2
+      - name: Check the daily launcher with offline stand-ins
+        run: sh Tests/Scripts/daily-cycle.sh
       - name: Package the release and verify migrations on a disposable database
         shell: bash
         run: |

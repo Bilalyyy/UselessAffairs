@@ -5,14 +5,6 @@ enum SiteSection: String, CaseIterable, Sendable {
     case decrees = "/decrees"
     case treasury = "/treasury"
 
-    static func consultation(_ day: Int) -> String {
-        "\(consultations.rawValue)/\(day)"
-    }
-
-    static func decree(_ publicationID: Int) -> String {
-        "\(decrees.rawValue)/\(publicationID)"
-    }
-
     static func register(page: Int? = nil, through: Int? = nil) -> String {
         let parameters = [page.map { "page=\($0)" }, through.map { "through=\($0)" }].compactMap { $0 }
         guard !parameters.isEmpty else { return decrees.rawValue }

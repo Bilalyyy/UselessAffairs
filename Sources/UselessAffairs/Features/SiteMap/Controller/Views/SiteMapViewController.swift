@@ -20,8 +20,8 @@ struct SiteMapViewController: RouteCollection {
         var paths = ["/", "/decrees", "/treasury", "/legal"]
         // Once a ballot exists, /consultations is an alias for the latest day.
         if days.isEmpty { paths.append(SiteSection.consultations.rawValue) }
-        paths += days.map(SiteSection.consultation)
-        paths += publications.map(SiteSection.decree)
+        paths += days.map(PublicRecordPath.consultation)
+        paths += publications.map(PublicRecordPath.decree)
         // Only literal paths and integer IDs are used, never titles or query strings.
         let links = paths.map { path in
             "<url><loc>\(origin.value)\(path)</loc></url>"

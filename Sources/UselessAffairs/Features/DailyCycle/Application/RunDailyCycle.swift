@@ -1,8 +1,6 @@
 import Foundation
 
-/// A wake needs the most recent deadline, never the ballot signing key.
-protocol DailyBallots: Sendable {
-    func latestPoll() async throws -> Consultation?
+protocol DailyBallots: LatestBallotReader {
     func openToday(day: Int, policy: ConsultationPolicy) async throws -> Consultation
 }
 

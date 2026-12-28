@@ -308,6 +308,34 @@ struct DailyCycleTests {
         }
     }
 
+    @Test func publicCommunicationsFollowCommittedEventsWithoutBuyingMoreResearch() async throws {
+        try await withApp(configure: prepare) { app in
+            let policy = try ConsultationPolicy(firstDuration: "60")
+            let page = RecordingPage()
+            _ = try await cycle(app, at: start)(policy: policy)
+            let opening = await page.office(app, at: start)
+            #expect((try await opening()).drafted == 1)
+            #expect((try await opening()).drafted == 0)
+            _ = try await cycle(app, at: start + 60)(policy: policy)
+            let ledger = try #require(try await ResearchBudgetRecord.query(on: app.db).first()?.ledger)
+            let publication = await page.office(app, at: start + 61)
+            #expect((try await publication()).drafted == 1)
+            #expect((try await publication()).drafted == 0)
+            let drafts = await page.drafts
+            try #require(drafts.count == 2)
+            #expect(drafts[0].contains("/consultations/\(day)"))
+            #expect(drafts[1].contains("MUA-DEC-\(day)"))
+            #expect(drafts[1].contains("No further hour is granted."))
+            #expect(drafts[1].contains("/decrees/1"))
+            #expect(!drafts[1].contains("clock drift"))
+            let journal = try await FluentTreasury(database: app.db).journal(for: "consultation-\(day)")
+            #expect(drafts[1].contains(ministerialAmount(CaseExpenditure(journal).total)))
+            let after = try #require(try await ResearchBudgetRecord.query(on: app.db).first()?.ledger)
+            #expect(after.modelCallsToday == ledger.modelCallsToday)
+            #expect(after.searchesToday == ledger.searchesToday)
+        }
+    }
+
     @Test func concurrentWakesAndNoVotesKeepOneRecommendationAndOneDecree() async throws {
         try await withApp(configure: prepare) { app in
             let policy = try ConsultationPolicy(firstDuration: "60")
@@ -343,6 +371,8 @@ struct DailyCycleTests {
             _ = try await wake(policy: policy)
             #expect(try await ResearchBudgetRecord.query(on: app.db).first()?.ledger.modelCallsToday == before)
             #expect(try await PublishedDecreeRecord.query(on: app.db).count() == (qualifying == 3 ? 1 : 0))
+            let notices = try await FluentCommunicationOutbox(database: app.db).pending(at: start)
+            #expect(notices == (qualifying == 3 ? [.decree(publicationID: 1)] : []))
             #expect(try await ConsultationSchedule.query(on: app.db).count() == 0)
         }
     }

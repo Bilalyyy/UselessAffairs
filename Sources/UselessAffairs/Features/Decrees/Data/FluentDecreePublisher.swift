@@ -20,6 +20,10 @@ struct FluentDecreePublisher {
         row.title = item.seed.question
         row.content = content
         try await row.create(on: db)
+        // The daily bulletin should never replay a backlog of old decrees.
+        try await FluentCommunicationOutbox.enqueue(
+            .decree(publicationID: row.requireID()), until: date.timeIntervalSince1970 + 86_400, on: db
+        )
         try await FluentTreasury(database: db).post(.publication, for: item.seed.id, at: date)
     }
 }
