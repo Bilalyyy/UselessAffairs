@@ -1,12 +1,16 @@
 import Foundation
 
-struct BufferDraftDestination: DraftDestination {
+struct BufferDestination: CommunicationDestination {
     let channelID: String
     private let gateway: SpriteGateway
     private let transport: SpriteTransport
 
+    static func validChannelID(_ value: String) -> Bool {
+        value.wholeMatch(of: /[a-f0-9]{24}/) != nil
+    }
+
     init(channelID: String, discovery: String, transport: SpriteTransport) throws {
-        guard channelID.wholeMatch(of: /[a-f0-9]{24}/) != nil else {
+        guard Self.validChannelID(channelID) else {
             throw CommunicationError.invalidConfiguration
         }
         self.channelID = channelID
@@ -39,6 +43,8 @@ struct BufferDraftDestination: DraftDestination {
                 let status: String
                 let dueAt: String?
                 let sentAt: String?
+                let shareMode: String?
+                let schedulingType: String?
             }
             let post: Post?
         }
@@ -69,11 +75,33 @@ struct BufferDraftDestination: DraftDestination {
         }
         """
 
-    func saveDraft(_ text: String) async throws -> String {
-        let result: Creation = try await perform(Self.draftMutation, variables: ["channel": channelID, "text": text])
-        guard let post = result.createPost.post, post.status == "draft", post.channelId == channelID,
-              post.dueAt == nil, post.sentAt == nil,
-              post.id.wholeMatch(of: /[a-f0-9]{24}/) != nil else { throw CommunicationError.unconfirmedDraft }
+    private static let publishMutation = """
+        mutation PublishNotice($channel: ChannelId!, $text: String!) {
+          createPost(input: {
+            channelId: $channel, text: $text, schedulingType: automatic, mode: shareNow
+          }) {
+            ... on PostActionSuccess { post { id channelId status shareMode schedulingType } }
+          }
+        }
+        """
+
+    func deliver(_ text: String, mode: CommunicationMode) async throws -> String {
+        let mutation = mode == .draft ? Self.draftMutation : Self.publishMutation
+        let result: Creation = try await perform(mutation, variables: ["channel": channelID, "text": text])
+        guard let post = result.createPost.post, post.channelId == channelID,
+              post.id.wholeMatch(of: /[a-f0-9]{24}/) != nil else { throw CommunicationError.unconfirmedDelivery }
+        switch mode {
+        case .draft:
+            guard post.status == "draft", post.dueAt == nil, post.sentAt == nil else {
+                throw CommunicationError.unconfirmedDelivery
+            }
+        case .publish:
+            // Acceptance is asynchronous. Only LinkedIn can confirm final visibility.
+            guard post.shareMode == "shareNow", post.schedulingType == "automatic",
+                  ["scheduled", "sending", "sent"].contains(post.status) else {
+                throw CommunicationError.unconfirmedDelivery
+            }
+        }
         return post.id
     }
 

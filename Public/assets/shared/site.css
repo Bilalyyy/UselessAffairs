@@ -20,6 +20,7 @@ footer {
   border-top: 1px solid #a6afb5;
   padding-top: 1rem;
 }
+.footer-links { display: flex; flex-wrap: wrap; gap: 0 1.5rem; }
 footer a { display: inline-flex; align-items: center; min-height: 44px; }
 footer a[aria-current] { font-weight: 700; }
 a { color: #174e73; text-underline-offset: 0.16em; }

@@ -3,7 +3,9 @@ import Foundation
 
 struct FluentDecreePublisher {
     // The caller owns the transaction so publication and queue removal commit together.
-    static func publish(_ item: WinningCase, record: InvestigationRecord, at date: Date, on db: any Database) async throws {
+    static func publish(
+        _ item: WinningCase, record: InvestigationRecord, at date: Date, noticeTarget: NoticeTarget?, on db: any Database
+    ) async throws {
         guard record.snapshot == item.seed else { throw InvestigationError.invalidCheckpoint }
         let reference = PublishedDecree.reference(for: item.day)
         let existing = try await PublishedDecreeRecord.query(on: db).filter(\.$reference == reference).first()
@@ -22,7 +24,8 @@ struct FluentDecreePublisher {
         try await row.create(on: db)
         // The daily bulletin should never replay a backlog of old decrees.
         try await FluentCommunicationOutbox.enqueue(
-            .decree(publicationID: row.requireID()), until: date.timeIntervalSince1970 + 86_400, on: db
+            .decree(publicationID: row.requireID()), until: date.timeIntervalSince1970 + 86_400,
+            target: noticeTarget, on: db
         )
         try await FluentTreasury(database: db).post(.publication, for: item.seed.id, at: date)
     }

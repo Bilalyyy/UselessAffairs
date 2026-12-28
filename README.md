@@ -192,14 +192,24 @@ This example checks every five minutes. The vote closes at the stored deadline e
 
 ### Office of Public Communications
 
-The Office prepares English text drafts for a single LinkedIn Page. It has no switch to publish or schedule a post. Review drafts in Buffer, including the closing time, before sharing them. The Office leaves existing Buffer drafts untouched, even after a vote closes.
+The Office prepares English notices for a single LinkedIn Page. It defaults to drafts. Review drafts in Buffer, including the closing time, before sharing them. The Office leaves existing Buffer drafts untouched, even after a vote closes.
 
 1. Apply the migrations. New ballots and decrees record their notices in SQLite. The migration does not import older records.
 2. Configure a Fly Custom API connector for `https://api.buffer.com` using Bearer authentication, restricted to the intended Sprite. Keep the Buffer credential in Fly. The worker needs permission to read the selected channel and create posts. Buffer’s write permission also allows publishing, so restrict access to the connector.
 3. Set `MUA_BUFFER_CHANNEL_ID` in the **automation** environment to the Buffer channel ID of the intended LinkedIn Page. Use the Buffer ID, not the LinkedIn company number. Leaving it unset disables delivery. The worker never selects a channel by name or list position.
 4. Optionally pass `PUBLIC_SITE_ORIGIN` to the same automation for permanent links. Settings on the HTTP service are separate. Omit the origin while the site is private.
 
-`Scripts/daily-cycle` runs `draft-communications` after the main command. A separate worker-only run inside the Sprite can use the following commands. This creates real [Buffer drafts](https://developers.buffer.com/examples/create-draft-post.html) for pending, unexpired events.
+Set `MUA_BUFFER_MODE` on the automation. Changes apply on the next invocation without rebuilding. An invocation already running keeps its original settings.
+
+| Mode | Delivery |
+| --- | --- |
+| Unset or `draft` | Save an unscheduled draft for manual review. |
+| `publish` | Request [immediate publication](https://developers.buffer.com/guides/rest-migration.html) of new notices. Enable only after making the site public and configuring the same `PUBLIC_SITE_ORIGIN` on the HTTP service and automation. |
+| Other values | Halt the communications worker. The daily cycle remains independent. |
+
+An event created with a channel can only go to that page, even as a draft. A channel mismatch defers delivery. Earlier draft-only notices remain draft-only. The worker checks the linked record without credentials before submission. If the page is private, redirects or lacks the matching canonical URL, the worker defers the notice until a later check or expiry. Switching back to `draft` cannot recall a submission already accepted by Buffer.
+
+`Scripts/daily-cycle` runs `dispatch-communications` after the main command. For a manual draft-only run inside the Sprite, use the commands below. Even in public mode this creates real [Buffer drafts](https://developers.buffer.com/examples/create-draft-post.html) for pending, unexpired events.
 
 ```sh
 export MUA_BUFFER_CHANNEL_ID="${MUA_BUFFER_CHANNEL_ID:?Set the Buffer channel ID first}"
@@ -208,7 +218,7 @@ export MUA_BUFFER_DISCOVERY
 VAPOR_ENV=production ./UselessAffairs draft-communications
 ```
 
-Check the private `public_communications` ledger if the process stops during delivery. An unconfirmed `reserved` event may already have a draft in Buffer. Compare the consultation or decree reference in Buffer before taking any manual action. The worker will not resend it.
+Check the private `public_communications` ledger if the process stops during delivery. A `submitted` event was accepted for publication by Buffer. Check final delivery in Buffer. An unconfirmed `reserved` event may already have a draft or public post in Buffer. Compare the consultation or decree reference in Buffer before taking any manual action. The worker will not resend it.
 
 ## Prepare a ballot manually
 

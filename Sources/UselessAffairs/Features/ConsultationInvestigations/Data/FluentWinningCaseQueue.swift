@@ -3,6 +3,7 @@ import Foundation
 
 struct FluentWinningCaseQueue: WinningCaseQueue {
     let database: any Database
+    var noticeTarget: NoticeTarget? = nil
     var now: @Sendable () -> TimeInterval = { Date().timeIntervalSince1970 }
 
     // Scheduling hint only. Ownership still requires the transactional claim below.
@@ -84,7 +85,9 @@ struct FluentWinningCaseQueue: WinningCaseQueue {
         _ item: WinningCase, record: InvestigationRecord, on db: any Database
     ) async throws {
         let issuedAt = Date(timeIntervalSince1970: now())
-        try await FluentDecreePublisher.publish(item, record: record, at: issuedAt, on: db)
+        try await FluentDecreePublisher.publish(
+            item, record: record, at: issuedAt, noticeTarget: noticeTarget, on: db
+        )
         try await ConsultationSchedule.query(on: db).filter(\.$id == item.day).delete()
     }
 }

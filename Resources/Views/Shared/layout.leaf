@@ -44,7 +44,10 @@
   </main>
   <footer>
     <span>The Ministry of Useless Affairs is a fictional institution created for satire.</span>
-    <a href="/legal"#if(isLegalPage): aria-current="page"#endif>Legal &amp; Privacy</a>
+    <div class="footer-links">
+      <a href="https://www.linkedin.com/company/147177580" rel="me noreferrer">LinkedIn</a>
+      <a href="/legal"#if(isLegalPage): aria-current="page"#endif>Legal &amp; Privacy</a>
+    </div>
   </footer>
   #if(!isLegalPage):
     #extend("Shared/cookie-notice")

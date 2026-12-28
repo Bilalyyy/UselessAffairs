@@ -20,7 +20,7 @@ case "$1" in
     daily-cycle)
         echo "$* $MUA_SPRITE_DISCOVERY $MUA_TAVILY_DISCOVERY" >> "$trace"
         exit "${core_status:-0}" ;;
-    draft-communications)
+    dispatch-communications)
         echo "$* $MUA_BUFFER_DISCOVERY ${MUA_SPRITE_DISCOVERY:-unset} ${MUA_TAVILY_DISCOVERY:-unset}" >> "$trace"
         exit 1 ;;
     *) exit 99 ;;
@@ -43,7 +43,7 @@ export MUA_BUFFER_CHANNEL_ID=test
 run
 [ "$(cat "$trace")" = "$core
 find api.buffer.com
-draft-communications api.buffer.com unset unset" ]
+dispatch-communications api.buffer.com unset unset" ]
 offline=yes run
 [ "$(cat "$trace")" = "$core
 find api.buffer.com" ]
@@ -52,4 +52,4 @@ unset offline
 status=0
 core_status=17 run || status=$?
 [ "$status" -eq 17 ]
-[ "$(tail -n 1 "$trace")" = "draft-communications api.buffer.com unset unset" ]
+[ "$(tail -n 1 "$trace")" = "dispatch-communications api.buffer.com unset unset" ]

@@ -23,7 +23,7 @@ status=0
 unset MUA_SPRITE_DISCOVERY MUA_TAVILY_DISCOVERY
 if MUA_BUFFER_DISCOVERY=$(timeout 5 sprite-env connectors find api.buffer.com 2>/dev/null); then
     export MUA_BUFFER_DISCOVERY
-    "$binary" draft-communications || echo "Communications deferred. Check Buffer and the draft journal." >&2
+    "$binary" dispatch-communications || echo "Communications deferred. Check Buffer and the communications journal." >&2
 else
     echo "Communications deferred. Buffer discovery unavailable." >&2
 fi

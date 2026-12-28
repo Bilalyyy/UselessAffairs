@@ -50,7 +50,9 @@ func registerInvestigationCommand(_ app: Application) {
     app.asyncCommands.use(command, as: "investigate")
 }
 
-func registerDailyCommands(_ app: Application, ballots: any DailyBallots, policy: ConsultationPolicy) {
+func registerDailyCommands(
+    _ app: Application, ballots: any DailyBallots, policy: ConsultationPolicy, communications: CommunicationSettings
+) {
     let editions = FluentTopicStore(database: app.db, schedule: policy.schedule)
     let makeSelection: @Sendable (String) throws -> SelectDailyTopics = { [client = app.http.client.shared] model in
         let transport = SpriteTransport(client: client)
@@ -66,7 +68,7 @@ func registerDailyCommands(_ app: Application, ballots: any DailyBallots, policy
         )
     }
     let store = FluentInvestigationStore(database: app.db)
-    let queue = FluentWinningCaseQueue(database: app.db)
+    let queue = FluentWinningCaseQueue(database: app.db, noticeTarget: communications.noticeTarget)
     let diagnostics = InvestigationDiagnostics(record: FluentInvestigationDiagnostics(database: app.db).record)
     let makeWorker: @Sendable (String) -> RunDueInvestigation = { [client = app.http.client.shared] model in
         RunDueInvestigation(queue: queue, diagnostics: diagnostics) { item in
@@ -99,27 +101,49 @@ func registerDailyCommands(_ app: Application, ballots: any DailyBallots, policy
     app.asyncCommands.use(SelectTopicCommand(schedule: policy.schedule, makeSelection: makeSelection), as: "select-topic")
     app.asyncCommands.use(InvestigateDueCommand(worker: makeWorker), as: "investigate-due")
     app.asyncCommands.use(cycle, as: "daily-cycle")
-    registerCommunications(app, ballots: ballots)
+    registerCommunications(app, ballots: ballots, settings: communications)
 }
 
-private func registerCommunications(_ app: Application, ballots: any LatestBallotReader) {
+struct CommunicationSettings: Sendable {
+    var channel: String? = Environment.get("MUA_BUFFER_CHANNEL_ID")
+    var mode: String? = Environment.get("MUA_BUFFER_MODE")
+    var origin: PublicOrigin? = .configured
+
+    // Invalid settings disable public delivery without blocking the daily cycle.
+    var noticeTarget: NoticeTarget? {
+        guard let channel, BufferDestination.validChannelID(channel) else { return nil }
+        let allowed = (try? CommunicationMode(setting: mode, origin: origin)) ?? .draft
+        return NoticeTarget(channel: channel, mode: allowed)
+    }
+}
+
+private func registerCommunications(
+    _ app: Application, ballots: any LatestBallotReader, settings: CommunicationSettings
+) {
     let outbox = FluentCommunicationOutbox(database: app.db)
     let register = ReadDecreeRegister(
         reader: FluentPublishedDecreeReader(database: app.db), treasury: FluentTreasury(database: app.db)
     )
-    let command = DraftCommunicationsCommand { [client = app.http.client.shared] in
-        guard let channel = Environment.get("MUA_BUFFER_CHANNEL_ID"),
+    let makeOffice: @Sendable (CommunicationMode) throws -> PrepareCommunications = {
+        [client = app.http.client.shared] mode in
+        guard let channel = settings.channel,
               let discovery = Environment.get("MUA_BUFFER_DISCOVERY") else {
             throw CommunicationError.invalidConfiguration
         }
-        let buffer = try BufferDraftDestination(
-            channelID: channel, discovery: discovery, transport: SpriteTransport(client: client)
-        )
+        let transport = SpriteTransport(client: client)
+        let buffer = try BufferDestination(channelID: channel, discovery: discovery, transport: transport)
         return PrepareCommunications(
-            outbox: outbox, destination: buffer, ballots: ballots, register: register, origin: PublicOrigin.configured
+            outbox: outbox, destination: buffer, ballots: ballots, register: register, origin: settings.origin,
+            mode: mode, verifyRecord: PublicRecordCheck(send: transport.send).verify
         )
     }
-    app.asyncCommands.use(command, as: "draft-communications")
+    // The original operator command stays draft-only, even in a publishing environment.
+    app.asyncCommands.use(CommunicationsCommand(help: "Save pending notices as Buffer drafts.") {
+        try makeOffice(.draft)
+    }, as: "draft-communications")
+    app.asyncCommands.use(CommunicationsCommand(help: "Deliver pending notices using the configured Buffer mode.") {
+        try makeOffice(CommunicationMode(setting: settings.mode, origin: settings.origin))
+    }, as: "dispatch-communications")
 }
 
 // Resolve connectors only when the selected command needs them. Offline

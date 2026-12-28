@@ -26,7 +26,7 @@ private func configureSQLite(_ app: Application) throws {
 }
 
 // Keep registration in upgrade order, including migrations from other features.
-private func registerMigrations(_ app: Application) {
+func registerMigrations(_ app: Application) {
     app.migrations.add(CreatePublishedDecrees())
     app.migrations.add(CreateInvestigations())
     app.migrations.add(AddInvestigationUsage())
@@ -40,4 +40,5 @@ private func registerMigrations(_ app: Application) {
     app.migrations.add(CreateReserveRefinements())
     app.migrations.add(CreateInvestigationIncidents())
     app.migrations.add(CreatePublicCommunications())
+    app.migrations.add(AddCommunicationDelivery())
 }

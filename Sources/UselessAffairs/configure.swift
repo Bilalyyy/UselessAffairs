@@ -16,9 +16,10 @@ func configure(_ app: Application) async throws {
 }
 
 private func registerConsultations(_ app: Application) throws {
-    let consultations = FluentConsultations(database: app.db)
+    let communications = CommunicationSettings()
+    let consultations = FluentConsultations(database: app.db, noticeTarget: communications.noticeTarget)
     let policy = try ConsultationPolicy.fromEnvironment()
-    registerDailyCommands(app, ballots: consultations, policy: policy)
+    registerDailyCommands(app, ballots: consultations, policy: policy, communications: communications)
     let secure = app.environment != .development && app.environment != .testing
     app.asyncCommands.use(OpenConsultationCommand(policy: policy, open: consultations.open), as: "consult")
     let cases = FluentConsultationCaseReader(database: app.db)

@@ -1,6 +1,6 @@
 import Foundation
 
-/// Drafts are assembled from the public record without an additional model call.
+/// Notices are assembled from the public record without an additional model call.
 enum PressNotice {
     static func opening(_ poll: Consultation, origin: PublicOrigin?) -> String {
         // Match the public ballot order. The sealed ranking and live count stay private.

@@ -89,14 +89,14 @@ struct DailyCycleTests {
     private func cycle(
         _ app: Application, at time: TimeInterval, qualifying: Int = 8,
         failAfterSearch: Bool = false, failSelection: Bool = false, verifiedIDs: Set<Int>? = nil,
-        schedule: BallotSchedule = .duration
+        schedule: BallotSchedule = .duration, noticeTarget: NoticeTarget? = nil
     ) -> RunDailyCycle {
         let clock: @Sendable () -> TimeInterval = { time }
         let store = FluentTopicStore(database: app.db, now: clock, schedule: schedule)
         let select = SelectDailyTopics(store: store, desk: Desk(qualifying: qualifying, verifiedIDs: verifiedIDs),
                                        search: Search())
-        let polls = FluentConsultations(database: app.db, now: clock)
-        let queue = FluentWinningCaseQueue(database: app.db, now: clock)
+        let polls = FluentConsultations(database: app.db, noticeTarget: noticeTarget, now: clock)
+        let queue = FluentWinningCaseQueue(database: app.db, noticeTarget: noticeTarget, now: clock)
         let cases = FluentInvestigationStore(database: app.db, now: clock)
         let worker = RunDueInvestigation(queue: queue) { item in
             let planner = Planner(failAfterSearch: failAfterSearch)
@@ -308,6 +308,26 @@ struct DailyCycleTests {
         }
     }
 
+    @Test func publicModeFollowsBothTheOpeningAndTheDecree() async throws {
+        try await withApp(configure: prepare) { app in
+            let policy = try ConsultationPolicy(firstDuration: "60")
+            let page = RecordingPage()
+            for time in [start, start + 60] {
+                _ = try await cycle(app, at: time, noticeTarget: .init(channel: page.channelID, mode: .publish))(policy: policy)
+                var office = await page.office(app, at: time)
+                office.mode = .publish
+                office.verifyRecord = { _, _ in }
+                #expect((try await office()).submitted == 1)
+                #expect((try await office()).submitted == 0)
+            }
+            let notices = await page.submissions
+            try #require(notices.count == 2)
+            #expect(notices[0].hasSuffix("/consultations/\(day)"))
+            #expect(notices[1].hasSuffix("/decrees/1"))
+            #expect(await page.drafts.isEmpty)
+        }
+    }
+
     @Test func publicCommunicationsFollowCommittedEventsWithoutBuyingMoreResearch() async throws {
         try await withApp(configure: prepare) { app in
             let policy = try ConsultationPolicy(firstDuration: "60")
@@ -372,7 +392,7 @@ struct DailyCycleTests {
             #expect(try await ResearchBudgetRecord.query(on: app.db).first()?.ledger.modelCallsToday == before)
             #expect(try await PublishedDecreeRecord.query(on: app.db).count() == (qualifying == 3 ? 1 : 0))
             let notices = try await FluentCommunicationOutbox(database: app.db).pending(at: start)
-            #expect(notices == (qualifying == 3 ? [.decree(publicationID: 1)] : []))
+            #expect(notices.map(\.event) == (qualifying == 3 ? [.decree(publicationID: 1)] : []))
             #expect(try await ConsultationSchedule.query(on: app.db).count() == 0)
         }
     }
