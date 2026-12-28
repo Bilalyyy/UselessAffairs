@@ -9,6 +9,8 @@ struct DecreePage: Sendable {
 }
 
 protocol DecreePageReader: Sendable {
+    func publication(id: Int) async throws -> PublishedDecree?
+
     /// Keep the same upper publication bound across pages. Only the first
     /// page of an empty register can be empty. Missing pages return nil.
     func page(_ number: Int, through: Int?) async throws -> DecreePage?
@@ -17,6 +19,14 @@ protocol DecreePageReader: Sendable {
 struct ReadDecreeRegister: Sendable {
     let reader: any DecreePageReader
     let treasury: any CaseExpenditureReader
+
+    func publication(id: Int) async throws -> PublishedDecree? {
+        guard id > 0, var entry = try await reader.publication(id: id) else { return nil }
+        if let caseID = entry.investigationID {
+            entry.expenditure = try await treasury.expenditures(for: [caseID])[caseID]
+        }
+        return entry
+    }
 
     func callAsFunction(page number: Int = 1, through: Int? = nil) async throws -> DecreePage? {
         guard var page = try await reader.page(number, through: through) else { return nil }

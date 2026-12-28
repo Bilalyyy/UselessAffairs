@@ -65,6 +65,7 @@ jobs:
       - name: Deploy only the current main commit
         env:
           GH_TOKEN: ${{ github.token }}
+          PUBLIC_SITE_ORIGIN: ${{ vars.PUBLIC_SITE_ORIGIN }}
           SPRITE_TOKEN: ${{ secrets.SPRITE_TOKEN }}
         run: |
           current=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)

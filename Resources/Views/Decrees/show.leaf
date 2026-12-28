@@ -1,0 +1,73 @@
+#extend("Shared/layout"):
+  #export("head"):
+    <link rel="stylesheet" href="/assets/decrees/register.css">
+  #endexport
+  #export("content"):
+    <a class="back-link" href="/decrees"><span aria-hidden="true">←</span> Register of Decrees</a>
+    <article class="decree" id="#(reference)">
+      <div class="record">
+        <strong>#(reference)</strong>
+        #if(content):
+          <span>Issued · <time datetime="#(content.issued)">#(content.issuedOn)</time> (UTC)</span>
+        #endif
+      </div>
+      <h1>#(title)</h1>
+      #if(content):
+        #if(content.fictionalExhibit):
+          <aside class="exhibit">
+            <strong>Fictional filing · Bureau of Imaginary Grievances</strong>
+            #(content.fictionalExhibit)
+          </aside>
+        #endif
+        #if(content.debate):
+          <div class="submissions">
+            <section>
+              <h2>Motion</h2>
+              <p>#(content.debate.thesis)</p>
+            </section>
+            <section>
+              <h2>Opposition</h2>
+              <p>#(content.debate.antithesis)</p>
+            </section>
+          </div>
+        #endif
+        <section class="ruling">
+          <h2>Ministerial decree</h2>
+          #if(content.debate):
+            <strong>#(content.conclusion)</strong>
+          #endif
+          <p>#(content.decision)</p>
+        </section>
+        <h2>Statement of reasons</h2>
+        <p>#(content.reason)</p>
+        <h2>#(content.sourceHeading)</h2>
+        <ol>
+          #for(source in content.sources):
+            <li><a href="#(source.url)" rel="noreferrer nofollow">#(source.host)</a></li>
+          #endfor
+        </ol>
+        #if(statement):
+          <h2>Recorded commitments · Ministerial Dollars</h2>
+          <p>
+            #if(statement.selection):
+              Preliminary assessment · #(statement.selection)<br>
+            #endif
+            #if(statement.consultation):
+              Public consultation · #(statement.consultation)<br>
+            #endif
+            #if(statement.investigation):
+              Investigation · #(statement.investigation)<br>
+            #endif
+            #if(statement.publication):
+              Official publication · #(statement.publication)<br>
+            #endif
+            <strong>Total recorded · #(statement.total)</strong>
+          </p>
+        #endif
+        <a class="report" href="#(content.consultation)">Consultation and electoral integrity report</a>
+      #else:
+        <p>Only the title and reference are held in the register.</p>
+      #endif
+    </article>
+  #endexport
+#endextend

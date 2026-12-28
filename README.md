@@ -22,7 +22,11 @@ Run `node --test Tests/Frontend/cookie-notice.test.mjs` with Node.js 20 or later
 
 ## Register of Decrees
 
-Open [the register](http://127.0.0.1:8080/decrees). Use **Older** and **Newer** above or below the decrees to browse the archive. The links preserve the publication order as it was when you started browsing. Select **Latest publications** to include any decrees issued since then.
+Select a card in [the register](http://127.0.0.1:8080/decrees) to read a decree at its permanent address, `/decrees/<publication-id>`. Each published case links to its electoral report. Use **Older** and **Newer** to browse the archive. The links preserve the publication order as it was when you started browsing. Select **Latest publications** to include any decrees issued since then.
+
+## Public site address
+
+Set `PUBLIC_SITE_ORIGIN` to the public HTTPS origin, for example `https://ministry.example.org`. For Sprite deployments, set the GitHub Actions variable of the same name before deploying. The HTTP service then emits absolute canonical and Open Graph URLs and serves `/robots.txt` and `/sitemap.xml`. Without a valid origin, canonical links remain relative and both discovery routes are absent. This setting leaves Sprite access controls unchanged.
 
 ## The Ministry
 
@@ -235,7 +239,7 @@ Run migrations before upgrading. The Office uses up to two free model calls per 
 
 Opening a ballot also schedules its winner in SQLite. The deadline freezes the result even when the site has no visitors. The first worker run at or after that deadline starts the investigation. Each run handles one due ballot. It resumes interrupted work and publishes the final decree in the [register](http://127.0.0.1:8080/decrees) under reference `MUA-DEC-<day>`.
 
-For new debates the Ministry investigates beyond the initial screening and must cite fresh evidence to issue a ruling. The register presents the thesis, antithesis and conclusion. The Ministry may openly side with either argument or issue its own alternative ruling.
+For new debates the Ministry investigates beyond the initial screening and must cite fresh evidence to issue a ruling. The decree presents the motion, the opposition’s argument and the ministerial decision. The Ministry may openly side with either argument or issue its own alternative ruling.
 
 The decree records the question, UTC publication time, decision, statement of reasons and a link to the electoral report. A ruling lists the sources cited by the agent. If evidence is insufficient, the decree explains why the Ministry withheld judgment and lists the sources examined. Links point to external sites. The register omits search queries, snippets and internal case records. Manual `investigate` runs remain private.
 

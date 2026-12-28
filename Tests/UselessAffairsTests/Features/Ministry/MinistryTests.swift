@@ -89,6 +89,11 @@ struct MinistryTests {
             let register = try await client.sendRequest(.GET, "/decrees")
             #expect(register.body.string.contains(record.title))
             #expect(!register.body.string.contains("/consultations/42"))
+            let detail = try await client.sendRequest(.GET, "/decrees/1")
+            #expect(detail.status == .ok)
+            #expect(detail.body.string.contains(record.title))
+            #expect(!detail.body.string.contains("/consultations/42"))
+            #expect(!detail.body.string.contains("Insufficient evidence"))
         }
     }
 
@@ -181,7 +186,7 @@ struct MinistryTests {
         let file = MinistryCase(publicationID: 1, day: 42, question: "A?", ballot: nil, sources: 2,
                                 outcome: .withheld, commitments: nil)
         let model = MinistryViewModel(file)
-        #expect(!model.hasReport)
+        #expect(model.reportLink == nil)
         #expect(model.figures.map(\.label) == ["Sources examined"])
         #expect(model.figures.map(\.value) == ["2"])
     }

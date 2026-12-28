@@ -3,7 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>#import("title") — Ministry of Useless Affairs</title>
+  <title>#(metadata.title) — Ministry of Useless Affairs</title>
+  <meta name="description" content="#(metadata.description)">
+  <link rel="canonical" href="#(metadata.canonical)">
+  <meta property="og:site_name" content="Ministry of Useless Affairs">
+  <meta property="og:type" content="#(metadata.type)">
+  <meta property="og:title" content="#(metadata.title)">
+  <meta property="og:description" content="#(metadata.description)">
+  #if(metadata.absoluteURL):
+    <meta property="og:url" content="#(metadata.absoluteURL)">
+  #endif
   <link rel="stylesheet" href="/assets/shared/site.css">
   <script defer src="/assets/shared/navigation.js"></script>
   #if(!isLegalPage):

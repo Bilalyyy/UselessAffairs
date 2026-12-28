@@ -103,7 +103,8 @@ struct ConsultationTests {
             await #expect(throws: ConsultationError.closed) { try await after.vote(day: 21000, candidate: 1, marker: "late") }
             let next = try await after.open(day: 21001, policy: policy)
             #expect(next.closes == 160 + 86400)
-            #expect(try await after.archive() == [21001, 21000])
+            let other = try await after.archive(excluding: 21001, at: 160)
+            #expect(other.map(\.day) == [21000])
             let period = BudgetPeriod(Date(timeIntervalSince1970: 160))
             let statement = try await FluentTreasury(database: app.db).expenditure(in: period)
             #expect(statement.openings == ServiceTotal(units: 2, amount: 1_000))
@@ -331,6 +332,41 @@ extension ConsultationTests {
             #expect(after.poll.closes == 70)
             #expect(after.poll.report(at: 70)?.winner.id == 1)
             #expect(try await CivicChargeRecord.query(on: app.db).count() == 1)
+        }
+    }
+}
+
+extension ConsultationTests {
+    @Test func archiveCardsShowTheClosedWinnerAndConcealLiveTallies() async throws {
+        try await withApp(configure: prepare) { app in
+            try await seed(app.db)
+            try await seed(app.db, day: 21001)
+            let earlier = FluentConsultations(database: app.db, now: { 100 })
+            _ = try await earlier.open(day: 21000, policy: .init(duration: "60"))
+            _ = try await earlier.vote(day: 21000, candidate: 0, marker: "one")
+            let current = FluentConsultations(database: app.db)
+            _ = try await current.open(day: 21001, policy: .init())
+            _ = try await current.vote(day: 21001, candidate: 2, marker: "two")
+            _ = try await current.vote(day: 21001, candidate: 2, marker: "three")
+            let client = try app.testing()
+            let live = try await client.sendRequest(.GET, "/consultations")
+            let html = live.body.string
+            #expect(html.contains(#"class="register-card" href="/consultations/21000""#))
+            #expect(html.contains(#"class="card-title">A &lt;script&gt;"#))
+            #expect(html.contains("1 valid ballot"))
+            #expect(html.contains(#"class="card-date">Closed · <time"#))
+            #expect(html.contains("View report"))
+            #expect(html.contains(#"rel="canonical" href="\#(PublicOrigin.configured?.value ?? "")/consultations/21001""#))
+            #expect(!html.contains(#"class="register-card" href="/consultations/21001""#))
+            let report = try await client.sendRequest(.GET, "/consultations/21000")
+            let card = try #require(report.body.string.components(separatedBy: "class=\"register-card\"").last)
+            #expect(card.contains("Voting open"))
+            #expect(card.contains(#"class="card-date">Closes · <time"#))
+            #expect(card.contains("View ballot"))
+            #expect(!card.contains("2 valid ballots"))
+            #expect(!card.contains("secret query"))
+            #expect(!card.contains(#"class="card-title">C<"#))
+            #expect(!report.body.string.contains("<script>"))
         }
     }
 }

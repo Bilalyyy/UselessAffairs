@@ -1,6 +1,6 @@
 #extend("Shared/layout"):
-  #export("title", "Register of Decrees")
   #export("head"):
+    <link rel="stylesheet" href="/assets/shared/register.css">
     <link rel="stylesheet" href="/assets/decrees/register.css">
   #endexport
   #export("content"):
@@ -17,63 +17,11 @@
         #endif
       </div>
       #extend("Decrees/pagination")
-      #for(entry in entries):
-        <article id="#(entry.reference)">
-          <div class="record">
-            <strong>#(entry.reference)</strong>
-            #if(entry.content):
-              <time datetime="#(entry.content.issued)">#(entry.content.issued)</time>
-            #endif
-          </div>
-          <h3>#(entry.title)</h3>
-          #if(entry.content):
-            #if(entry.content.fictionalExhibit):
-              <aside class="exhibit">
-                <strong>Fictional filing · Bureau of Imaginary Grievances</strong>
-                #(entry.content.fictionalExhibit)
-              </aside>
-            #endif
-            #if(entry.content.debate):
-              <h4>Thesis</h4>
-              <p>#(entry.content.debate.thesis)</p>
-              <h4>Antithesis</h4>
-              <p>#(entry.content.debate.antithesis)</p>
-              <h4>Conclusion</h4>
-              <strong>#(entry.content.conclusion)</strong>
-            #else:
-              <h4>Decision</h4>
-            #endif
-            <p>#(entry.content.decision)</p>
-            <h4>Statement of reasons</h4>
-            <p>#(entry.content.reason)</p>
-            <h4>#(entry.content.sourceHeading)</h4>
-            <ol>
-              #for(source in entry.content.sources):
-                <li><a href="#(source.url)" rel="noreferrer nofollow">#(source.host)</a></li>
-              #endfor
-            </ol>
-            #if(entry.statement):
-              <h4>Recorded commitments · Ministerial Dollars</h4>
-              <p>
-                #if(entry.statement.selection):
-                  Preliminary assessment · #(entry.statement.selection)<br>
-                #endif
-                #if(entry.statement.consultation):
-                  Public consultation · #(entry.statement.consultation)<br>
-                #endif
-                #if(entry.statement.investigation):
-                  Investigation · #(entry.statement.investigation)<br>
-                #endif
-                #if(entry.statement.publication):
-                  Official publication · #(entry.statement.publication)<br>
-                #endif
-                <strong>Total recorded · #(entry.statement.total)</strong>
-              </p>
-            #endif
-            <a class="report" href="#(entry.content.consultation)">Consultation and electoral integrity report</a>
-          #endif
-        </article>
-      #endfor
+      <ul class="register-list">
+        #for(card in entries):
+          <li id="#(card.reference)">#extend("Shared/register-card")</li>
+        #endfor
+      </ul>
       #extend("Decrees/pagination")
     #endif
   #endexport

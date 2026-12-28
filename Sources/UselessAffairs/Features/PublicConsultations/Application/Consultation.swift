@@ -143,10 +143,35 @@ struct ConsultationSnapshot: Sendable {
     let key: Data
 }
 
+/// Open ballots expose neither interim totals nor the Ministry's prior ranking.
+struct ConsultationListing: Sendable {
+    enum Result: Sendable {
+        case open(count: Int)
+        case closed(winner: String, votes: Int)
+        case direct(winner: String)
+    }
+
+    let day: Int
+    let closes: TimeInterval
+    let result: Result
+
+    init(_ poll: Consultation, at time: TimeInterval) {
+        day = poll.day
+        closes = poll.closes
+        if let report = poll.report(at: time) {
+            result = poll.opens == poll.closes
+                ? .direct(winner: report.winner.question)
+                : .closed(winner: report.winner.question, votes: report.accepted)
+        } else {
+            result = .open(count: poll.options.count)
+        }
+    }
+}
+
 protocol ConsultationReader: Sendable {
     func read(day: Int?) async throws -> ConsultationSnapshot?
     func participated(_ marker: String) async throws -> Bool
-    func archive() async throws -> [Int]
+    func archive(excluding day: Int, at time: TimeInterval) async throws -> [ConsultationListing]
 }
 
 protocol BallotWriter: Sendable {

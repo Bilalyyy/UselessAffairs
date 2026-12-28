@@ -103,9 +103,11 @@ struct FluentConsultations: ConsultationReader, BallotWriter, DailyBallots {
         try await ParticipationRecord.find(marker, on: database) != nil
     }
 
-    func archive() async throws -> [Int] {
-        try await ConsultationRecord.query(on: database).field(\.$id)
-            .sort(\.$id, .descending).limit(31).all().compactMap(\.id)
+    func archive(excluding day: Int, at time: TimeInterval) async throws -> [ConsultationListing] {
+        // A single bounded read of the ballots, without their signing keys.
+        try await ConsultationRecord.query(on: database).field(\.$poll)
+            .filter(\.$id != day).sort(\.$id, .descending).limit(30).all()
+            .map { ConsultationListing($0.poll, at: time) }
     }
 
     func vote(day: Int, candidate: Int, marker: String) async throws -> VoteOutcome {

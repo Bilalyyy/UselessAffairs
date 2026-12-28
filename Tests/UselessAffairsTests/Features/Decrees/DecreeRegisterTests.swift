@@ -117,6 +117,8 @@ struct DecreeRegisterTests {
             let client = try app.testing()
             let missing = try await client.sendRequest(.GET, "/decrees?through=8")
             #expect(missing.status == .notFound)
+            let detail = try await client.sendRequest(.GET, "/decrees/8")
+            #expect(detail.status == .notFound)
             let older = try await client.sendRequest(.GET, "/decrees?page=2&through=9")
             #expect(older.status == .ok)
             #expect(older.body.string.contains("Page 2 of 2"))
@@ -147,10 +149,10 @@ struct DecreeRegisterTests {
             "javascript:alert(1)", "http://example.org", "https://user@example.org",
             "https://example.org:8443", "https://example.org/#fragment", "https://localhost"
         ] {
-            #expect(DecreeRegisterViewModel.Link(address) == nil)
+            #expect(DecreeViewModel.Link(address) == nil)
         }
         let address = "https://example.org/report?id=42&edition=1"
-        let link = DecreeRegisterViewModel.Link(address)
+        let link = DecreeViewModel.Link(address)
         #expect(link?.host == "example.org")
         #expect(link?.url == address)
     }
@@ -164,13 +166,41 @@ struct DecreeRegisterTests {
                 })
             }
             for method in [HTTPMethod.POST, .PUT, .PATCH, .DELETE] {
-                try await client.test(method, "/decrees", afterResponse: { response async in
-                    #expect(response.status == .notFound || response.status == .methodNotAllowed)
-                })
+                for path in ["/decrees", "/decrees/1"] {
+                    try await client.test(method, path, afterResponse: { response async in
+                        #expect(response.status == .notFound || response.status == .methodNotAllowed)
+                    })
+                }
             }
             try await client.test(.GET, "/assets/decrees/register.css", afterResponse: { response async in
                 #expect(response.status == .ok)
             })
+        }
+    }
+    @Test func cardsKeepStableDestinationsAndEscapeTheDetailTitle() async throws {
+        try await withApp(configure: prepare) { app in
+            let client = try app.testing()
+            try await publish(1...1, on: app.db)
+            let first = try await client.sendRequest(.GET, "/decrees")
+            #expect(first.body.string.contains(#"class="register-card" href="/decrees/1""#))
+            #expect(first.body.string.contains("View entry"))
+            try await publish(2...7, on: app.db)
+            let detail = try await client.sendRequest(.GET, "/decrees/1")
+            #expect(detail.status == .ok)
+            let html = detail.body.string
+            #expect(html.contains("<title>&lt;script&gt;test&lt;/script&gt; · REF-1"))
+            #expect(html.contains(#"rel="canonical" href="\#(PublicOrigin.configured?.value ?? "")/decrees/1""#))
+            #expect(html.contains(#"href="/decrees" aria-current="page""#))
+            #expect(html.contains("Only the title and reference"))
+            #expect(!html.contains("REF-2"))
+            #expect(!html.contains("<script>"))
+            for suffix in ["0", "-1", "8", "not-an-id"] {
+                let missing = try await client.sendRequest(.GET, "/decrees/" + suffix)
+                #expect(missing.status == .notFound)
+            }
+            let archive = try await client.sendRequest(.GET, "/decrees?page=2&through=7")
+            #expect(archive.body.string.contains(#"rel="canonical" href="\#(PublicOrigin.configured?.value ?? "")/decrees?page=2""#))
+            #expect(archive.body.string.contains("Register of Decrees · Page 2"))
         }
     }
 }

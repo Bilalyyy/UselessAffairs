@@ -27,6 +27,10 @@ private func registerConsultations(_ app: Application) throws {
 }
 
 private func registerPublicRecords(_ app: Application) throws {
+    if let origin = PublicOrigin.configured {
+        let index = FluentPublicRecordIndex(database: app.db)
+        try app.register(collection: SiteMapViewController(origin: origin, records: index))
+    }
     try app.register(collection: LegalViewController())
     let reader = FluentPublishedDecreeReader(database: app.db)
     let treasury = FluentTreasury(database: app.db)

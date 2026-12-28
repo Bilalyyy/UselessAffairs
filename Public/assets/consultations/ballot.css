@@ -21,7 +21,6 @@ th:first-child { text-align: left; }
 tbody th { font-weight: normal; }
 dl { display: grid; grid-template-columns: 1fr auto; }
 dt, dd { padding: .55rem 0; border-bottom: 1px solid #a6afb5; margin: 0; border-top: 0; }
-main nav a { display: inline-block; padding: .5rem 1rem .5rem 0; }
 @media (max-width: 32rem) {
   table { font-size: .9rem; }
   label { padding: .9rem; }

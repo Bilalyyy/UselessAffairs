@@ -5,6 +5,13 @@ struct DecreeRegisterViewController: RouteCollection, Sendable {
 
     func boot(routes: any RoutesBuilder) throws {
         routes.get("decrees", use: index)
+        routes.get("decrees", ":publication", use: show)
+    }
+
+    private func show(_ request: Request) async throws -> Response {
+        guard let id = request.parameters.get("publication", as: Int.self),
+              let decree = try await readRegister.publication(id: id) else { throw Abort(.notFound) }
+        return try await request.renderPage("Decrees/show", DecreeViewModel(decree))
     }
 
     private struct Query: Decodable {

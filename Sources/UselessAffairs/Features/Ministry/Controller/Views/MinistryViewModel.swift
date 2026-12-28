@@ -4,13 +4,16 @@ struct MinistryViewModel: Encodable, Sendable {
         let value: String
     }
 
+    let metadata = PageMetadata(
+        "The Ministry", description: "Meet the offices of a fictional ministry that investigates absurd questions, holds public votes and issues formal decrees.",
+        path: "/"
+    )
     let navigation = SiteSection.ministry.navigation
     let directory = MinistryDirectory()
-    let day: Int?
     let reference: String?
     let decreeLink: String?
     let question: String?
-    let hasReport: Bool
+    let reportLink: String?
     let figures: [Figure]
     let reportYear: Int?
     let refinements: [Figure]
@@ -27,12 +30,11 @@ struct MinistryViewModel: Encodable, Sendable {
                 Figure(label: "Practical benefit required", value: "None")
             ]
         } ?? []
-        day = latest?.day
         reference = latest?.reference
         // A saved link must still reach this decree after it leaves the first page.
-        decreeLink = latest.map { SiteSection.register(through: $0.publicationID) + "#" + $0.reference }
+        decreeLink = latest.map { SiteSection.decree($0.publicationID) }
         question = latest?.question
-        hasReport = latest?.ballot != nil
+        reportLink = latest.flatMap { $0.ballot == nil ? nil : SiteSection.consultation($0.day) }
         guard let latest else {
             figures = [
                 Figure(label: "Proposals per round", value: String(TopicEdition.batchSize)),

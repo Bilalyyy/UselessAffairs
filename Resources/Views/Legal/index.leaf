@@ -1,5 +1,4 @@
 #extend("Shared/layout"):
-  #export("title", "Legal &amp; Privacy")
   #export("head"):
     <link rel="stylesheet" href="/assets/legal/notice.css">
   #endexport

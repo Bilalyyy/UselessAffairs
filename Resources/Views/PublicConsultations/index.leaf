@@ -1,7 +1,7 @@
 #extend("Shared/layout"):
-  #export("title", "Public consultations")
   #export("head"):
     <script defer src="/assets/consultations/clock.js"></script>
+    <link rel="stylesheet" href="/assets/shared/register.css">
     <link rel="stylesheet" href="/assets/consultations/ballot.css">
   #endexport
   #export("content"):
@@ -99,9 +99,11 @@
     #if(count(archive) > 0):
       <nav aria-label="Other consultations">
         <h2>Consultation register</h2>
-        #for(number in archive):
-          <a href="/consultations/#(number)">No. #(number)</a>
-        #endfor
+        <ul class="register-list">
+          #for(card in archive):
+            <li>#extend("Shared/register-card")</li>
+          #endfor
+        </ul>
       </nav>
     #endif
   #endexport

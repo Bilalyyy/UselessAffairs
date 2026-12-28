@@ -164,7 +164,7 @@ struct WinningCaseTests {
             // The fixture provides an existing slate without any Treasury entries.
             try await open(app)
             _ = try await worker(app, at: 160)()
-            try await app.testing().test(.GET, "/decrees", afterResponse: { response async in
+            try await app.testing().test(.GET, "/decrees/1", afterResponse: { response async in
                 let html = response.body.string
                 #expect(response.status == .ok)
                 #expect(!html.contains("Preliminary assessment"))
@@ -215,18 +215,21 @@ struct WinningCaseTests {
             #expect(decree.position == .antithesis)
             #expect(decree.sources == ["https://example.org/1", "https://example.org/new"])
             #expect(try await ResearchBudgetRecord.query(on: app.db).first()?.ledger.searchesToday == 1)
-            for path in ["/decrees", "/consultations/42"] {
+            for path in ["/decrees/1", "/consultations/42"] {
                 try await app.testing().test(.GET, path, afterResponse: { response async in
                     let html = response.body.string
                     #expect(response.status == .ok)
                     #expect(html.contains("Fictional filing"))
                     #expect(html.contains("The &lt;script&gt; hat"))
                     #expect(!html.contains("<script>"))
-                    if path == "/decrees" {
+                    if path == "/decrees/1" {
                         #expect(html.contains(debate.thesis))
                         #expect(html.contains(debate.antithesis))
-                        #expect(html.contains("<h4>Conclusion</h4>"))
-                        #expect(html.contains("Antithesis upheld"))
+                        #expect(html.contains("<h2>Motion</h2>"))
+                        #expect(html.contains("<h2>Opposition</h2>"))
+                        #expect(html.contains("<h2>Ministerial decree</h2>"))
+                        #expect(html.contains("Opposition upheld"))
+                        #expect(!html.contains("Antithesis"))
                         #expect(html.contains(decree.reason))
                     }
                 })
@@ -357,7 +360,7 @@ struct WinningCaseTests {
         try await withApp(configure: prepare) { app in
             try await open(app)
             _ = try await worker(app, at: 200, abstain: true)()
-            try await app.testing().test(.GET, "/decrees", afterResponse: { response async in
+            try await app.testing().test(.GET, "/decrees/1", afterResponse: { response async in
                 let html = response.body.string
                 #expect(response.status == .ok)
                 #expect(html.contains("MUA-DEC-42"))

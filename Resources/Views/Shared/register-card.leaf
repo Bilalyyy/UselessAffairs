@@ -1,0 +1,13 @@
+<a class="register-card" href="#(card.path)">
+  <span class="card-heading">
+    <span class="card-reference">#(card.reference)</span>
+    #if(card.date):
+      <span class="card-date">#(card.dateLabel) · <time datetime="#(card.timestamp)">#(card.date)</time> (UTC)</span>
+    #endif
+  </span>
+  <strong class="card-title">#(card.title)</strong>
+  <span class="card-footer">
+    <span>#(card.status)</span>
+    <span class="card-action">#(card.action) <span aria-hidden="true">→</span></span>
+  </span>
+</a>

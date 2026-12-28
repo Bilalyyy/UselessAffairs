@@ -3,70 +3,8 @@ import Foundation
 struct DecreeRegisterViewModel: Encodable, Sendable {
     let navigation = SiteSection.decrees.navigation
 
-    struct Entry: Encodable, Sendable {
-        let reference: String
-        let title: String
-        let content: Content?
-        let statement: Statement?
-    }
-
-    struct Statement: Encodable, Sendable {
-        let selection: String?
-        let consultation: String?
-        let investigation: String?
-        let publication: String?
-        let total: String
-
-        init(_ expenditure: CaseExpenditure) {
-            selection = expenditure.selection.map(ministerialAmount)
-            consultation = expenditure.consultation.map(ministerialAmount)
-            investigation = expenditure.investigation.map(ministerialAmount)
-            publication = expenditure.publication.map(ministerialAmount)
-            total = ministerialAmount(expenditure.total)
-        }
-    }
-
-    struct Content: Encodable, Sendable {
-        let consultation: String
-        let issued: String
-        let decision: String
-        let reason: String
-        let debate: Debate?
-        let conclusion: String
-        let fictionalExhibit: String?
-        let sourceHeading: String
-        let sources: [Link]
-
-        init(_ decree: Decree) {
-            consultation = "/consultations/\(decree.day)"
-            issued = decree.issuedAt.ISO8601Format()
-            decision = decree.decision
-            reason = decree.reason
-            debate = decree.debate
-            conclusion = switch decree.position {
-            case .thesis: "Thesis upheld"
-            case .antithesis: "Antithesis upheld"
-            case .alternative: "Alternative ruling"
-            case nil: "Determination withheld"
-            }
-            fictionalExhibit = decree.fictionalExhibit
-            sourceHeading = decree.outcome == .ruling ? "Sources cited" : "Sources examined"
-            sources = decree.sources.compactMap(Link.init)
-        }
-    }
-
-    struct Link: Encodable, Sendable {
-        let url: String
-        let host: String
-
-        init?(_ address: String) {
-            guard let url = SearchSource.citationURL(address), let host = url.host else { return nil }
-            self.url = url.absoluteString
-            self.host = host
-        }
-    }
-
-    let entries: [Entry]
+    let metadata: PageMetadata
+    let entries: [RegisterCard]
     let isEmpty: Bool
     let isArchive: Bool
     let pagination: Pagination?
@@ -88,11 +26,22 @@ struct DecreeRegisterViewModel: Encodable, Sendable {
     }
 
     init(_ page: DecreePage) {
+        let suffix = page.number > 1 ? " · Page \(page.number)" : ""
+        metadata = PageMetadata(
+            "Register of Decrees" + suffix,
+            description: "Browse ministerial rulings, the arguments heard, cited sources and recorded costs.",
+            path: SiteSection.register(page: page.number > 1 ? page.number : nil)
+        )
         isArchive = page.number > 1 || page.hasNewerPublications
         pagination = Pagination(page)
-        entries = page.entries.map {
-            Entry(reference: $0.reference, title: $0.title, content: $0.content.map(Content.init),
-                  statement: $0.expenditure.map(Statement.init))
+        entries = page.entries.map { entry in
+            let outcome = entry.content?.disposition ?? "Archive entry"
+            let cost = entry.expenditure.map { " · " + ministerialAmount($0.total) } ?? ""
+            return RegisterCard(
+                reference: entry.reference, title: entry.title, path: SiteSection.decree(entry.publicationID),
+                action: entry.content == nil ? "View entry" : "Read decree",
+                status: outcome + cost, dateLabel: "Issued", date: entry.content?.issuedAt
+            )
         }
         isEmpty = entries.isEmpty
     }

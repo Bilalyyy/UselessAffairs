@@ -1,6 +1,10 @@
 import Foundation
 
 struct TreasuryViewModel: Encodable, Sendable {
+    let metadata = PageMetadata(
+        "Treasury", description: "Review the monthly appropriations and recorded commitments of the Ministry in Ministerial Dollars.",
+        path: "/treasury"
+    )
     let navigation = SiteSection.treasury.navigation
 
     struct Line: Encodable, Sendable {

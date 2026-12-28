@@ -3,6 +3,10 @@ import Fluent
 struct FluentPublishedDecreeReader: PublishedDecreeReader, DecreePageReader {
     let database: any Database
 
+    func publication(id: Int) async throws -> PublishedDecree? {
+        try await PublishedDecreeRecord.find(id, on: database).map(PublishedDecree.init)
+    }
+
     func latest(limit: Int) async throws -> [PublishedDecree] {
         try await PublishedDecreeRecord.query(on: database)
             .sort(\.$id, .descending)

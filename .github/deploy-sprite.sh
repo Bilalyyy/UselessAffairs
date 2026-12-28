@@ -36,12 +36,16 @@ previous=$(remote readlink "$root/current")
 [[ $previous == "$legacy" || $previous == "$root"/releases/* ]] || exit 1
 
 activate() {
+    local service_env=(--env VAPOR_ENV=production)
+    if [[ -n ${PUBLIC_SITE_ORIGIN:-} ]]; then
+        service_env+=(--env "PUBLIC_SITE_ORIGIN=$PUBLIC_SITE_ORIGIN")
+    fi
     remote bash -ec '
         ln -s "$2" "$1/.next-$3"
         mv -Tf "$1/.next-$3" "$1/current"
     ' -- "$root" "$1" "$release" || return 1
     flyctl sprites services register -s "$sprite" http --port 8080 --cwd "$root/current" \
-        --env VAPOR_ENV=production --restart on-failure -- \
+        "${service_env[@]}" --restart on-failure -- \
         "$root/current/UselessAffairs" serve --hostname 0.0.0.0 --port 8080 || return 1
     remote bash -ec '
         base=http://127.0.0.1:8080

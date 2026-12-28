@@ -69,7 +69,7 @@ struct MinistryDirectory: Encodable, Sendable {
         .init(
             title: "Directorate of Investigations",
             designation: "Investigations · Swift",
-            duty: "Examines the thesis and antithesis. The Minister may pursue a new lead, favour either submission, propose another ruling or withhold judgment. Each action must pass the rules of procedure."
+            duty: "Examines the motion and the objections raised by the opposition. The Minister may pursue a new lead, favour either submission, propose another ruling or withhold judgment. Each action must pass the rules of procedure."
         ),
         .init(
             title: "Office of Official Publications",

@@ -12,11 +12,7 @@ struct ConsultationViewModel: Encodable {
         let flagged: Int?
     }
 
-    private static let utcMinute = Date.VerbatimFormatStyle(
-        format: "\(year: .defaultDigits)-\(month: .twoDigits)-\(day: .twoDigits) \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits)",
-        locale: Locale(identifier: "en_US_POSIX"), timeZone: .gmt, calendar: Calendar(identifier: .iso8601)
-    )
-
+    let metadata: PageMetadata
     let day: Int?
     let opening: String?
     let openedOn: String?
@@ -29,7 +25,7 @@ struct ConsultationViewModel: Encodable {
     let rejected: Int?
     let token: String?
     let voted: Bool
-    let archive: [Int]
+    let archive: [RegisterCard]
     let options: [Option]
     let appeals: Int
     let recalls: Int
@@ -44,20 +40,35 @@ struct ConsultationViewModel: Encodable {
     let margin: Int?
     let sensitivity: String?
 
-    init(poll: Consultation?, now: TimeInterval, token: String?, voted: Bool, archive: [Int],
+    init(poll: Consultation?, now: TimeInterval, token: String?, voted: Bool, archive: [ConsultationListing],
          status: ConsultationCaseStatus? = nil) {
         day = poll?.day
         self.token = token
         self.voted = voted
-        self.archive = archive
+        self.archive = archive.map(RegisterCard.init)
         let start = poll.map { Date(timeIntervalSince1970: $0.opens) }
         let end = poll.map { Date(timeIntervalSince1970: $0.closes) }
         opening = start?.ISO8601Format()
         deadline = end?.ISO8601Format()
-        openedOn = start == end ? nil : start?.formatted(Self.utcMinute)
-        closedOn = end?.formatted(Self.utcMinute)
+        openedOn = start == end ? nil : start?.formatted(Date.VerbatimFormatStyle.utcMinute)
+        closedOn = end?.formatted(Date.VerbatimFormatStyle.utcMinute)
         seconds = poll.map { Int(max(0, $0.closes - now).rounded(.up)) }
         let report = poll?.report(at: now)
+        if let poll, let closedOn {
+            let number = "Consultation No. \(poll.day)"
+            metadata = PageMetadata(
+                report.map { "\($0.winner.question) · \(number)" } ?? number,
+                description: report == nil
+                    ? "Vote on the matters submitted to the Ministry. Voting closes on \(closedOn) UTC."
+                    : "Read the official count and electoral integrity report for \(number), including the selected matter and recorded irregularities.",
+                path: SiteSection.consultation(poll.day)
+            )
+        } else {
+            metadata = PageMetadata(
+                "Public consultations", description: "Follow the Ministry’s public ballots and electoral integrity reports.",
+                path: "/consultations"
+            )
+        }
         let routes = poll?.options.compactMap(\.admission) ?? []
         appeals = routes.count { $0 == .appeal }
         recalls = routes.count - appeals
@@ -92,7 +103,7 @@ struct ConsultationViewModel: Encodable {
         if case .published(let id) = disposition, let day {
             let reference = PublishedDecree.reference(for: day)
             decreeReference = reference
-            decreeLink = SiteSection.register(through: id) + "#" + reference
+            decreeLink = SiteSection.decree(id)
         } else {
             decreeReference = nil
             decreeLink = nil
@@ -108,5 +119,36 @@ struct ConsultationViewModel: Encodable {
             $0.sensitive ? "Removing all flagged ballots would change the selected matter."
                          : "Removing all flagged ballots would leave the selection unchanged."
         }
+    }
+}
+
+private extension RegisterCard {
+    init(_ listing: ConsultationListing) {
+        let title: String
+        let status: String
+        let dateLabel: String
+        let action: String
+        switch listing.result {
+        case .open(let count):
+            title = "Which matter should the Ministry investigate next?"
+            status = "Voting open · \(count) proposals"
+            dateLabel = "Closes"
+            action = "View ballot"
+        case .closed(let winner, let votes):
+            dateLabel = "Closed"
+            title = winner
+            status = votes == 1 ? "1 valid ballot" : "\(votes) valid ballots"
+            action = "View report"
+        case .direct(let winner):
+            dateLabel = "Selected"
+            title = winner
+            status = "Direct ministerial selection"
+            action = "View report"
+        }
+        self.init(
+            reference: "Consultation No. \(listing.day)", title: title,
+            path: SiteSection.consultation(listing.day), action: action, status: status,
+            dateLabel: dateLabel, date: Date(timeIntervalSince1970: listing.closes)
+        )
     }
 }

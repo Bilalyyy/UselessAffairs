@@ -24,7 +24,12 @@ struct ConsultationViewController: RouteCollection, Sendable {
             voted = try await reader.participated(voter.marker)
             identity = voter
         }
-        let archive = try await reader.archive().filter { $0 != snapshot?.poll.day }
+        let archive: [ConsultationListing]
+        if let day = snapshot?.poll.day {
+            archive = try await reader.archive(excluding: day, at: now)
+        } else {
+            archive = []
+        }
         var status: ConsultationCaseStatus?
         if let poll = snapshot?.poll, now >= poll.closes {
             status = try await cases.status(for: poll.day, at: now)

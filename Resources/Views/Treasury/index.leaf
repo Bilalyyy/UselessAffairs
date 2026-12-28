@@ -1,5 +1,4 @@
 #extend("Shared/layout"):
-  #export("title", "Treasury")
   #export("head"):
     <link rel="stylesheet" href="/assets/treasury/statement.css">
   #endexport

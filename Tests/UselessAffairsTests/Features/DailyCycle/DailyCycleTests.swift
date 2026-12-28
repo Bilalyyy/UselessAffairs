@@ -162,7 +162,12 @@ struct DailyCycleTests {
             #expect(journal.reservations.filter { $0.resource == .deliberation }.count == 5)
             let next = try await treasury.journal(for: "consultation-\(day + 1)")
             #expect(CaseExpenditure(next).total == 11_000)
-            try await app.testing().test(.GET, "/decrees", afterResponse: { response async in
+            let publicationID = try decree.requireID()
+            let register = try await app.testing().sendRequest(.GET, "/decrees")
+            #expect(register.body.string.contains("class=\"register-card\" href=\"/decrees/\(publicationID)\""))
+            #expect(register.body.string.contains("Opposition upheld · M$ 15,760"))
+            #expect(!register.body.string.contains("Statement of reasons"))
+            try await app.testing().test(.GET, "/decrees/\(publicationID)", afterResponse: { response async in
                 let html = response.body.string
                 #expect(response.status == .ok)
                 #expect(html.contains("Preliminary assessment · M$ 10,500"))
@@ -174,12 +179,11 @@ struct DailyCycleTests {
             let directory = try await app.testing().sendRequest(.GET, "/")
             let html = directory.body.string
             #expect(directory.status == .ok)
-            let publicationID = try decree.requireID()
             let report = try await app.testing().sendRequest(.GET, "/consultations/\(day)")
             #expect(report.body.string.contains("Decree published"))
-            #expect(report.body.string.contains("href=\"/decrees?through=\(publicationID)#MUA-DEC-\(day)\""))
+            #expect(report.body.string.contains("href=\"/decrees/\(publicationID)\""))
             #expect(!report.body.string.contains("Examination adjourned pending the next sitting"))
-            #expect(html.contains("href=\"/decrees?through=\(publicationID)#MUA-DEC-\(day)\""))
+            #expect(html.contains("href=\"/decrees/\(publicationID)\""))
             #expect(html.contains("href=\"/consultations/\(day)\""))
             #expect(html.contains(choice.question))
             #expect(html.contains("M$ 15,760"))

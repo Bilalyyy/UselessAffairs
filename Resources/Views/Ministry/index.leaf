@@ -1,5 +1,4 @@
 #extend("Shared/layout"):
-  #export("title", "The Ministry")
   #export("head"):
     <link rel="stylesheet" href="/assets/ministry/directory.css">
     <script defer src="/assets/ministry/directory.js"></script>
@@ -33,8 +32,8 @@
       #if(question):
         <div class="file-links">
           <a href="#(decreeLink)">Read the decree</a>
-          #if(hasReport):
-            <a href="/consultations/#(day)">Electoral integrity report</a>
+          #if(reportLink):
+            <a href="#(reportLink)">Electoral integrity report</a>
           #endif
         </div>
       #endif
