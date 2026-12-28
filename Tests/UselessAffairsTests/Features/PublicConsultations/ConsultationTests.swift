@@ -112,6 +112,35 @@ struct ConsultationTests {
         }
     }
 
+    @Test func openingAnotherBallotClearsOnlyClosedMarkersAndPreservesResults() async throws {
+        try await withApp(configure: prepare) { app in
+            try await seed(app.db)
+            try await seed(app.db, day: 21001)
+            let policy = try ConsultationPolicy(duration: "60")
+            let first = FluentConsultations(database: app.db, now: { 100 })
+            _ = try await first.open(day: 21000, policy: policy)
+            #expect(try await first.vote(day: 21000, candidate: 1, marker: "first") == .accepted)
+            #expect(try await first.vote(day: 21000, candidate: 2, marker: "first") == .duplicate)
+            await #expect(throws: ConsultationError.overlapping) { try await first.open(day: 21001, policy: policy) }
+            #expect(try await first.participated("first"))
+
+            let next = FluentConsultations(database: app.db, now: { 160 })
+            _ = try await next.open(day: 21001, policy: policy)
+            #expect(try await !next.participated("first"))
+            #expect(try await next.vote(day: 21001, candidate: 0, marker: "second") == .accepted)
+            // A wake during the previous investigation's backoff must leave the new vote alone.
+            let previous = try #require(try await ConsultationSchedule.find(21000, on: app.db))
+            previous.nextAttempt = 300
+            try await previous.update(on: app.db)
+            _ = try await FluentWinningCaseQueue(database: app.db, now: { 161 }).prepareNext()
+            #expect(try await next.vote(day: 21001, candidate: 1, marker: "second") == .duplicate)
+            let closed = try #require(try await next.read(day: 21000)?.poll)
+            #expect(closed.report(at: 160)?.winner.id == 1)
+            #expect(closed.report(at: 160)?.accepted == 1)
+            #expect(closed.duplicates == 1)
+        }
+    }
+
     @Test func onlyExplicitlyDisabledVotingAllowsDirectSelection() async throws {
         try await withApp(configure: prepare) { app in
             try await seed(app.db, ids: [1])

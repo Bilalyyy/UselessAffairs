@@ -91,7 +91,7 @@ remote bash -ec '
 ' -- "$target" "$root" "$release"
 activate "$target"
 trap - ERR
-echo "Private HTTP service verified for $release."
+echo "HTTP service verified over loopback for $release."
 
 # Only prune CI-owned releases. Keep both live versions and the five newest backups.
 remote bash -ec '

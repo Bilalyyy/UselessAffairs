@@ -259,7 +259,7 @@ The command uses the current edition by default. Pass `--day 21000` to use the d
 
 Visit `/consultations` for the latest ballot or `/consultations/<day>` for a specific one. Every new public vote requires three distinct matters. If the desk cannot fill all three places safely, the daily cycle reports the shortfall and skips that vote. Only explicitly disabling voting allows direct selection. Existing ballots keep their original choices and deadlines. The highest vote count wins. The prior ranking resolves ties among leaders and determines the result if nobody votes.
 
-The server accepts one vote per signed browser credential. Clearing cookies or switching browsers can permit additional votes. Live totals remain hidden. At the deadline the same URL displays the integrity report, including rejected submissions and sensitivity to bursts of activity. No model or search is invoked by a public request. Run Vapor in production mode behind HTTPS for secure cookies.
+The server accepts one vote per signed browser credential. Clearing cookies or switching browsers can permit additional votes. Live totals remain hidden. The first scheduled check after the deadline removes participation markers from the live database. Opening a new ballot also clears the previous markers. At the deadline the same URL displays the integrity report, including rejected submissions and sensitivity to bursts of activity. No model or search is invoked by a public request. Run Vapor in production mode behind HTTPS for secure cookies.
 
 ## Office of Institutional Deterioration
 
@@ -281,7 +281,7 @@ For a controlled run on the Sprite, use `VAPOR_ENV=production Scripts/investigat
 
 ## Continuous deployment
 
-A push to `main` runs the Linux tests and builds a release from the locked dependencies. GitHub Actions tests migrations on an empty database and sends only the executable, assets, templates and launchers to the existing private Sprite. A manual run on the current `main` commit can repeat a failed deployment.
+A push to `main` runs the Linux tests and builds a release from the locked dependencies. GitHub Actions tests migrations on an empty database and sends only the executable, assets, templates and launchers to the existing Sprite. A manual run on the current `main` commit can repeat a failed deployment.
 
 Configure the GitHub environment `ministry-production` for the `main` branch only. Its `SPRITE_TOKEN` secret needs `read,exec,services` on the target Sprite. Rotate it before expiry. The build job has no deployment credentials.
 

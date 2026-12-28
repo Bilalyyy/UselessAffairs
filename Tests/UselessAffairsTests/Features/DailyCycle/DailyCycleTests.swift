@@ -397,6 +397,33 @@ struct DailyCycleTests {
         }
     }
 
+    @Test func closureRemovesMarkersBeforeProviderFailureWithoutANewBallot() async throws {
+        try await withApp(configure: prepare) { app in
+            let policy = try ConsultationPolicy(firstDuration: "60")
+            _ = try await cycle(app, at: start)(policy: policy)
+            let polls = FluentConsultations(database: app.db, now: { start + 1 })
+            let ballot = try #require(try await polls.latestPoll())
+            let candidate = ballot.options[0].id
+            for index in 0..<6 {
+                #expect(try await polls.vote(day: day, candidate: candidate, marker: "v\(index)") == .accepted)
+            }
+            _ = try await cycle(app, at: ballot.closes - 0.01)(policy: policy)
+            #expect(try await ParticipationRecord.query(on: app.db).count() == 6)
+            await #expect(throws: ConnectorError.transportFailure) {
+                try await cycle(app, at: ballot.closes, failAfterSearch: true)(policy: policy)
+            }
+            #expect(try await ParticipationRecord.query(on: app.db).count() == 0)
+            _ = try await cycle(app, at: ballot.closes + 1)(policy: policy)
+            let closed = try #require(try await polls.latestPoll())
+            #expect(closed.day == day)
+            let report = try #require(closed.report(at: ballot.closes))
+            #expect(report.accepted == 6)
+            #expect(report.unusual == 6)
+            #expect(report.winner.id == candidate)
+            #expect(try await ParticipationRecord.query(on: app.db).count() == 0)
+        }
+    }
+
     @Test func failedPlannerResumesAfterBackoffWithoutRepeatingTheSearch() async throws {
         try await withApp(configure: prepare) { app in
             let policy = try ConsultationPolicy(enabled: "false")

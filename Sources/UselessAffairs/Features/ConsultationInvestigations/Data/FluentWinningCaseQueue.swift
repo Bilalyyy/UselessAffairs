@@ -15,6 +15,9 @@ struct FluentWinningCaseQueue: WinningCaseQueue {
     func prepareNext() async throws -> WinningCase? {
         let claimed: Int? = try await sqliteTransaction(on: database) { db in
             let timestamp = now()
+            // Do this before the claim, including wakes with a deferred or empty queue.
+            // Later provider failures cannot roll back the removal of closed markers.
+            try await ParticipationRecord.clearAfterClosure(at: timestamp, on: db)
             guard let entry = try await ConsultationSchedule.query(on: db)
                 .filter(\.$nextAttempt <= timestamp)
                 .sort(\.$nextAttempt, .ascending).sort(\.$id, .ascending).first() else { return nil }

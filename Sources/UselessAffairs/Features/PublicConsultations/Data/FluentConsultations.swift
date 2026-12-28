@@ -15,6 +15,18 @@ final class ParticipationRecord: Model, @unchecked Sendable {
     static let schema = "participations"
     @ID(custom: "marker", generatedBy: .user) var id: String?
     init() {}
+
+    // Ballots never overlap. Keep the check and deletion in the caller's write
+    // transaction so a late worker cannot erase a newer ballot's markers.
+    @discardableResult
+    static func clearAfterClosure(at time: TimeInterval, on db: any Database) async throws -> Consultation? {
+        let latest = try await ConsultationRecord.query(on: db).field(\.$poll)
+            .sort(\.$id, .descending).first()?.poll
+        if let latest, time >= latest.closes {
+            try await query(on: db).delete()
+        }
+        return latest
+    }
 }
 
 struct CreateConsultations: AsyncMigration {
@@ -61,9 +73,9 @@ struct FluentConsultations: ConsultationReader, BallotWriter, DailyBallots {
             let edition = record.edition
             guard edition.day == day,
                   let ids = edition.shortlist, !ids.isEmpty else { throw ConsultationError.unavailable }
-            let previous = try await ConsultationRecord.query(on: db).field(\.$poll)
-                .sort(\.$id, .descending).first()
-            if let previous, previous.poll.closes > timestamp || previous.poll.day >= day {
+            // A manual opening or a frozen slate can precede the scheduled worker.
+            let previous = try await ParticipationRecord.clearAfterClosure(at: timestamp, on: db)
+            if let previous, previous.closes > timestamp || previous.day >= day {
                 throw ConsultationError.overlapping
             }
             let options = try ids.map { id in
