@@ -111,6 +111,51 @@ struct AppealsOfficeTests {
         #expect(edition.shortlist == [0, 2, 3])
     }
 
+    @Test func onlyTheClosedInauguralShortBallotCanDeferUnheardAppeals() throws {
+        let json = #"""
+        {"day":10,"opens":0,"closes":60,"options":[{"id":4,"question":"Original A?"},{"id":5,"question":"Original B?"}],
+         "counts":{},"flagged":{},"duplicates":0,"invalid":0,"recent":{}}
+        """#
+        let poll = try JSONDecoder().decode(Consultation.self, from: Data(json.utf8))
+        var first = TopicEdition(day: 10)
+        first.topics = (0..<8).map { topic("proposal\($0)") }
+        first.shortlist = [4, 5]
+        first.reviews = first.topics.indices.map { review($0) }
+        first.decisions = [0, 1, 2].map { EvidenceReview(id: $0, source: 0, reason: "Inconclusive") }
+        let register = [(poll, first)]
+        #expect(NationalReserve(register, at: 59, firstDay: 10).inauguralEdition == nil)
+        #expect(NationalReserve(register, at: 60, firstDay: 9).inauguralEdition == nil)
+        let reserve = NationalReserve(register, at: 60, firstDay: 10)
+        var history: [ArchivedTopic] = []
+        for day in 11...12 {
+            var next = TopicEdition(day: day)
+            AppealsOffice(policy: .init(day: day, history: history)).complete(&next, from: reserve)
+            #expect(next.slate.count == 3)
+            #expect(next.searchesUsed == 0)
+            for id in try #require(next.shortlist) {
+                let admission = try #require(next.admissions?[id])
+                #expect(admission.route == .appeal)
+                let original = try #require(admission.inauguralReview)
+                #expect(first.topics[original.id] == next.topics[id])
+                switch (original.id, admission.screening) {
+                case (0...2, .inconclusive), (3, .unsearched), (6...7, .unsearched): break
+                default: Issue.record("Unexpected prior screening or ballot option")
+                }
+            }
+            history += next.slate.map { ArchivedTopic(day: day, topic: $0) }
+        }
+        #expect(Set(history.map(\.topic.subject)).count == 6)
+        var later = TopicEdition(day: 13)
+        AppealsOffice(policy: .init(day: 13, history: history)).complete(&later, from: reserve)
+        #expect(later.slate.isEmpty)
+        var expired = TopicEdition(day: 41)
+        AppealsOffice(policy: .init(day: 41, history: [])).complete(&expired, from: reserve)
+        #expect(expired.slate.isEmpty)
+
+        let ordinary = try result(day: 1, score: 78)
+        #expect(NationalReserve([ordinary], at: 60, firstDay: 1).inauguralEdition == nil)
+    }
+
     @Test func previousTwoCandidateBallotRemainsValidButCannotBeCreatedAgain() throws {
         let json = #"""
         {"day":1,"opens":0,"closes":60,"options":[{"id":0,"question":"A?"},{"id":1,"question":"B?"}],

@@ -12,7 +12,18 @@ struct AppealsOffice {
         let verified = (ordinary + alternatives).map {
             Candidate(id: $0, topic: edition.topics[$0], score: edition.scores[$0] ?? 0, admission: nil)
         }
-        let candidates = verified + recalls(from: reserve) + appeals(in: edition)
+        var pending = appeals(in: edition)
+        if let first = reserve.inauguralEdition, first.day < edition.day,
+           edition.day - first.day <= NationalReserve.retentionDays {
+            pending += appeals(in: first)
+        }
+        // Stable sorting preserves today's priority on exact ties.
+        pending.sort { lhs, rhs in
+            if lhs.score != rhs.score { return lhs.score > rhs.score }
+            if lhs.creativity != rhs.creativity { return lhs.creativity > rhs.creativity }
+            return (lhs.id ?? .max) < (rhs.id ?? .max)
+        }
+        let candidates = verified + recalls(from: reserve) + pending
         let selected = fill(TopicEdition.ballotSize, after: [], using: candidates[...])
         var ids: [Int] = []
         var admissions: [Int: SpecialAdmission] = [:]
@@ -40,20 +51,19 @@ struct AppealsOffice {
     }
 
     private func appeals(in edition: TopicEdition) -> [Candidate] {
-        edition.reviews.compactMap { review -> Candidate? in
+        let deferred = edition.day != policy.day
+        return edition.reviews.compactMap { review -> Candidate? in
             let id = review.id
-            guard edition.topics.indices.contains(id), edition.screening(for: id) == nil else { return nil }
+            guard edition.topics.indices.contains(id), edition.shortlist?.contains(id) != true,
+                  edition.screening(for: id) == nil else { return nil }
             let topic = edition.topics[id]
             guard (try? topic.validate()) != nil,
                   let score = policy.score(topic, review: review, onAppeal: true) else { return nil }
             let searched = edition.checks[id] != nil || edition.decisions.contains { $0.id == id }
-            return Candidate(id: id, topic: topic, score: score, creativity: review.comedyAndOriginality,
-                             admission: SpecialAdmission(route: .appeal,
-                                                         screening: searched ? .inconclusive : .unsearched))
-        }.sorted { lhs, rhs in
-            if lhs.score != rhs.score { return lhs.score > rhs.score }
-            if lhs.creativity != rhs.creativity { return lhs.creativity > rhs.creativity }
-            return (lhs.id ?? 0) < (rhs.id ?? 0)
+            let admission = SpecialAdmission(route: .appeal, screening: searched ? .inconclusive : .unsearched,
+                                             inauguralReview: deferred ? review : nil)
+            return Candidate(id: deferred ? nil : id, topic: topic, score: score,
+                             creativity: review.comedyAndOriginality, admission: admission)
         }
     }
 

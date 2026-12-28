@@ -86,6 +86,10 @@ The National Reserve is reconstructed from the last 30 UTC selection days of sto
 
 The frozen edition records each exceptional admission and any reusable receipt separately from the current day's paid checks. The ballot carries the admission route and original candidate reference only. Existing ballots and investigation journals decode unchanged. No new migration, scheduler or provider is required.
 
+### Inaugural consultation
+
+The first two-choice public ballot predates the Appeals Office. Once that ballot closes, the Office may consider its unheard submissions alongside current appeals for the remainder of the 30-day window. The original ballot options are excluded. The first consultation is identified across the full register, so a later ballot cannot inherit this exception when the window moves. The original ratings and unsuccessful research attempts are preserved. A deferred appeal takes no reserve seat and counts as a first candidacy only when it stands. The usual archive checks prevent reuse. All subsequent public ballots contribute only their eligible runners-up to the reserve.
+
 ## Office of Advanced Uselessness
 
 On an idle wake with today's ballot already open, `RefineReserve` considers the highest-ranked untouched reserve matter with a complete debate and a weak mark. The waiting period applies to standing for election. Work can begin during that period. Swift recovers the original whole rating out of ten from each weighted mark. The current weights map the eleven possible ratings to distinct values, including scores rounded up from half points. Legacy marks outside that scale use their percentage of the maximum. Archive penalties, documentary bonuses and public support do not influence the brief. Only marks below 80% qualify. The weakest comes first. A second criterion qualifies within ten percentage points of the first, with ties resolved in rubric order.

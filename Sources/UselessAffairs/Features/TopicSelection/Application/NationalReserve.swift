@@ -7,6 +7,9 @@ enum AdmissionRoute: Codable, Hashable, Sendable {
 struct SpecialAdmission: Codable, Sendable {
     let route: AdmissionRoute
     let screening: Screening
+    // The first edition predates appeals. Keep the original review privately
+    // if an unheard submission eventually stands for its first public vote.
+    var inauguralReview: TopicReview? = nil
 }
 
 enum Screening: Codable, Sendable {
@@ -70,11 +73,23 @@ struct NationalReserve: Sendable {
     }
 
     let entries: [Entry]
+    let inauguralEdition: TopicEdition?
 
-    init() { entries = [] }
+    init() {
+        entries = []
+        inauguralEdition = nil
+    }
 
     init(_ records: [(poll: Consultation, edition: TopicEdition)], at time: Double,
+         firstDay: Int? = nil,
          refinements: [AdmissionRoute: Refinement] = [:]) {
+        // Only the original two-choice launch ballot missed the appeals procedure.
+        // These submissions never stood for election and occupy no reserve seats.
+        inauguralEdition = records.first { poll, edition in
+            poll.day == firstDay && poll.day == edition.day && poll.options.count == 2
+                && poll.closes > poll.opens && poll.closes <= time
+                && edition.shortlist == poll.options.map(\.id) && edition.admissions == nil
+        }?.edition
         // A second appearance consumes the recall even before the result is known.
         // Remove those entries before applying the cap so the next runners-up move up.
         let recalled = Set(records.flatMap { $0.poll.options.compactMap(\.admission) })
@@ -110,7 +125,7 @@ struct NationalReserve: Sendable {
                   (try? topic.validate()) != nil else { return nil }
             let votes = poll.counts[id, default: 0]
             let support = report.accepted == 0 ? 0 : 5 * votes / report.accepted
-            let review = edition.reviews.first { $0.id == id }
+            let review = edition.admissions?[id]?.inauguralReview ?? edition.reviews.first { $0.id == id }
             let decision = refinements[.recall(day: poll.day, candidate: id)]
             // A future change to the scoring rules cannot reopen a recorded decision.
             if case .adopted(let job) = decision, job.original == topic, job.marks == review?.scores,

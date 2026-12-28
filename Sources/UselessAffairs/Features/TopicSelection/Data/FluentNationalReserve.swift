@@ -2,7 +2,7 @@ import Fluent
 
 extension FluentTopicStore {
     func nationalReserve(before day: Int) async throws -> NationalReserve {
-        // Snapshot polls, editions and refinements in three bounded reads.
+        // Snapshot polls, editions and refinements in bounded reads.
         // Never load signing keys, participation markers or individual ballots.
         try await sqliteTransaction(on: database) { db in
             let timestamp = now()
@@ -25,7 +25,15 @@ extension FluentTopicStore {
                 guard key == record.job.reference else { throw EditorialError.invalidOutput }
                 refinements[key] = record.stage == .adopted ? .adopted(record.job) : .unchanged
             }
-            return NationalReserve(register, at: timestamp, refinements: refinements)
+            // The first day in a rolling window is not necessarily the first poll.
+            // Once the legacy poll ages out, ordinary ballots need no extra read.
+            let firstDay: Int?
+            if polls.contains(where: { $0.options.count == 2 && $0.closes <= timestamp }) {
+                firstDay = try await ConsultationRecord.query(on: db).field(\.$id).sort(\.$id).first()?.id
+            } else {
+                firstDay = nil
+            }
+            return NationalReserve(register, at: timestamp, firstDay: firstDay, refinements: refinements)
         }
     }
 }
