@@ -179,9 +179,16 @@ struct CommunicationTests {
             #expect((try await office()).drafted == 1)
             let decree = PressEvent.decree(publicationID: 2)
             try await FluentCommunicationOutbox.enqueue(decree, until: 600, on: app.db)
-            let migration = AddCommunicationDelivery()
-            try await migration.revert(on: app.db)
-            try await migration.prepare(on: app.db)
+            // Keep both schema changes on one SQLite connection. Another pooled
+            // connection can still have the pre-rollback schema cached at prepare time.
+            try await app.db.withConnection { db in
+                let migration = AddCommunicationDelivery()
+                try await migration.revert(on: db)
+                let legacy = try await CommunicationRecord.query(on: db)
+                    .field(\.$draftID).filter(\.$id == opening.key).first()
+                #expect(legacy?.draftID == "draft-1")
+                try await migration.prepare(on: db)
+            }
             let row = try #require(try await CommunicationRecord.find(opening.key, on: app.db))
             #expect(row.state == .drafted)
             #expect(row.draftID == "draft-1")
