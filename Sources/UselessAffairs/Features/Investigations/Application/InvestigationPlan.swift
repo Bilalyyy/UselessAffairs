@@ -17,7 +17,7 @@ struct InvestigationPlan: Sendable {
         webEnabled = investigation.webEnabled == true
         usesWebResearch = progress.assessment?.usesWeb == true
         sources = progress.sources
-        queries = progress.queries
+        queries = progress.priorQueries
         guidance = webEnabled && progress.steps.isEmpty
             ? mission.guidance + " Use [searchWeb] alone for public research when local data cannot answer."
             : mission.guidance

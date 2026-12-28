@@ -192,7 +192,9 @@ Run migrations first. On an authorized Sprite with both connectors, run the foll
 Scripts/select-topic "$MUA_MODEL"
 ```
 
-Append `--one-step` to commit one editorial checkpoint. Repeat the command on the same UTC day to resume. After a crash, allow 150 seconds for an outstanding request reservation to expire. A finished edition returns the same ordered shortlist without new provider calls. The first topic is the ministry's recommendation. There can be fewer than three qualifying topics, including none.
+Append `--one-step` to commit one editorial checkpoint. Repeat the command on the same UTC day to resume. After a crash, allow 150 seconds for an outstanding request reservation to expire. A finished edition returns the same ordered shortlist without new provider calls. The first topic is the ministry's recommendation. The Office of Rejected Affairs Appeals fills vacancies from the National Reserve of Unresolved Affairs, then reconsiders today's eligible submissions.
+
+The reserve ranks up to 20 unsuccessful candidates from the preceding 30 UTC days. A matter becomes eligible for a second and final candidacy three UTC days after its original nomination. Winners cannot return. The [admission rules](docs/ARCHITECTURE.md#appeals-and-the-national-reserve) preserve the research budget and separate permission to stand from evidence for a decree.
 
 Each proposed dispute pairs two opposing arguments with a factual lead. The desk favors a mix of subjects and comic premises. An invented complaint may accompany a question under the explicit label “Fictional filing”. It never counts as evidence.
 
@@ -214,13 +216,13 @@ The command uses today's UTC selection by default. Pass `--day 21000` to use the
 | `PUBLIC_CONSULTATION_DURATION_SECONDS` | `86400` | Voting period from actual opening, in seconds (1–604800). |
 | `PUBLIC_CONSULTATION_FIRST_DURATION_SECONDS` | Same as the regular duration | Override the first consultation, for example with `60` for a demo. |
 
-Visit `/consultations` for the latest ballot or `/consultations/<day>` for a specific one. Two or three qualifying topics open a vote. One qualifies directly. An empty shortlist cannot open. The highest vote count wins. The prior ranking resolves ties among leaders and determines the result if nobody votes.
+Visit `/consultations` for the latest ballot or `/consultations/<day>` for a specific one. Every new public vote requires three distinct matters. If the desk cannot fill all three places safely, the daily cycle reports the shortfall and skips that vote. Only explicitly disabling voting allows direct selection. Existing ballots keep their original choices and deadlines. The highest vote count wins. The prior ranking resolves ties among leaders and determines the result if nobody votes.
 
 The server accepts one vote per signed browser credential. Clearing cookies or switching browsers can permit additional votes. Live totals remain hidden. At the deadline the same URL displays the integrity report, including rejected submissions and sensitivity to bursts of activity. No model or search is invoked by a public request. Run Vapor in production mode behind HTTPS for secure cookies.
 
 ## Investigate closed ballots
 
-Opening a ballot also schedules its winner in SQLite. The deadline freezes the result even when the site has no visitors. The first worker run at or after that deadline starts the investigation. Each run handles one due ballot. It resumes interrupted work and publishes the final decree at `/#MUA-DEC-<day>` while it is among the 20 latest entries.
+Opening a ballot also schedules its winner in SQLite. The deadline freezes the result even when the site has no visitors. The first worker run at or after that deadline starts the investigation. Each run handles one due ballot. It resumes interrupted work and publishes the final decree in the [register](http://127.0.0.1:8080/decrees) under reference `MUA-DEC-<day>`.
 
 For new debates the Ministry investigates beyond the initial screening and must cite fresh evidence to issue a ruling. The register presents the thesis, antithesis and conclusion. The Ministry may openly side with either argument or issue its own alternative ruling.
 

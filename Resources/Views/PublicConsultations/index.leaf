@@ -21,12 +21,18 @@
           <thead><tr><th scope="col">Matter</th><th scope="col">Votes</th><th scope="col">Flagged</th></tr></thead>
           <tbody>
           #for(option in options):
-            <tr><th scope="row">#(option.question)#if(option.fictionalExhibit):
-                <small class="exhibit"><strong>Fictional filing · Bureau of Imaginary Grievances</strong> #(option.fictionalExhibit)</small>
-              #endif</th><td>#(option.votes)</td><td>#(option.flagged)</td></tr>
+            <tr><th scope="row">#extend("PublicConsultations/matter")</th><td>#(option.votes)</td><td>#(option.flagged)</td></tr>
           #endfor
           </tbody>
         </table>
+        #if(appeals > 0 || recalls > 0):
+          <h2>Admission of candidacies</h2>
+          <dl>
+            <dt>Appeals upheld</dt><dd>#(appeals)</dd>
+            <dt>Recalls from the National Reserve</dt><dd>#(recalls)</dd>
+            <dt>Final candidacies</dt><dd>#count(options)</dd>
+          </dl>
+        #endif
         <h2>Ballot reconciliation</h2>
         <dl>
           <dt>Submissions examined</dt><dd>#(received)</dd>
@@ -51,9 +57,7 @@
         #if(voted):
           <section role="status"><h2>Ballot recorded</h2><p>Your participation is on record. Results will be released upon closure.</p></section>
           #for(option in options):
-            <p class="entry"><span>#(option.question)#if(option.fictionalExhibit):
-                <small class="exhibit"><strong>Fictional filing · Bureau of Imaginary Grievances</strong> #(option.fictionalExhibit)</small>
-              #endif</span></p>
+            <p class="entry"><span>#extend("PublicConsultations/matter")</span></p>
           #endfor
         #else:
           <form method="post" action="/consultations/#(day)/vote">
@@ -61,9 +65,7 @@
             <fieldset>
               <legend>Which matter requires ministerial investigation?</legend>
               #for(option in options):
-                <label><input type="radio" name="candidate" required value="#(option.id)"><span>#(option.question)#if(option.fictionalExhibit):
-                <small class="exhibit"><strong>Fictional filing · Bureau of Imaginary Grievances</strong> #(option.fictionalExhibit)</small>
-              #endif</span></label>
+                <label><input type="radio" name="candidate" required value="#(option.id)"><span>#extend("PublicConsultations/matter")</span></label>
               #endfor
             </fieldset>
             <p class="notice">One ballot per browser credential. A submitted vote is final.

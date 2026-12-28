@@ -125,7 +125,7 @@ struct WinningCaseTests {
             row.id = 41
             row.poll = try Consultation(
                 day: 41, options: [.init(id: 1, question: "Should clouds wear hats?")],
-                now: 90, duration: 60
+                now: 90, duration: 0
             )
             row.signingKey = Data(repeating: 0, count: 32)
             try await row.create(on: app.db)

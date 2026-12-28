@@ -92,7 +92,9 @@ struct FluentTopicStore: TopicStore {
             var next = edition
             next.revision += 1
             row.edition = next
-            row.slate = next.slate
+            // A provisional recall must not consume the final candidacy if the
+            // edition never opens. Opening freezes the full archive atomically.
+            row.slate = next.slateForArchive
             row.busyUntil = 0
             try await row.update(on: db)
             return next

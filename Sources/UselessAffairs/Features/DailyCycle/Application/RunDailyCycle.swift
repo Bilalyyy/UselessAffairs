@@ -12,6 +12,7 @@ struct RunDailyCycle: Sendable {
         case waiting(Int)
         case selecting(Int)
         case noCandidates(Int)
+        case incomplete(Int, count: Int)
         case opened(Int)
         case dayChanged
     }
@@ -79,6 +80,9 @@ struct RunDailyCycle: Sendable {
         guard edition.day == day else { throw ConsultationError.invalidSlate }
         guard let ids = edition.shortlist else { return .selecting(day) }
         guard !ids.isEmpty else { return .noCandidates(day) }
+        if policy.enabled && ids.count != TopicEdition.ballotSize {
+            return .incomplete(day, count: ids.count)
+        }
         if let previous, previous.closes > now() { return .waiting(previous.day) }
 
         // Opening rechecks overlap and date inside the write transaction.

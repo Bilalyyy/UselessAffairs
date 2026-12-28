@@ -1,0 +1,7 @@
+#(option.question)
+#if(option.admission):
+  <small class="admission">#(option.admission)</small>
+#endif
+#if(option.fictionalExhibit):
+  <small class="exhibit"><strong>Fictional filing · Bureau of Imaginary Grievances</strong> #(option.fictionalExhibit)</small>
+#endif

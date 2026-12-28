@@ -12,6 +12,14 @@ struct QuestionAssessment: Codable, Equatable, Sendable {
     let reason: String
     let tools: [InvestigationAction]
 
+    // A matter admitted without a verified lead starts with an actual inquiry.
+    // Remember any failed query so it cannot be bought again or cited as evidence.
+    enum EvidenceGap: Codable, Equatable, Sendable {
+        case unsearched
+        case inconclusive(String)
+    }
+    var evidenceGap: EvidenceGap? = nil
+
     func validate() throws {
         guard Self.isPlainText(reason, maximumBytes: 4 * Self.maximumReasonLength),
               reason.unicodeScalars.count <= Self.maximumReasonLength,

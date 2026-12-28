@@ -7,8 +7,8 @@ struct WebResearchMission: InvestigationMission {
     var guidance: String {
         let rule = requiresInquiry
             ? """
-              The first query only screened the topic. Test the rival arguments with a
-              distinct factual search. Look for evidence that could upset your preferred ruling.
+              Test the rival arguments with a distinct factual search.
+              Look for evidence that could upset your preferred ruling.
               Cite at least one new source (ID above screeningSourceCount). Prefer primary sources.
               You may openly favour the thesis or antithesis. No duty of neutrality or compromise.
               Choose alternative only for a distinct third ruling. Name the deciding principle
@@ -43,8 +43,11 @@ struct WebResearchMission: InvestigationMission {
 
     func preferences(in progress: InvestigationProgress, budget: InvestigationBudget) -> [InvestigationAction] {
         // A search needs a reservation, a response checkpoint and a final decision.
-        if requiresInquiry, progress.queries.count == 1, budget.remainingSteps >= 3,
-           budget.remainingToolCalls > 0, budget.searchCredits > 0, progress.steps.last?.action == .recordSearch {
+        let needsLead = progress.assessment?.evidenceGap != nil && progress.queries.isEmpty
+        let needsFollowUp = requiresInquiry && progress.assessment?.evidenceGap == nil
+            && progress.queries.count == 1 && progress.steps.last?.action == .recordSearch
+        if needsLead || needsFollowUp, budget.remainingSteps >= 3,
+           budget.remainingToolCalls > 0, budget.searchCredits > 0 {
             return [.searchWeb]
         }
         return eligibleActions(in: progress).filter { $0 != .searchWeb || budget.remainingSteps >= 3 }
@@ -59,6 +62,7 @@ struct WebResearchMission: InvestigationMission {
 extension InvestigationProgress {
     // The initial receipt occupies the first deduplicated citation IDs forever.
     var screeningSourceCount: Int {
+        guard assessment?.evidenceGap == nil else { return 0 }
         for case .received(let evidence) in steps {
             return Set(evidence?.sources.map(\.url) ?? []).count
         }
@@ -67,6 +71,11 @@ extension InvestigationProgress {
 
     var queries: [String] {
         steps.compactMap { if case .requested(let query) = $0 { query } else { nil } }
+    }
+
+    var priorQueries: [String] {
+        if case .inconclusive(let query) = assessment?.evidenceGap { return [query] + queries }
+        return queries
     }
 
     var sources: [SearchSource] {
@@ -86,7 +95,7 @@ extension InvestigationProgress {
             return QuestionAssessment.isPlainText(query, maximumBytes: 160)
                 && query.contains(where: { $0.isLetter })
                 && !query.contains("://") && !query.contains("@")
-                && !queries.contains { Self.queryKey($0, forDebate: requiresInquiry) == key }
+                && !priorQueries.contains { Self.queryKey($0, forDebate: requiresInquiry) == key }
         case .received(let evidence?):
             return evidence.sources.count <= 2 && evidence.sources.allSatisfy(\.isValid)
         case .cited(let finding):

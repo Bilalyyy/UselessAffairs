@@ -34,7 +34,17 @@ struct MinistryDirectory: Encodable, Sendable {
         .init(
             title: "Office of Preliminary Affairs",
             designation: "TopicSelection",
-            duty: "Checks proposals against the archives, weighs their lack of practical utility and verifies a factual lead for each of up to three unrelated matters."
+            duty: "Checks proposals against the archives, weighs their lack of practical utility and seeks a factual basis for three unrelated matters."
+        ),
+        .init(
+            title: "Office of Rejected Affairs Appeals",
+            designation: "TopicSelection · AppealsOffice",
+            duty: "Files appeals on behalf of rejected matters, including those unaware of their rejection. A lack of precedent may justify an inquiry. It cannot serve as proof."
+        ),
+        .init(
+            title: "National Reserve of Unresolved Affairs",
+            designation: "TopicSelection · NationalReserve",
+            duty: "Retains up to \(NationalReserve.capacity) distinguished unsuccessful candidacies for \(NationalReserve.retentionDays) days. After \(NationalReserve.coolingDays) days of compulsory reflection, a matter may be recalled for a second and final appearance."
         ),
         .init(
             title: "Office of Electoral Integrity",

@@ -56,7 +56,9 @@ struct FluentConsultations: ConsultationReader, BallotWriter, DailyBallots {
             if requireToday, Int(timestamp / 86_400) != day { throw EditorialError.staleEdition }
             if let existing = try await ConsultationRecord.query(on: db).field(\.$poll)
                 .filter(\.$id == day).first() { return existing.poll }
-            guard let edition = try await TopicRecord.find(day, on: db)?.edition, edition.day == day,
+            guard let record = try await TopicRecord.find(day, on: db) else { throw ConsultationError.unavailable }
+            let edition = record.edition
+            guard edition.day == day,
                   let ids = edition.shortlist, !ids.isEmpty else { throw ConsultationError.unavailable }
             let previous = try await ConsultationRecord.query(on: db).field(\.$poll)
                 .sort(\.$id, .descending).first()
@@ -66,7 +68,8 @@ struct FluentConsultations: ConsultationReader, BallotWriter, DailyBallots {
             let options = try ids.map { id in
                 guard edition.topics.indices.contains(id) else { throw ConsultationError.invalidSlate }
                 let topic = edition.topics[id]
-                return BallotOption(id: id, question: topic.question, fictionalExhibit: topic.fictionalExhibit)
+                return BallotOption(id: id, question: topic.question, fictionalExhibit: topic.fictionalExhibit,
+                                    admission: edition.admissions?[id]?.route)
             }
             let duration = previous == nil ? policy.firstDuration : policy.duration
             let row = ConsultationRecord()
@@ -74,6 +77,11 @@ struct FluentConsultations: ConsultationReader, BallotWriter, DailyBallots {
             row.poll = try Consultation(day: day, options: options, now: timestamp, duration: policy.enabled ? duration : 0)
             row.signingKey = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
             try await row.create(on: db)
+            // Only a recorded consultation consumes a recall or a direct selection.
+            if record.slate != edition.slate {
+                record.slate = edition.slate
+                try await record.update(on: db)
+            }
             try await ConsultationSchedule.enqueue(row.poll, on: db)
             if row.poll.isOpen(at: timestamp) {
                 try await FluentTreasury(database: db).post(

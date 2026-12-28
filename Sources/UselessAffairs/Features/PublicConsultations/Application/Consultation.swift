@@ -25,6 +25,7 @@ struct BallotOption: Codable, Equatable, Sendable {
     let id: Int
     let question: String
     var fictionalExhibit: String? = nil
+    var admission: AdmissionRoute? = nil
 }
 
 enum VoteOutcome: Sendable { case accepted, duplicate, invalid }
@@ -43,12 +44,15 @@ struct Consultation: Codable, Sendable {
     private var recent: [Int: Int] = [:]
 
     init(day: Int, options: [BallotOption], now: TimeInterval, duration: Int) throws {
-        guard (0...604800).contains(duration), (1...3).contains(options.count), Set(options.map(\.id)).count == options.count,
+        guard (0...604800).contains(duration), (1...TopicEdition.ballotSize).contains(options.count),
+              duration == 0 || options.count == TopicEdition.ballotSize,
+              Set(options.map(\.id)).count == options.count,
+              Set(options.map { Topic.key($0.question) }).count == options.count,
               options.allSatisfy({ $0.id >= 0 }) else { throw ConsultationError.invalidSlate }
         self.day = day
         self.options = options
         opens = now
-        closes = now + Double(options.count == 1 ? 0 : duration)
+        closes = now + Double(duration)
     }
 
     func isOpen(at time: TimeInterval) -> Bool { opens <= time && time < closes }

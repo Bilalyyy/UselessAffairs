@@ -16,11 +16,10 @@ struct WinningCase: Sendable {
         guard poll.day == edition.day, edition.shortlist == poll.options.map(\.id),
               edition.topics.indices.contains(winner.id),
               edition.pendingSearch == nil,
-              (1...TopicEdition.searchLimit).contains(edition.searchesUsed),
+              (0...TopicEdition.searchLimit).contains(edition.searchesUsed),
               (1...TopicEdition.modelLimit).contains(edition.attempts),
-              let evidence = edition.checks[winner.id],
-              let decision = edition.decisions.first(where: { $0.id == winner.id }),
-              decision.source > 0, decision.source <= evidence.sources.count else {
+              edition.admissions?[winner.id]?.route == winner.admission,
+              let screening = edition.screening(for: winner.id) else {
             throw ConsultationError.invalidSlate
         }
         let topic = edition.topics[winner.id]
@@ -41,13 +40,28 @@ struct WinningCase: Sendable {
         )
         // Replay only validated journal transitions. Importing an existing
         // receipt must never call the search provider or debit the ledger.
-        let assessment = QuestionAssessment(
-            verdict: .admit, reason: "The winning topic passed editorial review with supporting evidence.",
-            tools: [.searchWeb]
-        )
+        let assessment: QuestionAssessment
+        let imported: [InvestigationStep]
+        switch screening {
+        case .verified(let evidence):
+            // Keep the original assessment text for journals opened before appeals.
+            assessment = QuestionAssessment(
+                verdict: .admit, reason: "The winning topic passed editorial review with supporting evidence.",
+                tools: [.searchWeb]
+            )
+            imported = [.requested(topic.query), .received(evidence)]
+        case .inconclusive, .unsearched:
+            let gap: QuestionAssessment.EvidenceGap
+            if case .inconclusive = screening { gap = .inconclusive(topic.query) }
+            else { gap = .unsearched }
+            assessment = QuestionAssessment(
+                verdict: .admit, reason: "The winning matter requires independent documentary research.",
+                tools: [.searchWeb], evidenceGap: gap
+            )
+            imported = []
+        }
         var progress = InvestigationProgress.pending
-        for step in [InvestigationStep.assessed(assessment, hasObservations: false),
-                     .requested(topic.query), .received(evidence)] {
+        for step in [InvestigationStep.assessed(assessment, hasObservations: false)] + imported {
             let next = InvestigationProgress(steps: progress.steps + [step])
             guard progress.canAdvance(to: next, for: seed) else { throw InvestigationError.invalidCheckpoint }
             progress = next

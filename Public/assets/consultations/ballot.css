@@ -1,5 +1,6 @@
 .dates, .reference, .notice, main nav { font: .94rem/1.6 system-ui, sans-serif; }
 .reference { color: #73501e; text-transform: uppercase; letter-spacing: .08em; margin-top: 0; }
+.admission { display: block; margin-top: .45rem; color: #73501e; font: 600 .875rem/1.5 system-ui, sans-serif; }
 .dates { border-block: 1px solid #a6afb5; padding: .9rem 0; }
 section { padding: .3rem 1.5rem; border-left: 4px solid #987337; background: #f2efe6; }
 section h2 { margin-top: 1rem; }

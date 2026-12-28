@@ -154,21 +154,25 @@ struct TopicSelectionTests {
         }
     }
 
-    @Test func exhaustedDailyModelBudgetBlocksUnreviewableSearches() async throws {
+    @Test(arguments: [0, 3])
+    func exhaustedModelBudgetAllowsAppealsBeforeSearchOrVerification(paidSearches: Int) async throws {
         try await withApp(configure: configure) { app in
             try await app.autoMigrate()
             let store = store(app, day: day)
             let select = SelectDailyTopics(store: store, desk: Desk(), search: Search())
             _ = try await select(day: day, oneStep: true)
             let reviewed = try await select(day: day, oneStep: true)
+            for _ in 0..<paidSearches { _ = try await select(day: day, oneStep: true) }
             let ledger = try #require(try await ResearchBudgetRecord.query(on: app.db).first())
             ledger.ledger.modelCallsToday = ResearchBudget.dailyModelCalls
             try await ledger.update(on: app.db)
-            await #expect(throws: InvestigationError.modelBudgetExceeded) { try await select(day: day) }
-            let paused = try await store.load(day: day)
-            #expect(paused.revision == reviewed.revision)
-            #expect(paused.searchesUsed == 0)
-            #expect(try await ResearchBudgetRecord.query(on: app.db).first()?.ledger.searchesToday == 0)
+            let completed = try await select(day: day)
+            #expect(completed.shortlist == [0, 1, 2])
+            #expect(completed.admissions?.count == 3)
+            #expect(completed.attempts == reviewed.attempts)
+            #expect(completed.searchesUsed == paidSearches)
+            #expect(completed.decisions.isEmpty)
+            #expect(try await ResearchBudgetRecord.query(on: app.db).first()?.ledger.searchesToday == paidSearches)
         }
     }
 
@@ -248,20 +252,24 @@ struct TopicSelectionTests {
             let partial = try await limited(day: day, oneStep: true)
             #expect(partial.quotaExhausted)
             let result = try await initial(day: day)
-            #expect(result.shortlist == [0])
+            #expect(result.shortlist == [0, 1, 2])
+            #expect(result.admissions?.count == 2)
+            #expect(result.admissions?[0] == nil)
             #expect(result.searchesUsed == 1)
             #expect(result.attempts == 3)
         }
     }
 
-    @Test func noEvidenceAndNoQuotaLeavesEditionResumable() async throws {
+    @Test func noSearchQuotaAdmitsReviewedTopicsWithoutClaimingEvidence() async throws {
         try await withApp(configure: configure) { app in
             try await app.autoMigrate()
             let store = store(app, day: day)
             let limited = SelectDailyTopics(store: store, desk: Desk(), search: Search(used: 900))
-            await #expect(throws: InvestigationError.searchBudgetExceeded) { try await limited(day: day) }
+            let result = try await limited(day: day)
+            #expect(result.admissions?.count == 3)
+            #expect(result.checks.isEmpty)
             let partial = try await store.load(day: day)
-            #expect(partial.shortlist == nil)
+            #expect(partial.shortlist == [0, 1, 2])
             #expect(partial.searchesUsed == 0)
             #expect(partial.attempts == 2)
         }

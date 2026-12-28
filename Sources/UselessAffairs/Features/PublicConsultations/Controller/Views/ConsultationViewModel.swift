@@ -7,6 +7,7 @@ struct ConsultationViewModel: Encodable {
         let id: Int
         let question: String
         let fictionalExhibit: String?
+        let admission: String?
         let votes: Int?
         let flagged: Int?
     }
@@ -20,6 +21,8 @@ struct ConsultationViewModel: Encodable {
     let voted: Bool
     let archive: [Int]
     let options: [Option]
+    let appeals: Int
+    let recalls: Int
     let winner: String?
     let recommendation: String?
     let reason: String?
@@ -40,11 +43,19 @@ struct ConsultationViewModel: Encodable {
         closes = poll.map { Date(timeIntervalSince1970: $0.closes).ISO8601Format() }
         seconds = poll.map { Int(max(0, $0.closes - now).rounded(.up)) }
         let report = poll?.report(at: now)
+        let routes = poll?.options.compactMap(\.admission) ?? []
+        appeals = routes.count { $0 == .appeal }
+        recalls = routes.count - appeals
         rejected = report == nil ? nil : (poll?.duplicates ?? 0) + (poll?.invalid ?? 0)
         options = (poll?.options ?? []).sorted { $0.question < $1.question }.map { option in
-            Option(id: option.id, question: option.question, fictionalExhibit: option.fictionalExhibit,
-                   votes: report == nil ? nil : poll?.counts[option.id, default: 0],
-                   flagged: report == nil ? nil : poll?.flagged[option.id, default: 0])
+            let admission: String? = switch option.admission {
+            case .appeal: "Admitted on appeal · Documentary evidence pending"
+            case .recall(let day, _): "Recalled from the National Reserve · Second and final candidacy · Consultation No. \(day)"
+            case nil: nil
+            }
+            return Option(id: option.id, question: option.question, fictionalExhibit: option.fictionalExhibit,
+                          admission: admission, votes: report == nil ? nil : poll?.counts[option.id, default: 0],
+                          flagged: report == nil ? nil : poll?.flagged[option.id, default: 0])
         }
         winner = report?.winner.question
         recommendation = report == nil ? nil : poll?.options.first?.question

@@ -18,6 +18,8 @@ struct DailyCycleCommand: AsyncCommand {
         case .waiting(let day): context.console.print("Waiting for consultation \(day) to close.")
         case .selecting(let day): context.console.print("Selection \(day) is in progress.")
         case .noCandidates(let day): context.console.print("No qualifying matters for edition \(day).")
+        case .incomplete(let day, let count):
+            context.console.print("Edition \(day) has only \(count) distinct admissible matters. No poll opened.")
         case .opened(let day): context.console.info("Consultation ready /consultations/\(day)")
         case .dayChanged: context.console.print("UTC day changed. Selection deferred to the next wake.")
         }

@@ -93,12 +93,13 @@ struct ConsultationTests {
         }
     }
 
-    @Test func singleCandidateAndDisabledVotingUseTheRecommendation() async throws {
+    @Test func onlyExplicitlyDisabledVotingAllowsDirectSelection() async throws {
         try await withApp(configure: prepare) { app in
             try await seed(app.db, ids: [1])
             try await seed(app.db, day: 21001)
             let store = FluentConsultations(database: app.db, now: { 0 })
-            let single = try await store.open(day: 21000, policy: .init())
+            await #expect(throws: ConsultationError.invalidSlate) { try await store.open(day: 21000, policy: .init()) }
+            let single = try await store.open(day: 21000, policy: .init(enabled: "false"))
             #expect(single.report(at: 0)?.winner.id == 1)
             let disabled = try await store.open(day: 21001, policy: .init(enabled: "false"))
             #expect(disabled.report(at: 0)?.winner.id == 2)
@@ -146,12 +147,20 @@ struct ConsultationTests {
             let empty = try await client.sendRequest(.GET, "/consultations")
             #expect(empty.body.string.contains("No consultation"))
             try await seed(app.db)
+            let row = try #require(try await TopicRecord.find(21000, on: app.db))
+            row.edition.admissions = [
+                1: SpecialAdmission(route: .appeal, screening: .inconclusive),
+                2: SpecialAdmission(route: .recall(day: 20990, candidate: 0), screening: .unsearched)
+            ]
+            try await row.update(on: app.db)
             let store = FluentConsultations(database: app.db)
             _ = try await store.open(day: 21000, policy: .init())
             let response = try await client.sendRequest(.GET, "/consultations")
             let html = response.body.string
             #expect(response.status == .ok)
             #expect(html.contains("&lt;script&gt;"))
+            #expect(html.contains("Admitted on appeal"))
+            #expect(html.contains("Second and final candidacy · Consultation No. 20990"))
             #expect(!html.contains("secret query"))
             #expect(!html.contains("Official count"))
             #expect(html.components(separatedBy: "type=\"radio\"").count == 4)
@@ -184,6 +193,9 @@ struct ConsultationTests {
             #expect(try await post(String(token)) == .seeOther)
             let receipt = try await client.sendRequest(.GET, "/consultations/21000", headers: ["Cookie": String(cookie)])
             #expect(receipt.body.string.contains("Ballot recorded"))
+            #expect(receipt.body.string.contains("Admitted on appeal"))
+            #expect(receipt.body.string.contains("Recalled from the National Reserve"))
+            #expect(!receipt.body.string.contains("secret query"))
             let returning = try await client.sendRequest(.GET, "/consultations",
                 headers: ["Cookie": String(cookie), "Sec-Fetch-Site": "cross-site"])
             #expect(returning.body.string.contains("Ballot recorded"))

@@ -6,7 +6,7 @@ enum EditorialError: Error, Equatable {
 
 struct EvidenceReview: Codable, Sendable {
     let id: Int
-    // Zero rejects the candidate. Positive IDs refer to the candidate's own sources.
+    // Zero rejects the lead. An appeal can still admit the matter without it.
     let source: Int
     let reason: String
 }
@@ -20,6 +20,9 @@ struct TopicEdition: Codable, Sendable {
     var checks: [Int: SearchEvidence] = [:]
     var decisions: [EvidenceReview] = []
     var shortlist: [Int]? = nil
+    // Legacy ballots have only ordinary nominations. Imported receipts never
+    // enter checks or decisions, which account for this edition's paid work.
+    var admissions: [Int: SpecialAdmission]? = nil
     var attempts = 0
     var pendingSearch: Int?
     // A shared quota can run out before this edition reaches its own limit.
@@ -72,12 +75,7 @@ struct TopicEdition: Codable, Sendable {
             domains.insert(Topic.key(pick.domain))
             angles.insert(Topic.key(pick.angle))
             methods.insert(Topic.key(pick.method))
-            remaining.removeAll { other in
-                let candidate = topics[other]
-                return Topic.key(pick.subject) == Topic.key(candidate.subject)
-                    || Topic.key(pick.query) == Topic.key(candidate.query)
-                    || pick.similarity(to: candidate) >= 0.8
-            }
+            remaining.removeAll { pick.conflicts(with: topics[$0]) }
         }
         return result
     }
@@ -87,6 +85,10 @@ struct TopicEdition: Codable, Sendable {
         let reviewed = Set(decisions.map { Topic.key(topics[$0.id].query) })
         let accepted = Set(decisions.filter { $0.source > 0 }.map(\.id))
         return diverse(ranking.filter { accepted.contains($0) || !reviewed.contains(Topic.key(topics[$0].query)) })
+    }
+
+    var verifiedSlate: [Int] {
+        diverse(ranking.filter { screening(for: $0) != nil })
     }
 
     enum Stage: Equatable {
@@ -122,4 +124,12 @@ struct TopicEdition: Codable, Sendable {
     }
 
     var slate: [Topic] { (shortlist ?? []).map { topics[$0] } }
+
+    var slateForArchive: [Topic] {
+        guard let shortlist, shortlist.count == Self.ballotSize else { return [] }
+        return shortlist.compactMap { id in
+            if case .recall = admissions?[id]?.route { return nil }
+            return topics[id]
+        }
+    }
 }

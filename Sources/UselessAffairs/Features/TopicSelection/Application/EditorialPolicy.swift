@@ -49,6 +49,15 @@ struct Topic: Codable, Sendable, Equatable {
         let overlap = Double(a.intersection(b).count) / Double(max(1, a.union(b).count))
         return max(overlap, Self.key(subject) == Self.key(other.subject) ? 0.6 : 0)
     }
+
+    func isNearDuplicate(of other: Topic) -> Bool {
+        similarity(to: other) >= 0.8
+    }
+
+    func conflicts(with other: Topic) -> Bool {
+        Self.key(subject) == Self.key(other.subject) || Self.key(query) == Self.key(other.query)
+            || isNearDuplicate(of: other)
+    }
 }
 
 struct TopicReview: Codable, Sendable {
@@ -104,12 +113,12 @@ struct EditorialPolicy {
         return matches.map(\.question)
     }
 
-    func score(_ topic: Topic, review: TopicReview) -> Int? {
+    func score(_ topic: Topic, review: TopicReview, onAppeal: Bool = false) -> Int? {
         // A peculiar but researchable premise can survive a middling individual mark.
         // Recent themes affect ordering only. Safety and repetition remain vetoes.
         guard review.safe, !review.duplicate, (try? review.validate()) != nil,
-              review.scores[0] >= 13, review.scores.reduce(0, +) >= 50,
-              !history.contains(where: { topic.similarity(to: $0.topic) >= 0.8 }) else { return nil }
+              review.scores[0] >= 13, review.scores.reduce(0, +) >= (onAppeal ? 45 : 50),
+              !history.contains(where: { topic.isNearDuplicate(of: $0.topic) }) else { return nil }
 
         // Repetition across several days incurs each penalty once.
         let rules: [(KeyPath<Topic, String>, Int, Int)] = [

@@ -15,7 +15,7 @@ struct MinistryTests {
             let record = ConsultationRecord()
             record.id = 42
             record.poll = try Consultation(
-                day: 42, options: [.init(id: 1, question: "A matter of record?")], now: 0, duration: 60
+                day: 42, options: [.init(id: 1, question: "A matter of record?")], now: 0, duration: 0
             )
             record.signingKey = Data(repeating: 0, count: 32)
             try await record.create(on: app.db)
@@ -110,6 +110,7 @@ struct MinistryTests {
             for term in ["Minister of Useless Affairs", "Deputy Minister", "The Citizens", "OpenRouter",
                          "Tavily", "Fly Sprites", "SQLite", "Vapor", "National Archives", "GitHub Actions",
                          "DailyCycle", "TopicSelection", "PublicConsultations", "ConsultationInvestigations",
+                         "Office of Rejected Affairs Appeals", "National Reserve of Unresolved Affairs",
                          "Directorate of Investigations", "Decrees", "Treasury"] {
                 #expect(html.contains(term), "Missing directory entry for \(term)")
             }
@@ -130,7 +131,8 @@ struct MinistryTests {
             let record = ConsultationRecord()
             record.id = 42
             record.poll = try Consultation(
-                day: 42, options: [.init(id: 1, question: "A?"), .init(id: 2, question: "B?")],
+                day: 42, options: [.init(id: 1, question: "A?"), .init(id: 2, question: "B?"),
+                                   .init(id: 3, question: "C?")],
                 now: 100, duration: 60
             )
             record.signingKey = Data(repeating: 0, count: 32)
@@ -139,7 +141,7 @@ struct MinistryTests {
             #expect(try await reader.result(day: 42, at: Date(timeIntervalSince1970: 159)) == nil)
             let result = try await reader.result(day: 42, at: Date(timeIntervalSince1970: 160))
             #expect(result?.accepted == 0)
-            #expect(result?.matters == 2)
+            #expect(result?.matters == 3)
         }
     }
 
