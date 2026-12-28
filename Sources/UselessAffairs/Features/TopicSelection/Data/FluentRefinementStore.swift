@@ -1,0 +1,87 @@
+import Fluent
+import Foundation
+
+final class RefinementRecord: Model, @unchecked Sendable {
+    static let schema = "reserve_refinements"
+    @ID(custom: "day", generatedBy: .user) var id: Int?
+    @Field(key: "origin") var origin: Int
+    @Field(key: "candidate") var candidate: Int
+    @Field(key: "stage") var stage: RefinementStage
+    @Field(key: "job") var job: ReserveRefinement
+    init() {}
+}
+
+struct CreateReserveRefinements: AsyncMigration {
+    func prepare(on database: any Database) async throws {
+        try await database.schema(RefinementRecord.schema)
+            .field("day", .int, .identifier(auto: false))
+            .field("origin", .int, .required)
+            .field("candidate", .int, .required)
+            .field("stage", .string, .required)
+            .field("job", .json, .required)
+            .unique(on: "origin", "candidate")
+            .create()
+    }
+
+    func revert(on database: any Database) async throws {
+        try await database.schema(RefinementRecord.schema).delete()
+    }
+}
+
+struct FluentRefinementStore: RefinementStore {
+    let database: any Database
+    var now: @Sendable () -> TimeInterval = { Date().timeIntervalSince1970 }
+
+    func availability(on day: Int) async throws -> RefinementAvailability {
+        if let record = try await RefinementRecord.find(day, on: database) {
+            // An in-flight provider call may already have spent its credit.
+            // Only a committed draft can safely resume at the second call.
+            guard record.stage == .drafted,
+                  try await hasCapacity(day: day, calls: 1, at: now(), on: database) else { return .unavailable }
+            return .resume(record.job)
+        }
+        return try await hasCapacity(day: day, calls: 2, at: now(), on: database) ? .start : .unavailable
+    }
+
+    private func hasCapacity(day: Int, calls: Int, at time: TimeInterval, on db: any Database) async throws -> Bool {
+        guard Int(time / 86_400) == day,
+              let row = try await ConsultationRecord.query(on: db).field(\.$poll)
+                .filter(\.$id == day).first(),
+              try await ConsultationSchedule.query(on: db).field(\.$id).filter(\.$id < day).first() == nil
+        else { return false }
+        let period = BudgetPeriod(Date(timeIntervalSince1970: time))
+        var budget = try await ResearchBudgetRecord.find(period.month, on: db)?.ledger ?? ResearchBudget()
+        try budget.start(period)
+        return budget.canRefine(during: row.poll, at: time, calls: calls)
+    }
+
+    func advance(_ job: ReserveRefinement, on day: Int, to stage: RefinementStage) async throws -> Bool {
+        try await sqliteTransaction(on: database) { db in
+            let timestamp = now()
+            // A Sprite may have slept through midnight while a provider was replying.
+            guard Int(timestamp / 86_400) == day else { return false }
+            let existing = try await RefinementRecord.find(day, on: db)
+            let record: RefinementRecord
+            if stage == .drafting {
+                guard existing == nil else { return false }
+                record = RefinementRecord()
+                record.id = day
+                record.origin = job.origin
+                record.candidate = job.candidate
+            } else {
+                guard let existing, existing.origin == job.origin, existing.candidate == job.candidate,
+                      existing.stage.allows(stage) else { return false }
+                record = existing
+            }
+            if stage == .drafting || stage == .comparing {
+                let calls = stage == .drafting ? 2 : 1
+                guard try await hasCapacity(day: day, calls: calls, at: timestamp, on: db) else { return false }
+                try await updateBudget(on: db, timestamp: timestamp, .refinement(day: day))
+            }
+            record.stage = stage
+            record.job = job
+            try await record.save(on: db)
+            return true
+        }
+    }
+}

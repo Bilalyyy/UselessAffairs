@@ -1,7 +1,7 @@
 import Foundation
 
 enum ExpenditurePhase: String, Codable, Sendable {
-    case selection, investigation
+    case selection, investigation, refinement
 }
 
 enum TreasuryResource: String, Codable, Sendable {
@@ -43,6 +43,7 @@ struct CaseExpenditure: Sendable, Equatable {
     private(set) var publication: Int?
 
     var selection: Int? { amounts[.selection] }
+    var refinement: Int? { amounts[.refinement] }
     var investigation: Int? { amounts[.investigation] }
     var total: Int { amounts.values.reduce(0, +) + (consultation ?? 0) + (publication ?? 0) }
 

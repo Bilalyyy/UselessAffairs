@@ -20,6 +20,8 @@ struct RunDailyCycle: Sendable {
     struct Result: Sendable {
         let ballot: Ballot
         let investigation: InvestigationReport?
+        let refinement: RefinementStage?
+        let refinementFailed: Bool
     }
 
     let ballots: any DailyBallots
@@ -27,6 +29,7 @@ struct RunDailyCycle: Sendable {
     let select: @Sendable (Int) async throws -> TopicEdition
     let investigate: RunDueInvestigation
     var now: @Sendable () -> TimeInterval = { Date().timeIntervalSince1970 }
+    var refine: RefineReserve?
 
     // SQLite owns the checkpoints. A single wake handles at most today's edition
     // and one due case, including a newly opened ballot with an immediate result.
@@ -71,7 +74,21 @@ struct RunDailyCycle: Sendable {
         }
         try Task.checkCancellation()
         if !checkedQueue { report = try await investigate() }
-        return Result(ballot: ballot, investigation: report)
+        // Use a separate idle wake. A late decision must not delay a poll or
+        // turn a successful publication into a failed cycle.
+        var refinement: RefinementStage?
+        var failed = false
+        if ballot == .existing(day), report == nil, let refine {
+            do {
+                refinement = try await refine(day: day)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                try Task.checkCancellation()
+                failed = true
+            }
+        }
+        return Result(ballot: ballot, investigation: report, refinement: refinement, refinementFailed: failed)
     }
 
     private func open(

@@ -26,5 +26,10 @@ struct DailyCycleCommand: AsyncCommand {
         if let report = result.investigation {
             context.console.info("Decree published for \(report.investigation.id).")
         }
+        if let outcome = result.refinement {
+            context.console.info("Reserve refinement: \(outcome.rawValue).")
+        } else if result.refinementFailed {
+            context.console.warning("Reserve refinement interrupted. Original matter preserved.")
+        }
     }
 }

@@ -9,6 +9,18 @@ protocol ClosedBallotReader: Sendable {
     func result(day: Int, at date: Date) async throws -> ClosedBallot?
 }
 
+struct RefinementReport: Sendable {
+    let year: Int
+    let referred: Int
+    let adopted: Int
+    let retained: Int
+    let commitments: Int
+}
+
+protocol RefinementReportReader: Sendable {
+    func annualReport(at date: Date) async throws -> RefinementReport?
+}
+
 struct MinistryCase: Sendable {
     let publicationID: Int
     let day: Int
@@ -25,6 +37,7 @@ struct ReadMinistry: Sendable {
     let decrees: any PublishedDecreeReader
     let ballots: any ClosedBallotReader
     let treasury: any CaseExpenditureReader
+    let refinements: any RefinementReportReader
 
     // Only an issued decree can identify a case for the public directory.
     // Never substitute a more recent ballot, private investigation or draft.

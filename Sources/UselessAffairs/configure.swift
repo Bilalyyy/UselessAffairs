@@ -31,7 +31,8 @@ private func registerPublicRecords(_ app: Application) throws {
     app.asyncCommands.use(TreasuryCommand(reader: treasury), as: "treasury")
     try app.register(collection: TreasuryViewController(readStatement: ReadMonthlyStatement(reader: treasury)))
     let ministry = ReadMinistry(
-        decrees: reader, ballots: FluentClosedBallotReader(database: app.db), treasury: treasury
+        decrees: reader, ballots: FluentClosedBallotReader(database: app.db), treasury: treasury,
+        refinements: FluentRefinementReportReader(database: app.db)
     )
     try app.register(collection: MinistryViewController(ministry: ministry))
     let register = ReadDecreeRegister(reader: reader, treasury: treasury)

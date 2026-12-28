@@ -220,6 +220,12 @@ Visit `/consultations` for the latest ballot or `/consultations/<day>` for a spe
 
 The server accepts one vote per signed browser credential. Clearing cookies or switching browsers can permit additional votes. Live totals remain hidden. At the deadline the same URL displays the integrity report, including rejected submissions and sensitivity to bursts of activity. No model or search is invoked by a public request. Run Vapor in production mode behind HTTPS for secure cookies.
 
+## Office of Advanced Uselessness
+
+While today's vote is open, an idle `daily-cycle` wake may give one unsuccessful matter a second reading. The Office targets the weakest relative mark and, when close, a second weakness. A separate assessment compares both formulations without seeing the brief. A revision needs a gain of at least three points and must improve the primary weakness.
+
+Run migrations before upgrading. The Office uses up to two free model calls per UTC day and no searches. Its commitments appear under `refinement-<UTC day>` in the Treasury. The Ministry publishes annual totals once work begins. The original ballot, research lead, votes, recall date and two-candidacy limit remain intact.
+
 ## Investigate closed ballots
 
 Opening a ballot also schedules its winner in SQLite. The deadline freezes the result even when the site has no visitors. The first worker run at or after that deadline starts the investigation. Each run handles one due ballot. It resumes interrupted work and publishes the final decree in the [register](http://127.0.0.1:8080/decrees) under reference `MUA-DEC-<day>`.

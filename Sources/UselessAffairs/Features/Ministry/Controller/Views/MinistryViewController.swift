@@ -19,7 +19,10 @@ struct MinistryViewController: RouteCollection, Sendable {
                 return request.redirect(to: SiteSection.register(page: page, through: through), redirectType: .permanent)
             }
         }
-        let latest = try await ministry.latestCase(at: Date())
-        return try await request.renderPage("Ministry/index", MinistryViewModel(latest), allowing: .images)
+        let date = Date()
+        let latest = try await ministry.latestCase(at: date)
+        let report = try await ministry.refinements.annualReport(at: date)
+        let model = MinistryViewModel(latest, report: report)
+        return try await request.renderPage("Ministry/index", model, allowing: .images)
     }
 }

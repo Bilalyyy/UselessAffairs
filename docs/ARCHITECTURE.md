@@ -86,6 +86,16 @@ The National Reserve is reconstructed from the last 30 UTC selection days of sto
 
 The frozen edition records each exceptional admission and any reusable receipt separately from the current day's paid checks. The ballot carries the admission route and original candidate reference only. Existing ballots and investigation journals decode unchanged. No new migration, scheduler or provider is required.
 
+## Office of Advanced Uselessness
+
+On an idle wake with today's ballot already open, `RefineReserve` considers the highest-ranked untouched reserve matter with a complete debate and a weak mark. The waiting period applies to standing for election. Work can begin during that period. Swift recovers the original whole rating out of ten from each weighted mark. The current weights map the eleven possible ratings to distinct values, including scores rounded up from half points. Legacy marks outside that scale use their percentage of the maximum. Archive penalties, documentary bonuses and public support do not influence the brief. Only marks below 80% qualify. The weakest comes first. A second criterion qualifies within ten percentage points of the first, with ties resolved in rubric order.
+
+The first call rewrites only the question, comic angle and opposing arguments. A fresh call rates both versions, alternating presentation order by UTC day. It receives neither prior scores nor targets. Both versions must pass safety and duplicate checks and concern the same factual inquiry. The draft must gain at least three weighted points and improve the primary criterion against both the archived marks and the new reading of the original. Uselessness, feasibility and any secondary target may not decline. The reserve applies the score difference while preserving the original penalties, support, evidence and candidacy reference. The first ballot remains immutable.
+
+`CreateReserveRefinements` adds one record per UTC workday and a unique origin day and candidate pair. The first reservation requires room for both calls. Each reservation rechecks the open vote, older outstanding cases, UTC date, closing deadline and shared balance in the transaction that posts its Treasury entry. For a same-day closure the budget protects 27 calls for the winning case. The work must fit before closure and UTC midnight with a minute to spare. No search, model fallback or additional automation is used.
+
+A saved draft may resume comparison on the same day if capacity remains. A response arriving after UTC midnight cannot revise the next day’s reserve. A call of uncertain outcome remains charged and is never retried. A rejected or interrupted attempt leaves the original intact. Each attempt has its own Treasury reference `refinement-<UTC day>`. The Ministry's annual return reads stages and recorded amounts only. Back up SQLite before migrating. Reverting drops the editorial decisions and drafts, leaving published ballots unchanged.
+
 ## Public consultations
 
 The `consult` command reads a completed editorial edition and freezes its candidate IDs, questions, prior ranking and exact deadline. Only the CLI can open a ballot. The additive `CreateConsultations` migration creates the ballot and participation tables. Back up SQLite before upgrading. Rolling it back drops all votes, keys and reports.

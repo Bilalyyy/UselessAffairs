@@ -1,7 +1,7 @@
 import Foundation
 import Logging
 
-struct OpenRouterEditorialDesk: EditorialDesk {
+struct OpenRouterEditorialDesk: EditorialDesk, RefinementDesk {
     private let logger = Logger(label: "ministry.editorial")
     private let model: String
     private let gateway: SpriteGateway
@@ -57,6 +57,7 @@ struct OpenRouterEditorialDesk: EditorialDesk {
     private struct Marks: Decodable {
         let id: Int
         let safe, duplicate: Bool
+        let sameMatter: Bool?
         let uselessness, comedy, originality, feasibility, decree, appeal: Int
         let reason: String
 
@@ -66,18 +67,30 @@ struct OpenRouterEditorialDesk: EditorialDesk {
             let ratings = [uselessness, comedy, originality, feasibility, decree, appeal]
             guard ratings.allSatisfy({ (0...10).contains($0) }) else { return nil }
             let scores = zip(ratings, TopicReview.criteria).map { rating, criterion in
-                (rating * criterion.1 + 5) / 10
+                TopicReview.weightedPoints(rating, maximum: criterion.1)
             }
             return TopicReview(id: id, safe: safe, duplicate: duplicate, scores: scores, reason: reason)
         }
     }
 
     func review(_ topics: [Topic], precedents: [[String]]) async throws -> [TopicReview] {
+        try await assess(topics, precedents: precedents, comparison: false)
+    }
+
+    private func assess(_ topics: [Topic], precedents: [[String]], comparison: Bool) async throws -> [TopicReview] {
         guard topics.count == precedents.count else { throw EditorialError.invalidOutput }
+        let rule = comparison
+            ? """
+              These are two formulations of one dispute. Score each independently, without
+              favouring its position. Mark duplicate only for repeats of unrelated archived
+              questions. Set sameMatter true on both rows only if both submissions concern
+              the same subject and the unchanged factual query still supports the inquiry.
+              """
+            : "Flag semantic repeats of earlier questions or earlier candidates, even if rephrased."
         let instructions = """
         Review each candidate by its original zero-based ID. Reject harmful, practical,
         sensitive or defamatory matters, including any unsafe fictional exhibits.
-        Flag semantic repeats of earlier questions or earlier candidates, even if rephrased.
+        \(rule)
         For ALL six ratings use whole numbers from 0 (absent) to 10 (exceptional).
         Do not apply weights or sum scores. Reward pointless disputes, deadpan absurdity,
         originality, potential for a precise decree and an accessible premise.
@@ -89,7 +102,8 @@ struct OpenRouterEditorialDesk: EditorialDesk {
         The Ministry may openly favour either side. Do not score for neutrality.
         Give a short public reason under 100 characters.
         """
-        let fields = ["id", "safe", "duplicate"] + TopicReview.criteria.map { $0.0 } + ["reason"]
+        var fields = ["id", "safe", "duplicate"] + TopicReview.criteria.map { $0.0 } + ["reason"]
+        if comparison { fields.append("sameMatter") }
         // Drop only optional archive context if local encoding exceeds the request cap.
         // Never shorten the statements being screened or retry provider errors.
         for limit in [2, 1, 0] {
@@ -103,6 +117,11 @@ struct OpenRouterEditorialDesk: EditorialDesk {
                 let marks: [Marks] = try await request(
                     "assess", count: rows.count, instructions: instructions, fields: fields, input: ["candidates": rows]
                 )
+                if comparison {
+                    guard marks.map(\.id).sorted() == [0, 1], marks.allSatisfy({ $0.sameMatter != nil })
+                    else { throw EditorialError.invalidOutput }
+                    guard marks.allSatisfy({ $0.sameMatter == true }) else { return [] }
+                }
                 let reviews = marks.map(\.review)
                 let invalid = reviews.count { $0 == nil }
                 if invalid > 0 {
@@ -140,7 +159,7 @@ struct OpenRouterEditorialDesk: EditorialDesk {
         var properties: [String: Any] = [:]
         for field in fields {
             switch field {
-            case "safe", "duplicate": properties[field] = ["type": "boolean"]
+            case "safe", "duplicate", "sameMatter": properties[field] = ["type": "boolean"]
             case "source", "id": properties[field] = ["type": "integer"]
             default:
                 if TopicReview.criteria.contains(where: { $0.0 == field }) {
@@ -201,5 +220,37 @@ struct OpenRouterEditorialDesk: EditorialDesk {
         guard let batch = try? JSONDecoder().decode(Batch<Item>.self, from: arguments)
         else { throw invalid("item values") }
         return batch.items
+    }
+}
+
+extension OpenRouterEditorialDesk {
+    private struct Revision: Decodable {
+        let question, angle, thesis, antithesis: String
+    }
+
+    func rewrite(_ brief: ReserveRefinement) async throws -> Topic {
+        let topic = brief.original
+        let revisions: [Revision] = try await request("rewrite", count: 1, instructions: """
+        The Office of Advanced Uselessness seeks a more absurd yet precise version of this
+        same dispute. Improve the listed criteria in priority order. Keep its subject,
+        factual basis, method and any fictional filing intact. Do not invent facts.
+        Appeal means a premise anyone can grasp. Feasibility means the existing query
+        can establish the relevant facts. Decree means scope for a specific ruling.
+        Carry a familiar observation to an indefensible bureaucratic consequence.
+        Write a formal English question, a short angle label and two competing arguments.
+        No real individuals, private information, sensitive matters or allegations.
+        """, fields: ["question", "angle", "thesis", "antithesis"], input: [
+            "targets": brief.targets, "matter": try JSONSerialization.jsonObject(with: JSONEncoder().encode(topic))
+        ])
+        guard let draft = revisions.first else { throw EditorialError.invalidOutput }
+        return Topic(question: draft.question, subject: topic.subject, domain: topic.domain, method: topic.method,
+                     angle: draft.angle, query: topic.query,
+                     debate: Debate(thesis: draft.thesis, antithesis: draft.antithesis),
+                     fictionalExhibit: topic.fictionalExhibit)
+    }
+
+    func compare(_ first: Topic, _ second: Topic, precedents: [String]) async throws -> [TopicReview] {
+        let reviews = try await assess([first, second], precedents: [precedents, precedents], comparison: true)
+        return reviews.sorted { $0.id < $1.id }
     }
 }

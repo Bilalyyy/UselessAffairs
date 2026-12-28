@@ -12,8 +12,21 @@ struct MinistryViewModel: Encodable, Sendable {
     let question: String?
     let hasReport: Bool
     let figures: [Figure]
+    let reportYear: Int?
+    let refinements: [Figure]
 
-    init(_ latest: MinistryCase?) {
+    init(_ latest: MinistryCase?, report: RefinementReport? = nil) {
+        reportYear = report?.year
+        refinements = report.map { report in
+            [
+                Figure(label: "Matters referred", value: String(report.referred)),
+                Figure(label: "Revisions adopted", value: String(report.adopted)),
+                Figure(label: "Originals upheld", value: String(report.retained)),
+                Figure(label: "No decision recorded", value: String(report.referred - report.adopted - report.retained)),
+                Figure(label: "Recorded commitments", value: ministerialAmount(report.commitments)),
+                Figure(label: "Practical benefit required", value: "None")
+            ]
+        } ?? []
         day = latest?.day
         reference = latest?.reference
         // A saved link must still reach this decree after it leaves the first page.

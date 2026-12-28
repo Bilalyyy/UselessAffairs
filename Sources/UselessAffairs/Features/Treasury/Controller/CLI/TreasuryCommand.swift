@@ -28,6 +28,9 @@ struct TreasuryCommand: AsyncCommand {
         }
         let expenditure = CaseExpenditure(entries)
         context.console.print("Case statement")
+        if let amount = expenditure.refinement {
+            context.console.print("Reserve refinement      \(ministerialAmount(amount))")
+        }
         if let amount = expenditure.selection {
             context.console.print("Preliminary assessment  \(ministerialAmount(amount))")
         }

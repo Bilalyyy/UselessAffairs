@@ -40,6 +40,8 @@ struct BudgetPeriod: Sendable {
 /// but can never refund an uncertain or concurrent local reservation.
 struct ResearchBudget: Codable, Sendable {
     static let maximumCredits = 25
+    // A full inquiry can require intake, one decision per search and a verdict.
+    static let maximumResearchCalls = maximumCredits + 2
     static let dailyModelCalls = 45
 
     var day = 0

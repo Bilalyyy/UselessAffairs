@@ -47,6 +47,11 @@ struct MinistryDirectory: Encodable, Sendable {
             duty: "Retains up to \(NationalReserve.capacity) distinguished unsuccessful candidacies for \(NationalReserve.retentionDays) days. After \(NationalReserve.coolingDays) days of compulsory reflection, a matter may be recalled for a second and final appearance."
         ),
         .init(
+            title: "Office of Advanced Uselessness",
+            designation: "TopicSelection · RefineReserve",
+            duty: "Examines the weakest qualities of unsuccessful matters. Where resources permit, it may authorise a more pointless formulation. Any improvement must withstand a second reading."
+        ),
+        .init(
             title: "Office of Electoral Integrity",
             designation: "PublicConsultations",
             duty: "Normally allows 24 hours for voting. It records irregularities and certifies the count. A tie or an empty ballot is settled by the ranking sealed before voting."

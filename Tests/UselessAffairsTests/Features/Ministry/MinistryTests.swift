@@ -105,6 +105,8 @@ struct MinistryTests {
             #expect(html.contains("Research allowance per case</dt><dd>M$ 62,500</dd>"))
             #expect(!html.contains("Search limit per case"))
             #expect(!html.contains("Latest case"))
+            #expect(!html.contains("Annual return on the advancement"))
+            #expect(html.contains("Office of Advanced Uselessness"))
             #expect(!html.contains("<form"))
             #expect(html.contains("fictional institution"))
             for term in ["Minister of Useless Affairs", "Deputy Minister", "The Citizens", "OpenRouter",
@@ -123,6 +125,36 @@ struct MinistryTests {
             #expect(try await InvestigationRecord.query(on: app.db).count() == 0)
             #expect(try await TreasuryEntryRecord.query(on: app.db).count() == 0)
             #expect(try await TopicRecord.query(on: app.db).count() == 0)
+        }
+    }
+
+    @Test func annualReturnPublishesOnlyAggregateFiguresAndActualCharges() async throws {
+        try await withApp(configure: prepare) { app in
+            let timestamp = Date().timeIntervalSince1970
+            let today = Int(timestamp / 86_400)
+            let topic = Topic(question: "Should a private draft be sealed?", subject: "envelopes", domain: "mail",
+                              method: "survey", angle: "confidentiality", query: "private search terms",
+                              debate: Debate(thesis: "The envelope demands it.", antithesis: "The stamp objects."))
+            let review = TopicReview(id: 2, safe: true, duplicate: false, scores: [20, 12, 16, 14, 9, 9],
+                                     reason: "Private editorial notes")
+            let entry = NationalReserve.Entry(day: today - 1, id: 2, topic: topic, screening: .unsearched,
+                                              score: 80, support: 0, review: review)
+            let row = RefinementRecord()
+            row.id = today
+            row.origin = entry.day
+            row.candidate = entry.id
+            row.stage = .retained
+            row.job = try #require(ReserveRefinement(entry))
+            try await row.create(on: app.db)
+            try await updateBudget(on: app.db, timestamp: timestamp, .refinement(day: today))
+            let response = try await app.testing().sendRequest(.GET, "/")
+            let html = response.body.string
+            #expect(html.contains("Annual return on the advancement of uselessness"))
+            #expect(html.contains("Originals upheld</dt><dd>1"))
+            #expect(html.contains("Recorded commitments</dt><dd>M$ 1,000"))
+            #expect(!html.contains(topic.question))
+            #expect(!html.contains(topic.query))
+            #expect(try await TreasuryEntryRecord.query(on: app.db).count() == 1)
         }
     }
 

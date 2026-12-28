@@ -11,7 +11,7 @@ struct OpenRouterPlanner: InvestigationPlanner {
     static let caseAllowance = ModelUsage(tokens: 16_384, microUSD: 0)
     private static let researchTokens: UInt64 = 16_384
     static let researchAllowance = ModelUsage(
-        tokens: researchTokens * UInt64(ResearchBudget.maximumCredits + 2), microUSD: 0
+        tokens: researchTokens * UInt64(ResearchBudget.maximumResearchCalls), microUSD: 0
     )
     let maximumUsagePerCall: ModelUsage
     private let outputLimit: Int

@@ -72,6 +72,19 @@ struct TopicReview: Codable, Sendable {
         ("feasibility", 15), ("decree", 10), ("appeal", 10)
     ]
 
+    static func weightedPoints(_ rating: Int, maximum: Int) -> Int {
+        (rating * maximum + 5) / 10
+    }
+
+    // Every weight is at least ten, so each whole rating maps to distinct points.
+    // Older assessments can contain points outside the current rating scale.
+    static func percentage(_ points: Int, maximum: Int) -> Double {
+        if let rating = (0...10).first(where: { weightedPoints($0, maximum: maximum) == points }) {
+            return Double(rating * 10)
+        }
+        return Double(points) * 100 / Double(maximum)
+    }
+
     // Reuse the existing weighted marks only to break ties in the overall ranking.
     var comedyAndOriginality: Int {
         guard scores.count == Self.criteria.count else { return 0 }

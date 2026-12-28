@@ -2,7 +2,7 @@ import Fluent
 
 extension FluentTopicStore {
     func nationalReserve(before day: Int) async throws -> NationalReserve {
-        // Snapshot at most one month of polls and editions in two reads.
+        // Snapshot polls, editions and refinements in three bounded reads.
         // Never load signing keys, participation markers or individual ballots.
         try await sqliteTransaction(on: database) { db in
             let timestamp = now()
@@ -17,7 +17,15 @@ extension FluentTopicStore {
             let register = polls.compactMap { poll in
                 editions[poll.day].map { (poll, $0) }
             }
-            return NationalReserve(register, at: timestamp)
+            let jobs = try await RefinementRecord.query(on: db)
+                .filter(\.$origin >= start).filter(\.$id < day).all()
+            var refinements: [AdmissionRoute: NationalReserve.Refinement] = [:]
+            for record in jobs {
+                let key = AdmissionRoute.recall(day: record.origin, candidate: record.candidate)
+                guard key == record.job.reference else { throw EditorialError.invalidOutput }
+                refinements[key] = record.stage == .adopted ? .adopted(record.job) : .unchanged
+            }
+            return NationalReserve(register, at: timestamp, refinements: refinements)
         }
     }
 }

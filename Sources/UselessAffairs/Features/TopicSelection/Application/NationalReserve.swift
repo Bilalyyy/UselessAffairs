@@ -47,6 +47,11 @@ struct NationalReserve: Sendable {
     static let retentionDays = 30
     static let coolingDays = 3
 
+    enum Refinement: Sendable {
+        case unchanged
+        case adopted(ReserveRefinement)
+    }
+
     struct Entry: Sendable {
         let day: Int
         let id: Int
@@ -54,6 +59,8 @@ struct NationalReserve: Sendable {
         let screening: Screening
         let score: Int
         let support: Int
+        // Only untouched matters can receive a new editorial brief.
+        let review: TopicReview?
 
         // Public support can add at most five points. Abstention costs nothing.
         var merit: Int {
@@ -66,12 +73,13 @@ struct NationalReserve: Sendable {
 
     init() { entries = [] }
 
-    init(_ records: [(poll: Consultation, edition: TopicEdition)], at time: Double) {
+    init(_ records: [(poll: Consultation, edition: TopicEdition)], at time: Double,
+         refinements: [AdmissionRoute: Refinement] = [:]) {
         // A second appearance consumes the recall even before the result is known.
         // Remove those entries before applying the cap so the next runners-up move up.
         let recalled = Set(records.flatMap { $0.poll.options.compactMap(\.admission) })
         let candidates = records.flatMap { poll, edition in
-            Self.runnersUp(poll, edition: edition, at: time)
+            Self.runnersUp(poll, edition: edition, at: time, refinements: refinements)
         }.filter { !recalled.contains(.recall(day: $0.day, candidate: $0.id)) }
 
         let ranked = candidates.sorted {
@@ -87,7 +95,8 @@ struct NationalReserve: Sendable {
         entries = distinct
     }
 
-    private static func runnersUp(_ poll: Consultation, edition: TopicEdition, at time: Double) -> [Entry] {
+    private static func runnersUp(_ poll: Consultation, edition: TopicEdition, at time: Double,
+                                  refinements: [AdmissionRoute: Refinement]) -> [Entry] {
         guard edition.day == poll.day, edition.shortlist == poll.options.map(\.id),
               poll.closes > poll.opens, let report = poll.report(at: time) else { return [] }
         return poll.options.compactMap { option in
@@ -101,8 +110,21 @@ struct NationalReserve: Sendable {
                   (try? topic.validate()) != nil else { return nil }
             let votes = poll.counts[id, default: 0]
             let support = report.accepted == 0 ? 0 : 5 * votes / report.accepted
+            let review = edition.reviews.first { $0.id == id }
+            let decision = refinements[.recall(day: poll.day, candidate: id)]
+            // A future change to the scoring rules cannot reopen a recorded decision.
+            if case .adopted(let job) = decision, job.original == topic, job.marks == review?.scores,
+               let draft = job.draft, let pair = job.comparison, pair.count == 2,
+               pair.allSatisfy({ $0.safe && !$0.duplicate && (try? $0.validate()) != nil }),
+               job.permits(draft, history: []) {
+                // Apply only the editorial difference. Preserve the original archive
+                // penalties, electoral support, age and documentary status.
+                let gain = pair[1].scores.reduce(0, +) - job.marks.reduce(0, +)
+                return Entry(day: poll.day, id: id, topic: draft, screening: screening,
+                             score: score + gain, support: support, review: nil)
+            }
             return Entry(day: poll.day, id: id, topic: topic, screening: screening,
-                         score: score, support: support)
+                         score: score, support: support, review: decision == nil ? review : nil)
         }
     }
 
