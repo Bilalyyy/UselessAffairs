@@ -50,8 +50,8 @@ func registerInvestigationCommand(_ app: Application) {
     app.asyncCommands.use(command, as: "investigate")
 }
 
-func registerDailyCommands(_ app: Application, ballots: any DailyBallots) {
-    let editions = FluentTopicStore(database: app.db)
+func registerDailyCommands(_ app: Application, ballots: any DailyBallots, policy: ConsultationPolicy) {
+    let editions = FluentTopicStore(database: app.db, schedule: policy.schedule)
     let makeSelection: @Sendable (String) throws -> SelectDailyTopics = { [client = app.http.client.shared] model in
         let transport = SpriteTransport(client: client)
         let gateway = try ConnectorDiscovery.openRouter()
@@ -86,7 +86,7 @@ func registerDailyCommands(_ app: Application, ballots: any DailyBallots) {
         }
     }
     let refinements = FluentRefinementStore(database: app.db)
-    let cycle = DailyCycleCommand { [client = app.http.client.shared] model in
+    let cycle = DailyCycleCommand(policy: policy) { [client = app.http.client.shared] model in
         try SpriteGateway.validateFreeID(model)
         let refine = RefineReserve(editions: editions, store: refinements) {
             try OpenRouterEditorialDesk(model: model, gateway: ConnectorDiscovery.openRouter(),
@@ -96,7 +96,7 @@ func registerDailyCommands(_ app: Application, ballots: any DailyBallots) {
             try await makeSelection(model)(day: day)
         }, investigate: makeWorker(model), refine: refine)
     }
-    app.asyncCommands.use(SelectTopicCommand(makeSelection: makeSelection), as: "select-topic")
+    app.asyncCommands.use(SelectTopicCommand(schedule: policy.schedule, makeSelection: makeSelection), as: "select-topic")
     app.asyncCommands.use(InvestigateDueCommand(worker: makeWorker), as: "investigate-due")
     app.asyncCommands.use(cycle, as: "daily-cycle")
 }

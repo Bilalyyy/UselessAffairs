@@ -2,16 +2,16 @@ import Vapor
 
 struct OpenConsultationCommand: AsyncCommand {
     struct Signature: CommandSignature {
-        @Option(name: "day", help: "Selection day from the MUA reference. Defaults to today's UTC day number.")
+        @Option(name: "day", help: "Edition number from the MUA reference. Defaults to the current edition.")
         var day: Int?
     }
 
     let help = "Open a ballot on a completed shortlist or inspect its existing result."
+    let policy: ConsultationPolicy
     let open: @Sendable (Int, ConsultationPolicy) async throws -> Consultation
 
     func run(using context: CommandContext, signature: Signature) async throws {
-        let policy = try ConsultationPolicy.fromEnvironment()
-        let day = signature.day ?? Int(Date().timeIntervalSince1970 / 86400)
+        let day = try signature.day ?? policy.schedule.window(at: Date().timeIntervalSince1970).day
         let poll = try await open(day, policy)
         context.console.print("Public consultation /consultations/\(day)")
         if let report = poll.report(at: Date().timeIntervalSince1970) {
@@ -24,10 +24,15 @@ struct OpenConsultationCommand: AsyncCommand {
 
 extension ConsultationPolicy {
     static func fromEnvironment() throws -> Self {
-        try Self(
-            enabled: Environment.get("PUBLIC_CONSULTATION_ENABLED"),
-            duration: Environment.get("PUBLIC_CONSULTATION_DURATION_SECONDS"),
-            firstDuration: Environment.get("PUBLIC_CONSULTATION_FIRST_DURATION_SECONDS")
+        let seconds = Environment.get("PUBLIC_CONSULTATION_DURATION_SECONDS")
+        // Existing full-day installations move to a fixed deadline. Preserve
+        // shorter demos and multi-day ballots unless an explicit mode is set.
+        let defaultMode = seconds == nil || seconds == "86400" ? "paris" : "duration"
+        guard let schedule = BallotSchedule(rawValue: Environment.get("PUBLIC_CONSULTATION_SCHEDULE") ?? defaultMode)
+        else { throw ConsultationError.configuration }
+        return try Self(
+            enabled: Environment.get("PUBLIC_CONSULTATION_ENABLED"), duration: seconds,
+            firstDuration: Environment.get("PUBLIC_CONSULTATION_FIRST_DURATION_SECONDS"), schedule: schedule
         )
     }
 }

@@ -59,7 +59,7 @@ struct MinistryDirectory: Encodable, Sendable {
         .init(
             title: "Office of Electoral Integrity",
             designation: "PublicConsultations",
-            duty: "Normally allows 24 hours for voting. It records irregularities and certifies the count. A tie or an empty ballot is settled by the ranking sealed before voting."
+            duty: "Normally closes the poll at 09:00 Paris time each day. It records irregularities and certifies the count. A tie or an empty ballot is settled by the ranking sealed before voting."
         ),
         .init(
             title: "Registrar of Cases",

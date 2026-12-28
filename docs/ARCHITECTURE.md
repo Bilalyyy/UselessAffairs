@@ -63,18 +63,18 @@ FROM investigation_incidents ORDER BY id DESC LIMIT 20;
 
 ## Daily cycle
 
-Each scheduled invocation of `daily-cycle` advances the current UTC edition and handles one due investigation. The application reuses the existing edition, ballot, queue and investigation journals. No additional scheduler table or resident process is required.
+Each scheduled invocation of `daily-cycle` advances the current edition and handles one due investigation. The application reuses the existing edition, ballot, queue and investigation journals. No additional scheduler table or resident process is required.
 
-1. Read the latest ballot without its signing key. Reuse today's ballot even if already closed. Skip selection if an earlier vote occupies the entire day.
+1. Read the latest ballot without its signing key. Reuse the ballot for the current edition. Skip selection if an earlier vote occupies the entire window.
 2. If the edition needs provider calls, check for an overdue investigation first so the winner has priority on the shared budget. Resume the current edition, or reuse its frozen shortlist. An empty final slate remains empty. A previous vote may continue during selection.
-3. Open a three-candidate ballot when the previous deadline permits. Direct selection requires voting to be explicitly disabled. Recheck the UTC date and overlap in the same transaction that enqueues the winner. A new day never opens an abandoned edition automatically.
+3. Open a three-candidate ballot when the previous deadline permits. Direct selection requires voting to be explicitly disabled. Recheck the edition and overlap in the same transaction that enqueues the winner. A new day never opens an abandoned edition automatically.
 4. If no earlier job was attempted, check the queue after opening. This also handles direct selections with no voting period. The existing case lease, source checks and publication transaction apply. A selection failure still allows the queue to advance before the command reports failure.
 
 The launcher resolves paths relative to the installed release. Connector discovery is validated only when provider access is needed. The application can open a prepared ballot or publish an already completed case without remote calls.
 
 ## Daily topic selection
 
-`TopicSelection` assigns one edition to each UTC selection day. The following day is the target investigation date. Stable candidate references combine the selection day and the zero-based candidate index. The immutable ranked shortlist preserves the recommendation for a future vote. Only finalists enter the repetition archive, including those that never win.
+The Paris schedule assigns the next 09:00 deadline to an edition keyed by its closing date. The same edition survives the UTC budget reset. The first wake at or after 09:00 targets the next deadline. Reservation and opening both recheck that boundary. An existing ballot keeps its original ID and exact deadline, including a ballot opened under the previous schedule. Duration mode retains the UTC selection day as its key for demos and manual runs. Stable candidate references combine the edition number and the zero-based candidate index. The immutable ranked shortlist preserves the recommendation for a future vote. Only finalists enter the repetition archive, including those that never win.
 
 The Founding Commission supplies twelve authored motions with permanent references. The first new edition draws up to eight distinct motions from this catalogue, skipping conflicts with earlier finalists. A full batch starts directly at review. Subsequent editions aim for two founding seats, then one, then none. Mixed rounds request exactly enough autonomous proposals to complete eight. Supplements are entirely autonomous. Four precedents illustrate the editorial reasoning in later generation calls. Swift rejects near-copies of the catalogue. These examples are prompt context and never train or modify the provider model.
 
@@ -105,7 +105,7 @@ The additive `CreateTopicEditions` migration leaves existing cases intact. Back 
 
 The Appeals Office gives priority to verified new matters, followed by recalls and then appeals. It checks combinations of up to three candidates so a conflict between subjects, queries or near-identical questions cannot unnecessarily block a full slate. On appeal, the overall threshold falls from 60 to 50. The relevance ceiling, quality floors, safety checks, archive exclusions and duplicate vetoes still apply. Six-mark appeals retain their 45-point threshold and 13-point minimum for uselessness. An incomplete edition cannot open a public poll or incur an opening fee.
 
-The National Reserve is reconstructed from the last 30 UTC selection days of stored ballots and editions in a single SQLite snapshot. Only losers of closed public votes can enter. Each retains its original editorial score, plus three points for verified evidence and up to five points for its share of accepted votes, rounded down. Abstention adds zero points. Ties favor newer editions and then lower candidate IDs. A matter is eligible for recall three UTC days after the original selection. The reserve excludes second appearances before ranking the best 20 distinct matters, allowing the next runners-up to fill vacancies. Only the original appearance is exempt from the archive check. A provisional recall is recorded in the repetition archive in the same transaction that opens the consultation. An incomplete edition that never opens consumes no candidacies.
+The National Reserve is reconstructed from the last 30 edition dates of stored ballots and editions in a single SQLite snapshot. Only losers of closed public votes can enter. Each retains its original editorial score, plus three points for verified evidence and up to five points for its share of accepted votes, rounded down. Abstention adds zero points. Ties favor newer editions and then lower candidate IDs. A matter is eligible for recall three days after the original ballot date. The reserve excludes second appearances before ranking the best 20 distinct matters, allowing the next runners-up to fill vacancies. Only the original appearance is exempt from the archive check. A provisional recall is recorded in the repetition archive in the same transaction that opens the consultation. An incomplete edition that never opens consumes no candidacies.
 
 The frozen edition records each exceptional admission and any reusable receipt separately from the current day's paid checks. The ballot carries the admission route and original candidate reference only. Existing ballots and investigation journals decode unchanged. No new migration, scheduler or provider is required.
 
@@ -115,7 +115,7 @@ The first two-choice public ballot predates the Appeals Office. Once that ballot
 
 ## Office of Institutional Deterioration
 
-On an idle wake with today's ballot already open, `RefineReserve` considers the highest-ranked untouched reserve matter with a complete debate and residual institutional relevance. The waiting period applies only to standing for election. The strongest justification above 20% of its maximum is targeted. A second qualifies above the same threshold and within ten percentage points of the first. Rubric order resolves ties. Archive penalties, documentary bonuses and public support never enter the brief.
+On an idle wake with the ballot open on its UTC edition date, `RefineReserve` considers the highest-ranked untouched reserve matter with a complete debate and residual institutional relevance. The waiting period applies only to standing for election. The strongest justification above 20% of its maximum is targeted. A second qualifies above the same threshold and within ten percentage points of the first. Rubric order resolves ties. Archive penalties, documentary bonuses and public support never enter the brief.
 
 The first call rewrites only the question, comic angle and opposing arguments. A fresh call rates both versions, alternating presentation order by UTC day. It sees neither prior scores nor targets. Both versions must pass safety and duplicate checks and concern the same factual inquiry. The draft must lose at least three relevance points against both the archived and fresh readings, reduce the primary justification, and avoid increasing any secondary target. Feasibility, accessibility and originality must each hold or improve. The draft must still qualify for appeal. The reserve applies the change in merit while preserving archive penalties, support, evidence and the original candidacy. The ballot is immutable.
 
@@ -190,7 +190,7 @@ The public statement exposes monthly aggregates. The register selects only the i
 - `treasury <investigation>` reads a private case journal grouped by research reservations and civic services, in posting order within each group.
 
 - `daily-cycle` advances the daily ballot and processes one due case on each wake.
-- `select-topic` prepares an ordered shortlist for the following day.
+- `select-topic` prepares an ordered shortlist for the current edition.
 - `consult` opens the selected edition or reads its existing result.
 
 Run one Swift project on a [Sprite 2 with a durable root disk](https://docs.fly.io/sprites/sprites-2/disks). Verify persistence across sleep, restart and cold shutdown. Keep the deployment self-contained, with no secondary Machine or PostgreSQL server.

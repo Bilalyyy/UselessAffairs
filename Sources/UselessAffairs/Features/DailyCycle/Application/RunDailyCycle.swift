@@ -35,7 +35,8 @@ struct RunDailyCycle: Sendable {
     // and one due case, including a newly opened ballot with an immediate result.
     func callAsFunction(policy: ConsultationPolicy) async throws -> Result {
         try Task.checkCancellation()
-        let day = Int(now() / 86_400)
+        let window = try policy.schedule.window(at: now())
+        let day = window.day
         var checkedQueue = false
         var report: InvestigationReport?
         let ballot: Ballot
@@ -43,8 +44,8 @@ struct RunDailyCycle: Sendable {
             let latest = try await ballots.latestPoll()
             if let latest, latest.day >= day {
                 ballot = .existing(latest.day)
-            } else if let latest, latest.closes >= Double(day + 1) * 86_400 {
-                // A multi-day vote occupies this entire UTC day.
+            } else if let latest, latest.closes >= window.end {
+                // A previous ballot already covers the entire selection window.
                 ballot = .waiting(latest.day)
             } else {
                 var edition = try await editions.load(day: day)
@@ -65,7 +66,7 @@ struct RunDailyCycle: Sendable {
             ballot = .selecting(day)
         } catch EditorialError.staleEdition {
             // A fenced writer may also have lost a race on the same day.
-            ballot = Int(now() / 86_400) == day ? .selecting(day) : .dayChanged
+            ballot = try policy.schedule.window(at: now()).day == day ? .selecting(day) : .dayChanged
         } catch {
             // A ballot failure must not starve a winner that became due during selection.
             try Task.checkCancellation()

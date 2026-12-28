@@ -12,7 +12,7 @@ struct EvidenceReview: Codable, Sendable {
 }
 
 struct TopicEdition: Codable, Sendable {
-    // UTC day of selection. The ballot concerns the following day.
+    // Stable edition number. Paris ballots use the date of their 09:00 deadline.
     let day: Int
     // Frozen at the first reservation. Absent in pre-commission journals.
     var foundingSeats: Int?

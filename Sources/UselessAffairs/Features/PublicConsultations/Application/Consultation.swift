@@ -8,8 +8,12 @@ struct ConsultationPolicy: Sendable {
     let enabled: Bool
     let duration: Int
     let firstDuration: Int
+    let schedule: BallotSchedule
 
-    init(enabled: String? = nil, duration: String? = nil, firstDuration: String? = nil) throws {
+    init(
+        enabled: String? = nil, duration: String? = nil, firstDuration: String? = nil,
+        schedule: BallotSchedule = .duration
+    ) throws {
         guard let active = Bool(enabled ?? "true"),
               let seconds = Int(duration ?? "86400"), (1...604800).contains(seconds),
               let first = Int(firstDuration ?? String(seconds)), (1...604800).contains(first) else {
@@ -18,6 +22,15 @@ struct ConsultationPolicy: Sendable {
         self.enabled = active
         self.duration = seconds
         self.firstDuration = first
+        self.schedule = active ? schedule : .duration
+    }
+
+    func deadline(at time: TimeInterval, first: Bool) throws -> TimeInterval {
+        guard enabled else { return time }
+        switch schedule {
+        case .paris: return try schedule.window(at: time).end
+        case .duration: return time + Double(first ? firstDuration : duration)
+        }
     }
 }
 
@@ -45,15 +58,19 @@ struct Consultation: Codable, Sendable {
     private var recent: [Int: Int] = [:]
 
     init(day: Int, options: [BallotOption], now: TimeInterval, duration: Int) throws {
-        guard (0...604800).contains(duration), (1...TopicEdition.ballotSize).contains(options.count),
-              duration == 0 || options.count == TopicEdition.ballotSize,
+        try self.init(day: day, options: options, now: now, closingAt: now + Double(duration))
+    }
+
+    init(day: Int, options: [BallotOption], now: TimeInterval, closingAt deadline: TimeInterval) throws {
+        guard (0...604800).contains(deadline - now), (1...TopicEdition.ballotSize).contains(options.count),
+              deadline == now || options.count == TopicEdition.ballotSize,
               Set(options.map(\.id)).count == options.count,
               Set(options.map { Topic.key($0.question) }).count == options.count,
               options.allSatisfy({ $0.id >= 0 }) else { throw ConsultationError.invalidSlate }
         self.day = day
         self.options = options
         opens = now
-        closes = now + Double(duration)
+        closes = deadline
     }
 
     func isOpen(at time: TimeInterval) -> Bool { opens <= time && time < closes }

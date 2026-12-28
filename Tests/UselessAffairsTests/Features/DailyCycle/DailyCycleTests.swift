@@ -88,10 +88,11 @@ struct DailyCycleTests {
 
     private func cycle(
         _ app: Application, at time: TimeInterval, qualifying: Int = 8,
-        failAfterSearch: Bool = false, failSelection: Bool = false, verifiedIDs: Set<Int>? = nil
+        failAfterSearch: Bool = false, failSelection: Bool = false, verifiedIDs: Set<Int>? = nil,
+        schedule: BallotSchedule = .duration
     ) -> RunDailyCycle {
         let clock: @Sendable () -> TimeInterval = { time }
-        let store = FluentTopicStore(database: app.db, now: clock)
+        let store = FluentTopicStore(database: app.db, now: clock, schedule: schedule)
         let select = SelectDailyTopics(store: store, desk: Desk(qualifying: qualifying, verifiedIDs: verifiedIDs),
                                        search: Search())
         let polls = FluentConsultations(database: app.db, now: clock)
@@ -597,6 +598,73 @@ extension DailyCycleTests {
             #expect(try await wake(policy: .init()).refinementFailed)
             #expect(try await wake(policy: .init()).refinement == nil)
             #expect(try await FluentTreasury(database: app.db).journal(for: "refinement-\(day + 1)").reservations.count == 1)
+        }
+    }
+}
+
+extension DailyCycleTests {
+    @Test func parisDeadlineSurvivesMidnightAndReplacesTheLegacyWindowWithoutOverlap() async throws {
+        try await withApp(configure: prepare) { app in
+            let date = try Date("2026-12-28T00:00:00Z", strategy: .iso8601).timeIntervalSince1970
+            let first = Int(date / 86_400)
+            let old = try ConsultationPolicy(firstDuration: "43200")
+            _ = try await cycle(app, at: date)(policy: old)
+            _ = try await cycle(app, at: date + 43_200)(policy: old)
+
+            let policy = try ConsultationPolicy(schedule: .paris)
+            let opening = date + 14 * 3600 + 0.625
+            let midnight = date + 86_400
+            let cutoff = midnight + 8 * 3600
+            let result = try await cycle(app, at: opening, schedule: .paris)(policy: policy)
+            #expect(result.ballot == .opened(first + 1))
+            let ballot = try #require(try await ConsultationRecord.find(first + 1, on: app.db)?.poll)
+            #expect(ballot.closes == cutoff)
+            #expect(try await ConsultationSchedule.find(first + 1, on: app.db)?.nextAttempt == cutoff)
+            #expect(try await ConsultationRecord.find(first, on: app.db)?.poll.closes == date + 43_200)
+            let before = try await ResearchBudgetRecord.query(on: app.db).first()?.ledger
+            #expect(before?.day == 28)
+            let idle = try await cycle(app, at: midnight, failSelection: true, schedule: .paris)(policy: policy)
+            #expect(idle.ballot == .existing(first + 1))
+            #expect(try await ResearchBudgetRecord.query(on: app.db).first()?.ledger.modelCallsToday == before?.modelCallsToday)
+            #expect(try await TopicRecord.query(on: app.db).count() == 2)
+
+            let finalVote = FluentConsultations(database: app.db, now: { cutoff - 0.01 })
+            #expect(try await finalVote.vote(day: first + 1, candidate: ballot.options[1].id, marker: "last") == .accepted)
+            let atDeadline = FluentConsultations(database: app.db, now: { cutoff })
+            await #expect(throws: ConsultationError.closed) {
+                try await atDeadline.vote(day: first + 1, candidate: ballot.options[2].id, marker: "late")
+            }
+            let next = try await cycle(app, at: cutoff + 300, schedule: .paris)(policy: policy)
+            #expect(next.investigation?.investigation.question == ballot.options[1].question)
+            #expect(next.ballot == .opened(first + 2))
+            #expect(try await atDeadline.latestPoll()?.closes == cutoff + 86_400)
+            #expect(try await PublishedDecreeRecord.query(on: app.db).count() == 2)
+        }
+    }
+
+    @Test func parisDeadlineTracksBothClockChangesAndRejectsStaleReservations() async throws {
+        for (instant, hours) in [("2027-03-27T08:00:00Z", 23), ("2027-10-30T07:00:00Z", 25)] {
+            let start = try Date(instant, strategy: .iso8601).timeIntervalSince1970
+            let schedule = BallotSchedule.paris
+            let old = try schedule.window(at: start - 0.125)
+            #expect(old.end == start)
+            let next = try schedule.window(at: start)
+            #expect(next.day == old.day + 1)
+            #expect(next.end == start + Double(hours * 3600))
+            #expect(try schedule.window(at: start + 0.125).end == next.end)
+        }
+        try await withApp(configure: prepare) { app in
+            let cutoff = try Date("2026-12-29T08:00:00Z", strategy: .iso8601).timeIntervalSince1970
+            let store = FluentTopicStore(database: app.db, now: { cutoff }, schedule: .paris)
+            let expired = TopicEdition(day: Int(cutoff / 86_400))
+            await #expect(throws: EditorialError.staleEdition) {
+                try await store.reserve(expired, search: nil, quota: nil)
+            }
+            let ballots = FluentConsultations(database: app.db, now: { cutoff })
+            await #expect(throws: EditorialError.staleEdition) {
+                try await ballots.openToday(day: expired.day, policy: .init(schedule: .paris))
+            }
+            #expect(try await ResearchBudgetRecord.query(on: app.db).count() == 0)
         }
     }
 }

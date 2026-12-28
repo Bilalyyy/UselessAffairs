@@ -168,7 +168,7 @@ Back up SQLite and run production migrations before the first run. Install the e
 VAPOR_ENV=production Scripts/daily-cycle "$MUA_MODEL"
 ```
 
-The first wake prepares today's UTC edition. The next edition may be prepared while voting continues. Voting opens only after the previous ballot closes. Each invocation processes at most one due case, including on days with no new candidates. An overdue winner has priority over new selection expenses. An already prepared ballot can open immediately. Missed publication jobs remain queued. Missed UTC selection days are skipped. Repeated wakes preserve the deadline, votes, research checkpoints and published decrees.
+The first wake prepares the ballot for the next 09:00 in Europe/Paris. The closing date identifies the edition. A delayed opening shortens the voting window without moving the deadline. The clock follows Paris daylight saving time. Quotas still reset at midnight UTC. Voting opens only after the previous ballot closes. Each invocation processes at most one due case, including on days with no new candidates. An overdue winner has priority over new selection expenses. An already prepared ballot can open immediately. Missed publication jobs remain queued. Missed editions are skipped. Repeated wakes preserve the deadline, votes, research checkpoints and published decrees.
 
 ### Schedule on a Sprite
 
@@ -184,21 +184,21 @@ flyctl sprites automations create -o "$FLY_ORG" "$MUA_SPRITE" investigate-due \
 
 This example checks every five minutes. The vote closes at the stored deadline even if the Sprite wakes later. The timeout covers selection and investigation in sequence. Idle checks use no model or search credits, although Sprite wakeups can consume compute time. To change the voting window, pass the consultation settings below as additional arguments to `/usr/bin/env` before the script path. Changes apply to future ballots.
 
-## Prepare tomorrow's ballot manually
+## Prepare a ballot manually
 
-Run migrations first. On an authorized Sprite with both connectors, run the following command once per UTC day. It uses a free tool-calling OpenRouter model and can spend up to five included Tavily credits.
+Run migrations first. On an authorized Sprite with both connectors, run the following command once per edition. It uses a free tool-calling OpenRouter model and can spend up to five included Tavily credits.
 
 ```sh
 Scripts/select-topic "$MUA_MODEL"
 ```
 
-Append `--one-step` to commit one editorial checkpoint. Repeat the command on the same UTC day to resume. After a crash, allow 150 seconds for an outstanding request reservation to expire. A finished edition returns the same ordered shortlist without new provider calls. The first topic is the ministry's recommendation. The Office of Rejected Affairs Appeals fills vacancies from the National Reserve of Unresolved Affairs, then reconsiders today's eligible submissions.
+Append `--one-step` to commit one editorial checkpoint. Repeat the command within the same voting window to resume. After a crash, allow 150 seconds for an outstanding request reservation to expire. A finished edition returns the same ordered shortlist without new provider calls. The first topic is the ministry's recommendation. The Office of Rejected Affairs Appeals fills vacancies from the National Reserve of Unresolved Affairs, then reconsiders today's eligible submissions.
 
 The Founding Commission submits twelve authored motions. The first new edition considers up to eight of them without a generation call when the batch is full. It aims for three founding seats, then two, one and none. Each opened ballot with three independently verified ordinary nominations advances the handover. Founding motions are identified on the ballot and receive the same safety, originality and evidence checks as generated proposals. Authorship confers no advantage in a tied vote.
 
 The reviewer assesses the case for government intervention. Swift reverses the four public-interest criteria while preserving the rewards for feasibility, accessibility and originality. See the [scoring rules](docs/ARCHITECTURE.md#daily-topic-selection).
 
-The reserve ranks up to 20 unsuccessful candidates from the preceding 30 UTC days. A matter becomes eligible for a second and final candidacy three UTC days after its original nomination. Winners cannot return. The [admission rules](docs/ARCHITECTURE.md#appeals-and-the-national-reserve) preserve the research budget and separate permission to stand from evidence for a decree.
+The reserve ranks up to 20 unsuccessful candidates from the preceding 30 edition dates. A matter becomes eligible for a second and final candidacy three days after its original ballot date. Winners cannot return. The [admission rules](docs/ARCHITECTURE.md#appeals-and-the-national-reserve) preserve the research budget and separate permission to stand from evidence for a decree.
 
 Each proposed dispute pairs two opposing arguments with a factual lead. The desk favors a mix of subjects and comic premises. An invented complaint may accompany a question under the explicit label “Fictional filing”. It never counts as evidence.
 
@@ -212,13 +212,14 @@ After migrations and a completed selection, run the following from the package r
 swift run UselessAffairs consult
 ```
 
-The command uses today's UTC selection by default. Pass `--day 21000` to use the day number from a specific MUA reference. Repeating the command returns the original deadline or the winning reference. A new ballot cannot overlap the previous one. Open the next edition once the previous deadline has passed.
+The command uses the current edition by default. Pass `--day 21000` to use the day number from a specific MUA reference. Repeating the command returns the original deadline or the winning reference. A new ballot cannot overlap the previous one. Open the next edition once the previous deadline has passed.
 
 | Setting | Default | Effect at opening |
 | --- | --- | --- |
 | `PUBLIC_CONSULTATION_ENABLED` | `true` | Set to `false` to select the ministry's first choice immediately. |
-| `PUBLIC_CONSULTATION_DURATION_SECONDS` | `86400` | Voting period from actual opening, in seconds (1–604800). |
-| `PUBLIC_CONSULTATION_FIRST_DURATION_SECONDS` | Same as the regular duration | Override the first consultation, for example with `60` for a demo. |
+| `PUBLIC_CONSULTATION_SCHEDULE` | `paris` | Close at 09:00 Paris time. Set `duration` for a relative voting window. A regular duration other than 86400 selects duration mode unless explicitly overridden. |
+| `PUBLIC_CONSULTATION_DURATION_SECONDS` | `86400` | Voting period from actual opening in duration mode, in seconds (1–604800). |
+| `PUBLIC_CONSULTATION_FIRST_DURATION_SECONDS` | Same as the regular duration | Override the first consultation in duration mode, for example with `60` for a demo. |
 
 Visit `/consultations` for the latest ballot or `/consultations/<day>` for a specific one. Every new public vote requires three distinct matters. If the desk cannot fill all three places safely, the daily cycle reports the shortfall and skips that vote. Only explicitly disabling voting allows direct selection. Existing ballots keep their original choices and deadlines. The highest vote count wins. The prior ranking resolves ties among leaders and determines the result if nobody votes.
 

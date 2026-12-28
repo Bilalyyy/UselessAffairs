@@ -53,7 +53,7 @@ struct FluentConsultations: ConsultationReader, BallotWriter, DailyBallots {
     private func open(day: Int, policy: ConsultationPolicy, requireToday: Bool) async throws -> Consultation {
         try await sqliteTransaction(on: database) { db in
             let timestamp = now()
-            if requireToday, Int(timestamp / 86_400) != day { throw EditorialError.staleEdition }
+            if requireToday, try policy.schedule.window(at: timestamp).day != day { throw EditorialError.staleEdition }
             if let existing = try await ConsultationRecord.query(on: db).field(\.$poll)
                 .filter(\.$id == day).first() { return existing.poll }
             guard let record = try await TopicRecord.find(day, on: db) else { throw ConsultationError.unavailable }
@@ -71,10 +71,10 @@ struct FluentConsultations: ConsultationReader, BallotWriter, DailyBallots {
                 return BallotOption(id: id, question: topic.question, fictionalExhibit: topic.fictionalExhibit,
                                     admission: edition.admissions?[id]?.route, foundingReference: topic.foundingReference)
             }
-            let duration = previous == nil ? policy.firstDuration : policy.duration
+            let deadline = try policy.deadline(at: timestamp, first: previous == nil)
             let row = ConsultationRecord()
             row.id = day
-            row.poll = try Consultation(day: day, options: options, now: timestamp, duration: policy.enabled ? duration : 0)
+            row.poll = try Consultation(day: day, options: options, now: timestamp, closingAt: deadline)
             row.signingKey = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
             try await row.create(on: db)
             // Only a recorded consultation consumes a recall or a direct selection.

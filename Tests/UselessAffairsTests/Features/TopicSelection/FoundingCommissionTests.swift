@@ -170,3 +170,35 @@ struct FoundingCommissionTests {
         }
     }
 }
+
+extension FoundingCommissionTests {
+    @Test func foundingBallotFitsThreeRemainingCallsAndSurvivesTheUTCReset() async throws {
+        try await withApp(configure: configure) { app in
+            try await app.autoMigrate()
+            let start = try Date("2026-12-28T14:00:00Z", strategy: .iso8601).timeIntervalSince1970
+            let reset = try Date("2026-12-29T00:00:00Z", strategy: .iso8601).timeIntervalSince1970
+            let day = Int(reset / 86_400)
+            let budget = ResearchBudgetRecord()
+            budget.id = 202612
+            budget.ledger = ResearchBudget(day: 28, available: 861, searchesToday: 25, modelCallsToday: 42)
+            try await budget.create(on: app.db)
+
+            func select(at time: Double) -> SelectDailyTopics {
+                SelectDailyTopics(
+                    store: FluentTopicStore(database: app.db, now: { time }, schedule: .paris),
+                    desk: Desk(expectedCount: 0), search: Search(), commission: FoundingCommission()
+                )
+            }
+            let edition = try await select(at: start)(day: day)
+            #expect(edition.slate.count == 3)
+            #expect(edition.attempts == 2)
+            #expect(edition.searchesUsed == 3)
+            #expect(edition.slate.allSatisfy { $0.foundingReference != nil })
+            let spent = try #require(try await ResearchBudgetRecord.find(202612, on: app.db)?.ledger)
+            #expect(spent.day == 28 && spent.modelCallsToday == 44 && spent.searchesToday == 28)
+            let resumed = try await select(at: reset)(day: day)
+            #expect(resumed.revision == edition.revision)
+            #expect(try await ResearchBudgetRecord.find(202612, on: app.db)?.ledger.modelCallsToday == 44)
+        }
+    }
+}

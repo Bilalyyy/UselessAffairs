@@ -28,6 +28,7 @@ struct CreateTopicEditions: AsyncMigration {
 struct FluentTopicStore: TopicStore {
     let database: any Database
     var now: @Sendable () -> TimeInterval = { Date().timeIntervalSince1970 }
+    var schedule: BallotSchedule = .duration
 
     func load(day: Int) async throws -> TopicEdition {
         guard let record = try await TopicRecord.find(day, on: database) else { return TopicEdition(day: day) }
@@ -67,7 +68,7 @@ struct FluentTopicStore: TopicStore {
     func reserve(_ edition: TopicEdition, search: Int?, quota: SearchQuota?) async throws -> TopicEdition {
         try await sqliteTransaction(on: database) { db in
             let timestamp = now()
-            guard Int(timestamp / 86400) == edition.day else { throw EditorialError.staleEdition }
+            guard try schedule.window(at: timestamp).day == edition.day else { throw EditorialError.staleEdition }
             let row = try await TopicRecord.find(edition.day, on: db) ?? TopicRecord()
             if row.id != nil {
                 guard row.busyUntil <= timestamp, row.edition.revision == edition.revision,
