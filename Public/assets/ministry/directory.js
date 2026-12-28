@@ -12,8 +12,9 @@ for (const office of document.querySelectorAll("details.office")) {
   });
   office.addEventListener("pointerleave", () => {
     if (previewOffice !== office) return;
-    office.open = false;
     previewOffice = null;
+    // Moving the mouse away must not hide a link reached with the keyboard.
+    if (!office.contains(document.activeElement)) office.open = false;
   });
   office.querySelector("summary").addEventListener("click", (event) => {
     if (previewOffice !== office) return;
@@ -25,8 +26,10 @@ for (const office of document.querySelectorAll("details.office")) {
 
 // Hover does not move keyboard focus. Escape must still dismiss the preview.
 document.addEventListener("keydown", (event) => {
-  if (event.key !== "Escape") return;
-  const office = previewOffice ?? event.target.closest("details.office");
-  if (office) office.open = false;
-  previewOffice = null;
+  if (event.defaultPrevented || event.key !== "Escape") return;
+  const office = event.target.closest("details.office") ?? previewOffice;
+  if (!office) return;
+  if (office.contains(document.activeElement)) office.querySelector("summary").focus();
+  office.open = false;
+  if (previewOffice === office) previewOffice = null;
 });

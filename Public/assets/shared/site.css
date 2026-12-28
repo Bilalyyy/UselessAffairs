@@ -1,7 +1,7 @@
 body {
   max-width: 60rem;
   margin: 0 auto;
-  padding: 2rem clamp(1.25rem, 5vw, 4rem);
+  padding: 1.25rem clamp(1.25rem, 5vw, 4rem) 2rem;
   background: #fcfbf7;
   color: #162c42;
   font: 1.125rem/1.6 Georgia, serif;
@@ -36,7 +36,7 @@ time { color: #506273; font-variant-numeric: tabular-nums; }
 .exhibit strong { display: block; font: 600 .85rem/1.6 system-ui, sans-serif; }
 
 :focus-visible { outline: 3px solid #996118; outline-offset: 4px; }
-.skip-link { position: absolute; top: .5rem; padding: .5rem; background: white; }
+.skip-link { position: fixed; top: .5rem; z-index: 3; padding: .5rem; background: white; }
 .skip-link:not(:focus) { clip-path: inset(100%); }
 .masthead {
   display: flex;
@@ -44,7 +44,13 @@ time { color: #506273; font-variant-numeric: tabular-nums; }
   justify-content: space-between;
   gap: 1rem;
   border-bottom: 3px double currentColor;
-  padding-bottom: 1.25rem;
+  padding-block: .75rem;
+  background: inherit;
+}
+@media screen {
+  /* Leave room for the header and focus outline when following an in-page link. */
+  html { scroll-padding-top: calc(var(--masthead-height, 4.5rem) + .5rem); }
+  .masthead { position: sticky; top: 0; z-index: 2; }
 }
 .masthead a { color: inherit; text-decoration: none; }
 .wordmark { display: flex; align-items: center; gap: .75rem; font: bold 1.25rem/1.06 Georgia, serif; }
@@ -62,9 +68,19 @@ time { color: #506273; font-variant-numeric: tabular-nums; }
 #primary a:hover { text-decoration: underline; text-underline-offset: .25em; }
 .menu-toggle { display: none; }
 @media (max-width: 48rem) {
-  body { padding-top: 1.25rem; }
+  body { padding-top: .5rem; }
   main { padding-top: 2rem; }
-  .masthead { flex-wrap: wrap; padding-bottom: 1rem; gap: .75rem; }
+  .masthead {
+    flex-wrap: wrap;
+    gap: .75rem;
+    max-height: calc(100dvh - var(--notice-height, 0px) - .5rem);
+    box-sizing: border-box;
+    overflow-y: auto;
+  }
+  /* Without JavaScript the links stay expanded. Keep the page readable below them. */
+  .masthead:has(.menu-toggle[hidden]) { max-height: 40dvh; }
+  /* Keep the focus ring inside the scrollable menu. */
+  .masthead :focus-visible { outline-offset: -3px; }
   .wordmark { font-size: 1.1rem; gap: .5rem; }
   .wordmark svg { width: 36px; }
   .menu-toggle:not([hidden]) {

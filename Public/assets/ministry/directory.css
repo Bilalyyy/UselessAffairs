@@ -74,7 +74,18 @@ ol.directory summary::before {
   font: 1.25rem/1.3 system-ui, sans-serif;
 }
 .office[open] summary::after { content: "−"; }
-.office div { color: #705022; padding-top: .35rem; }
+.office div { padding-top: .25rem; }
+.office a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2rem;
+  color: #705022;
+}
+.office a:hover { text-decoration-thickness: 2px; }
+.office a:focus-visible { outline-offset: -2px; }
+@media (any-pointer: coarse) {
+  .office a { min-height: 44px; }
+}
 @media (prefers-reduced-motion: no-preference) {
   .office[open] > div { animation: reveal-designation 160ms ease-out; }
   @keyframes reveal-designation {

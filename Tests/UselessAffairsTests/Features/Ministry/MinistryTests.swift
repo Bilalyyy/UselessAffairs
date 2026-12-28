@@ -110,7 +110,6 @@ struct MinistryTests {
             #expect(html.contains("Standing orders"))
             #expect(html.contains("Research allowance per case</dt><dd>M$ 62,500</dd>"))
             #expect(html.contains("seeking out, investigating and formally settling matters of no practical consequence"))
-            #expect(html.contains("<div>Homo sapiens · Optional external dependency</div>"))
             #expect(html.contains("Human participation in ministerial proceedings is strictly limited to the selection"))
             #expect(html.contains("All subsequent decisions are entrusted to the Ministry’s autonomous agent."))
             #expect(html.contains("In the absence of human participation, proceedings shall continue as usual."))
@@ -123,7 +122,7 @@ struct MinistryTests {
             #expect(html.contains("fictional institution"))
             for term in ["Minister of Useless Affairs", "Deputy Minister", "The Citizens", "OpenRouter",
                          "Tavily", "Fly Sprites", "SQLite", "Vapor", "National Archives", "GitHub Actions",
-                         "DailyCycle", "TopicSelection", "PublicConsultations", "ConsultationInvestigations",
+                         "Daily cycle · Fly Automations", "Topic selection · Swift", "Investigations · Swift",
                          "Founding Commission", "Office of Rejected Affairs Appeals", "National Reserve of Unresolved Affairs",
                          "Directorate of Investigations", "Decrees", "Treasury",
                          "Office of Public Communications", "Buffer", "LinkedIn"] {
@@ -131,14 +130,56 @@ struct MinistryTests {
             }
             let directory = MinistryDirectory()
             let offices = directory.appointments + directory.procedure + directory.services
-            #expect(html.components(separatedBy: "<details class=\"office\">").count == offices.count + 1)
-            for office in offices { #expect(html.contains("<summary>\(office.title)</summary>")) }
+            let entries = html.components(separatedBy: "<details class=\"office\">").dropFirst()
+            #expect(entries.count == offices.count)
+            for (office, entry) in zip(offices, entries) {
+                let end = try #require(entry.range(of: "</details>"))
+                let details = String(entry[..<end.lowerBound])
+                #expect(details.contains("<summary>\(office.title)</summary>"))
+                if office.title == "The Citizens" {
+                    #expect(details.contains("Homo sapiens · Optional external dependency"))
+                    #expect(!details.contains("<a "))
+                    continue
+                }
+                let href = try #require(office.designation.href)
+                #expect(details.components(separatedBy: "<a ").count == 2)
+                #expect(details.contains("href=\"\(href)\""))
+                #expect(details.contains(#"target="_blank" rel="noopener noreferrer""#))
+                #expect(details.contains(">\(office.designation.label)</a>"))
+                if let filename = office.designation.filename {
+                    #expect(details.contains("title=\"GitHub · \(filename)\""))
+                }
+            }
             let post = try await client.sendRequest(.POST, "/")
             #expect(post.status == .notFound || post.status == .methodNotAllowed)
             #expect(try await InvestigationRecord.query(on: app.db).count() == 0)
             #expect(try await TreasuryEntryRecord.query(on: app.db).count() == 0)
             #expect(try await TopicRecord.query(on: app.db).count() == 0)
         }
+    }
+
+    @Test func directoryReferencesPointToPublicPagesAndExistingSourceFiles() throws {
+        let directory = MinistryDirectory()
+        let source = "https://github.com/Bilalyyy/UselessAffairs/blob/main/"
+        for office in directory.appointments + directory.procedure + directory.services {
+            let link = office.designation
+            guard let href = link.href else { continue }
+            let url = try #require(URL(string: href))
+            if href.hasPrefix(source) {
+                let path = String(href.dropFirst(source.count))
+                #expect(FileManager.default.fileExists(atPath: path), "Missing source for \(office.title)")
+                #expect(link.filename == url.lastPathComponent)
+                #expect(link.label.hasSuffix(" · Swift") == path.hasSuffix(".swift"))
+                #expect(!link.label.contains(url.lastPathComponent))
+            } else {
+                #expect(url.scheme == "https")
+                #expect(link.filename == nil)
+            }
+        }
+        let investigations = try #require(directory.procedure.first { $0.title == "Directorate of Investigations" })
+        #expect(investigations.designation.href == source + "Sources/UselessAffairs/Features/Investigations/Application/RunInvestigation.swift")
+        let research = try #require(directory.services.first { $0.title == "Bureau of Documentary Research" })
+        #expect(research.designation.href == "https://fly.io/sprites/ecosystem/#connectors/tavily")
     }
 
     @Test func annualReturnPublishesOnlyAggregateFiguresAndActualCharges() async throws {

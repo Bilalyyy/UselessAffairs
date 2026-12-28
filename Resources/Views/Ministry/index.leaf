@@ -47,7 +47,7 @@
       <a href="\#procedure">Rules of procedure</a>
       <a href="\#services">Standing services</a>
     </nav>
-    <p class="directory-note">Select an office to view its designation.<span class="hover-note" hidden> Hover to preview, click to keep it open.</span></p>
+    <p class="directory-note">Select an office to view its technical reference.<span class="hover-note" hidden> Hover to preview, click to keep it open.</span> Links open in a new tab.</p>
 
     <section aria-labelledby="appointments">
       <h2 id="appointments">Appointments and public mandate</h2>

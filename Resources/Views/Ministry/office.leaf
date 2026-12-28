@@ -1,7 +1,13 @@
 <li>
   <details class="office">
     <summary>#(office.title)</summary>
-    <div>#(office.designation)</div>
+    <div>
+      #if(office.designation.href):
+        <a href="#(office.designation.href)" target="_blank" rel="noopener noreferrer"#if(office.designation.filename): title="GitHub · #(office.designation.filename)"#endif>#(office.designation.label)</a>
+      #else:
+        #(office.designation.label)
+      #endif
+    </div>
   </details>
   <p>#(office.duty)</p>
 </li>
