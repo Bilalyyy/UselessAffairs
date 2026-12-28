@@ -65,7 +65,7 @@
     </section>
     #if(reportYear):
       <section class="case-file" aria-labelledby="refinements">
-        <h2 id="refinements">Annual return on the advancement of uselessness · #(reportYear)</h2>
+        <h2 id="refinements">Annual return on the deterioration of institutional relevance · #(reportYear)</h2>
         <dl>
           #for(figure in refinements):
             <div><dt>#(figure.label)</dt><dd>#(figure.value)</dd></div>

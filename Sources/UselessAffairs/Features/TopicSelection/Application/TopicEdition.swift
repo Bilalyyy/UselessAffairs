@@ -14,6 +14,8 @@ struct EvidenceReview: Codable, Sendable {
 struct TopicEdition: Codable, Sendable {
     // UTC day of selection. The ballot concerns the following day.
     let day: Int
+    // Frozen at the first reservation. Absent in pre-commission journals.
+    var foundingSeats: Int?
     var topics: [Topic] = []
     var reviews: [TopicReview] = []
     var scores: [Int: Int] = [:]
@@ -45,7 +47,7 @@ struct TopicEdition: Codable, Sendable {
 
     var ranking: [Int] {
         // Reviews can arrive out of order. Candidate IDs remain stable across checkpoints.
-        let tieBreakers = reviews.reduce(into: [Int: Int]()) { $0[$1.id] = $1.comedyAndOriginality }
+        let tieBreakers = reviews.reduce(into: [Int: Int]()) { $0[$1.id] = $1.creativeMerit }
         return scores.keys.sorted { a, b in
             let left = (scores[a] ?? 0, tieBreakers[a] ?? 0)
             let right = (scores[b] ?? 0, tieBreakers[b] ?? 0)
@@ -54,8 +56,8 @@ struct TopicEdition: Codable, Sendable {
     }
 
     func diverse(_ ids: [Int]) -> [Int] {
-        // Choose the strongest proposal first. Prefer a different world and a
-        // different joke for the next seat, then a different way to investigate.
+        // Give the Commission first consideration for its allotted seats.
+        // Then prefer a different world, joke and method, in that order.
         // A repeated label is a preference, never a reason to leave a seat empty.
         var result: [Int] = []
         var remaining = ids
@@ -64,7 +66,9 @@ struct TopicEdition: Codable, Sendable {
         var methods = Set<String>()
         func novelty(_ id: Int) -> Int {
             let topic = topics[id]
-            return (domains.contains(Topic.key(topic.domain)) ? 0 : 4)
+            let founding = topic.foundingReference != nil && result.count < (foundingSeats ?? 0)
+            return (founding ? 8 : 0)
+                + (domains.contains(Topic.key(topic.domain)) ? 0 : 4)
                 + (angles.contains(Topic.key(topic.angle)) ? 0 : 2)
                 + (methods.contains(Topic.key(topic.method)) ? 0 : 1)
         }
@@ -76,6 +80,11 @@ struct TopicEdition: Codable, Sendable {
             angles.insert(Topic.key(pick.angle))
             methods.insert(Topic.key(pick.method))
             remaining.removeAll { pick.conflicts(with: topics[$0]) }
+        }
+        // Nomination priority affects seats only. Abstention and tied votes
+        // are still settled by merit, independently of authorship.
+        if let foundingSeats, foundingSeats > 0 {
+            return ids.filter { result.contains($0) }
         }
         return result
     }

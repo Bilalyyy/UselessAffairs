@@ -10,6 +10,7 @@ struct Topic: Codable, Sendable, Equatable {
     // Earlier editions have no adversarial briefs or fictional filings.
     var debate: Debate? = nil
     var fictionalExhibit: String? = nil
+    var foundingReference: Int? = nil
 
     func validate() throws {
         if let debate {
@@ -67,7 +68,7 @@ struct TopicReview: Codable, Sendable {
     let scores: [Int]
     let reason: String
 
-    static let criteria = [
+    static let legacyCriteria = [
         ("uselessness", 25), ("comedy", 20), ("originality", 20),
         ("feasibility", 15), ("decree", 10), ("appeal", 10)
     ]
@@ -85,20 +86,31 @@ struct TopicReview: Codable, Sendable {
         return Double(points) * 100 / Double(maximum)
     }
 
-    // Reuse the existing weighted marks only to break ties in the overall ranking.
-    var comedyAndOriginality: Int {
-        guard scores.count == Self.criteria.count else { return 0 }
-        return scores[1] + scores[2]
+    // Bring originality (/15) and legacy comedy plus originality (/40)
+    // onto one exact scale when inaugural appeals meet new submissions.
+    var creativeMerit: Int {
+        if let assessment { return assessment.originality * 8 }
+        guard scores.count == Self.legacyCriteria.count else { return 0 }
+        return (scores[1] + scores[2]) * 3
+    }
+
+    var assessment: InstitutionalAssessment? { InstitutionalAssessment(points: scores) }
+    var merit: Int { assessment?.merit ?? scores.reduce(0, +) }
+
+    func qualifies(onAppeal: Bool) -> Bool {
+        if let assessment { return assessment.qualifies(onAppeal: onAppeal) }
+        return scores.count == Self.legacyCriteria.count && scores[0] >= 13 && merit >= (onAppeal ? 45 : 50)
     }
 
     static func excluded(id: Int) -> Self {
-        Self(id: id, safe: false, duplicate: false, scores: criteria.map { _ in 0 },
+        Self(id: id, safe: false, duplicate: false, scores: InstitutionalAssessment.criteria.map { _ in 0 },
              reason: "Excluded because the assessment was malformed.")
     }
 
     func validate() throws {
-        let maxima = Self.criteria.map { $0.1 }
-        guard scores.count == maxima.count, zip(scores, maxima).allSatisfy({ (0...$1).contains($0) }),
+        let legacy = scores.count == Self.legacyCriteria.count
+            && zip(scores, Self.legacyCriteria).allSatisfy { (0...$1.1).contains($0) }
+        guard legacy || assessment != nil,
               QuestionAssessment.isPlainText(reason, maximumBytes: 240) else { throw EditorialError.invalidOutput }
     }
 }
@@ -130,14 +142,14 @@ struct EditorialPolicy {
         // A peculiar but researchable premise can survive a middling individual mark.
         // Recent themes affect ordering only. Safety and repetition remain vetoes.
         guard review.safe, !review.duplicate, (try? review.validate()) != nil,
-              review.scores[0] >= 13, review.scores.reduce(0, +) >= (onAppeal ? 45 : 50),
+              review.qualifies(onAppeal: onAppeal),
               !history.contains(where: { topic.isNearDuplicate(of: $0.topic) }) else { return nil }
 
         // Repetition across several days incurs each penalty once.
         let rules: [(KeyPath<Topic, String>, Int, Int)] = [
             (\.subject, 30, 15), (\.domain, 7, 6), (\.angle, 14, 8), (\.method, 5, 4)
         ]
-        var score = review.scores.reduce(0, +)
+        var score = review.merit
         for (field, days, penalty) in rules {
             if history.contains(where: {
                 day - $0.day <= days && Topic.key($0.topic[keyPath: field]) == Topic.key(topic[keyPath: field])

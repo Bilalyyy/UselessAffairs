@@ -35,6 +35,18 @@ struct FluentTopicStore: TopicStore {
         return record.edition
     }
 
+    func foundingSeats(before day: Int) async throws -> Int {
+        // A frozen shortlist alone must never advance the handover.
+        guard let previous = try await ConsultationRecord.query(on: database)
+            .field(\.$id).filter(\.$id < day).sort(\.$id, .descending).first() else {
+            return TopicEdition.ballotSize
+        }
+        guard let row = try await TopicRecord.find(previous.requireID(), on: database) else {
+            throw EditorialError.staleEdition
+        }
+        return row.edition.nextFoundingSeats
+    }
+
     func history(before day: Int) async throws -> [ArchivedTopic] {
         var before = day
         var result: [ArchivedTopic] = []

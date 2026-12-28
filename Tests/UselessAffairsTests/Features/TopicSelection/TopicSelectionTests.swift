@@ -18,11 +18,11 @@ struct TopicSelectionTests {
         var secondBatchError: ConnectorError?
         var failSecondReview = false
 
-        func propose(day: Int, avoid: [String]) async throws -> [Topic] {
+        func propose(_ brief: ProposalBrief) async throws -> [Topic] {
             if unavailable { throw ConnectorError.gatewayStatus(429) }
-            if let secondBatchError, !avoid.isEmpty { throw secondBatchError }
+            if let secondBatchError, !brief.current.isEmpty { throw secondBatchError }
             let labels = ["umbrellas", "socks", "clouds", "doors", "hats", "spoons", "snails", "pigeons"]
-            return labels.map { label in
+            return labels.prefix(brief.count).map { label in
                 let word = repeatOne ? "umbrellas" : label
                 var proposal = Topic(question: "Can \(word) qualify for honorary \(word) status?", subject: word,
                                      domain: word, method: word, angle: word, query: "history of \(word)")
@@ -325,7 +325,7 @@ struct TopicSelectionTests {
     }
 
     @Test func scoringRejectsMalformedAndSemanticDuplicates() async throws {
-        let topic = try await Desk().propose(day: day, avoid: [])[0]
+        let topic = try await Desk().propose(.init(day: day))[0]
         let policy = EditorialPolicy(day: day, history: [])
         let bad = TopicReview(id: 0, safe: true, duplicate: false, scores: [26, 20, 20, 15, 10, 10], reason: "Bad")
         #expect(throws: EditorialError.invalidOutput) { try bad.validate() }
@@ -358,7 +358,7 @@ extension TopicSelectionTests {
 
     @Test func noCreditIsSpentWithoutAReviewCall() async throws {
         var edition = TopicEdition(day: day)
-        edition.topics = try await Desk().propose(day: day, avoid: [])
+        edition.topics = try await Desk().propose(.init(day: day))
         edition.reviews = try await Desk().review(edition.topics, precedents: [])
         edition.scores = [0: 95, 1: 92, 2: 90]
         edition.attempts = TopicEdition.modelLimit
@@ -366,7 +366,7 @@ extension TopicSelectionTests {
     }
 
     @Test func penaltiesExpireAndOnlyApplyOncePerDimension() async throws {
-        let candidate = try await Desk().propose(day: day, avoid: [])[0]
+        let candidate = try await Desk().propose(.init(day: day))[0]
         let previous = Topic(question: "How many days may a misplaced object remain unclaimed?",
                              subject: "lost property", domain: candidate.domain, method: candidate.method,
                              angle: candidate.angle, query: "unclaimed objects")

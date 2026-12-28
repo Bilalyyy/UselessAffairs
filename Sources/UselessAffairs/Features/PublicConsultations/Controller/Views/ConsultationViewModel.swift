@@ -48,13 +48,16 @@ struct ConsultationViewModel: Encodable {
         recalls = routes.count - appeals
         rejected = report == nil ? nil : (poll?.duplicates ?? 0) + (poll?.invalid ?? 0)
         options = (poll?.options ?? []).sorted { $0.question < $1.question }.map { option in
-            let admission: String? = switch option.admission {
+            let route: String? = switch option.admission {
             case .appeal: "Admitted on appeal · Documentary evidence pending"
             case .recall(let day, _): "Recalled from the National Reserve · Second and final candidacy · Consultation No. \(day)"
             case nil: nil
             }
+            let nomination = option.foundingReference.map { "Founding Commission · Motion No. \($0)" }
+            let admission = [nomination, route].compactMap { $0 }.joined(separator: " · ")
             return Option(id: option.id, question: option.question, fictionalExhibit: option.fictionalExhibit,
-                          admission: admission, votes: report == nil ? nil : poll?.counts[option.id, default: 0],
+                          admission: admission.isEmpty ? nil : admission,
+                          votes: report == nil ? nil : poll?.counts[option.id, default: 0],
                           flagged: report == nil ? nil : poll?.flagged[option.id, default: 0])
         }
         winner = report?.winner.question

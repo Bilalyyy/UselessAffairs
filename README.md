@@ -194,6 +194,10 @@ Scripts/select-topic "$MUA_MODEL"
 
 Append `--one-step` to commit one editorial checkpoint. Repeat the command on the same UTC day to resume. After a crash, allow 150 seconds for an outstanding request reservation to expire. A finished edition returns the same ordered shortlist without new provider calls. The first topic is the ministry's recommendation. The Office of Rejected Affairs Appeals fills vacancies from the National Reserve of Unresolved Affairs, then reconsiders today's eligible submissions.
 
+The Founding Commission submits twelve authored motions. The first new edition considers up to eight of them without a generation call when the batch is full. It aims for three founding seats, then two, one and none. Each opened ballot with three independently verified ordinary nominations advances the handover. Founding motions are identified on the ballot and receive the same safety, originality and evidence checks as generated proposals. Authorship confers no advantage in a tied vote.
+
+The reviewer assesses the case for government intervention. Swift reverses the four public-interest criteria while preserving the rewards for feasibility, accessibility and originality. See the [scoring rules](docs/ARCHITECTURE.md#daily-topic-selection).
+
 The reserve ranks up to 20 unsuccessful candidates from the preceding 30 UTC days. A matter becomes eligible for a second and final candidacy three UTC days after its original nomination. Winners cannot return. The [admission rules](docs/ARCHITECTURE.md#appeals-and-the-national-reserve) preserve the research budget and separate permission to stand from evidence for a decree.
 
 Each proposed dispute pairs two opposing arguments with a factual lead. The desk favors a mix of subjects and comic premises. An invented complaint may accompany a question under the explicit label “Fictional filing”. It never counts as evidence.
@@ -220,9 +224,9 @@ Visit `/consultations` for the latest ballot or `/consultations/<day>` for a spe
 
 The server accepts one vote per signed browser credential. Clearing cookies or switching browsers can permit additional votes. Live totals remain hidden. At the deadline the same URL displays the integrity report, including rejected submissions and sensitivity to bursts of activity. No model or search is invoked by a public request. Run Vapor in production mode behind HTTPS for secure cookies.
 
-## Office of Advanced Uselessness
+## Office of Institutional Deterioration
 
-While today's vote is open, an idle `daily-cycle` wake may give one unsuccessful matter a second reading. The Office targets the weakest relative mark and, when close, a second weakness. A separate assessment compares both formulations without seeing the brief. A revision needs a gain of at least three points and must improve the primary weakness.
+While today's vote is open, an idle `daily-cycle` wake may give one unsuccessful matter a second reading. The Office targets the strongest remaining justification for public intervention and, when close, a second justification. A separate assessment compares both formulations without seeing the brief. An adopted draft must lose at least three points of institutional relevance, reduce the primary justification and preserve all three measures of quality.
 
 Run migrations before upgrading. The Office uses up to two free model calls per UTC day and no searches. Its commitments appear under `refinement-<UTC day>` in the Treasury. The Ministry publishes annual totals once work begins. The original ballot, research lead, votes, recall date and two-candidacy limit remain intact.
 

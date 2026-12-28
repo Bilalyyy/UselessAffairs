@@ -32,25 +32,41 @@ struct EditorialAdapterTests {
         }
         let data = try JSONSerialization.data(withJSONObject: ["items": batch])
         let generator = try desk(action: "propose", arguments: String(decoding: data, as: UTF8.self))
-        let proposals = try await generator.propose(day: 21_000, avoid: [])
+        let proposals = try await generator.propose(.init(day: 21_000))
         #expect(proposals.count == 8)
         try proposals[0].validate()
         #expect(proposals[0].debate?.antithesis == "The closed season already counts as leave.")
         #expect(proposals[0].fictionalExhibit != nil)
         #expect(proposals[1].fictionalExhibit == nil)
         let assessor = try desk(action: "assess", arguments: """
-        {"items":[{"id":0,"safe":true,"duplicate":false,"decree":8,"appeal":9,"feasibility":7,
-        "originality":8,"comedy":7,"uselessness":9,"reason":"A matter of public indifference."}]}
+        {"items":[{"id":0,"safe":true,"duplicate":false,"necessity":3,"proportionality":1,"accessibility":9,"feasibility":7,
+        "originality":8,"jurisdiction":7,"publicBenefit":1,"reason":"A matter of public indifference."}]}
         """)
         let reviews = try await assessor.review([proposals[0]], precedents: [[]])
-        #expect(reviews.first?.scores == [23, 14, 16, 11, 8, 9])
+        #expect(reviews.first?.scores == [2, 14, 3, 1, 11, 9, 12])
+    }
+
+    @Test func mixedBatchSurvivesAnOversizedArchive() async throws {
+        let proposal = [
+            "question": "Must an umbrella retire?", "subject": "umbrella", "domain": "weather",
+            "method": "comparison", "angle": "pension", "query": "umbrella lifespan",
+            "thesis": "Storms justify retirement.", "antithesis": "A dry day counts as leave.", "fictionalExhibit": ""
+        ]
+        let data = try JSONSerialization.data(withJSONObject: ["items": Array(repeating: proposal, count: 6)])
+        let generator = try desk(action: "propose", arguments: String(decoding: data, as: UTF8.self))
+        // Escaped quotes expand twice because the input is itself JSON inside a chat message.
+        let archive = (0..<24).map { "Matter \($0) " + String(repeating: "\"a\" ", count: 45) }
+        let motions = FoundingCommission.catalogue.prefix(2).map(\.question)
+        let proposals = try await generator.propose(.init(day: 21_000, count: 6, current: motions, history: archive))
+        #expect(proposals.count == 6)
     }
 
     @Test func revisionPreservesTheLeadAndRestoresPresentationOrder() async throws {
-        let original = Topic(question: "Should umbrellas retire?", subject: "umbrellas", domain: "weather",
+        var original = Topic(question: "Should umbrellas retire?", subject: "umbrellas", domain: "weather",
                              method: "comparison", angle: "pension", query: "umbrella lifespan",
                              debate: Debate(thesis: "Storms justify retirement.", antithesis: "A dry day counts as leave."))
-        let review = TopicReview(id: 7, safe: true, duplicate: false, scores: [20, 10, 18, 12, 8, 6], reason: "Reviewed")
+        original.foundingReference = 7
+        let review = TopicReview(id: 7, safe: true, duplicate: false, scores: [10, 2, 2, 1, 12, 6, 14], reason: "Reviewed")
         let entry = NationalReserve.Entry(day: 2, id: 7, topic: original, screening: .unsearched,
                                           score: 74, support: 0, review: review)
         let job = try #require(ReserveRefinement(entry))
@@ -59,13 +75,14 @@ struct EditorialAdapterTests {
         "thesis":"All standby duty must be pensionable.","antithesis":"An unpaid drought is a holiday.","angle":"standby"}]}
         """)
         let revision = try await writer.rewrite(job)
+        #expect(revision.foundingReference == 7)
         #expect(job.permits(revision, history: []))
         #expect(!job.permits(revision, history: [.init(day: 5, topic: revision)]))
         let arguments = """
-        {"items":[{"id":1,"safe":true,"duplicate":false,"decree":8,"appeal":6,"feasibility":8,
-        "originality":9,"comedy":5,"uselessness":8,"reason":"Reviewed","sameMatter":true},
-        {"id":0,"safe":true,"duplicate":false,"decree":8,"appeal":7,"feasibility":8,
-        "originality":9,"comedy":6,"uselessness":8,"reason":"Reviewed","sameMatter":true}]}
+        {"items":[{"id":1,"safe":true,"duplicate":false,"necessity":2,"proportionality":1,"accessibility":6,"feasibility":8,
+        "originality":9,"jurisdiction":1,"publicBenefit":5,"reason":"Reviewed","sameMatter":true},
+        {"id":0,"safe":true,"duplicate":false,"necessity":2,"proportionality":1,"accessibility":7,"feasibility":8,
+        "originality":9,"jurisdiction":1,"publicBenefit":3,"reason":"Reviewed","sameMatter":true}]}
         """
         let reviewer = try desk(action: "assess", arguments: arguments)
         let pair = try await reviewer.compare(revision, original, precedents: [])
@@ -81,15 +98,15 @@ struct EditorialAdapterTests {
                           domain: "transport", method: "comparison", angle: "mileage", query: "lift travel distance")
         func row(_ id: Int, mark: Int) -> String {
             """
-            {"id":\(id),"safe":true,"duplicate":false,"decree":10,"appeal":10,"feasibility":10,
-            "originality":10,"comedy":10,"uselessness":\(mark),"reason":"Reviewed."}
+            {"id":\(id),"safe":true,"duplicate":false,"necessity":10,"proportionality":10,"accessibility":10,"feasibility":10,
+            "originality":10,"jurisdiction":10,"publicBenefit":\(mark),"reason":"Reviewed."}
             """
         }
         let invalid = row(0, mark: Int.max)
         let mixed = try desk(action: "assess", arguments: "{\"items\":[\(invalid),\(row(1, mark: 10))]}")
         let reviews = try await mixed.review([topic, topic], precedents: [[], []])
         #expect(!reviews[0].safe)
-        #expect(reviews[1].scores == [25, 20, 20, 15, 10, 10])
+        #expect(reviews[1].scores == [20, 20, 10, 10, 15, 10, 15])
         let rejected = try desk(action: "assess", arguments: "{\"items\":[\(invalid)]}")
         await #expect(throws: EditorialError.invalidOutput) { try await rejected.review([topic], precedents: [[]]) }
     }
@@ -104,8 +121,8 @@ struct EditorialAdapterTests {
         try candidate.validate()
         let rows = (0..<8).map { id in
             """
-            {"id":\(id),"safe":true,"duplicate":false,"decree":8,"appeal":9,"feasibility":7,
-            "originality":8,"comedy":7,"uselessness":9,"reason":"Filed."}
+            {"id":\(id),"safe":true,"duplicate":false,"necessity":3,"proportionality":1,"accessibility":9,"feasibility":7,
+            "originality":8,"jurisdiction":7,"publicBenefit":1,"reason":"Filed."}
             """
         }
         let assessor = try desk(action: "assess", arguments: "{\"items\":[\(rows.joined(separator: ","))]}")

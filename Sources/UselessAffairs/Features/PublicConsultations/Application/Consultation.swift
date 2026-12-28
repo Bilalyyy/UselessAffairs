@@ -26,6 +26,7 @@ struct BallotOption: Codable, Equatable, Sendable {
     let question: String
     var fictionalExhibit: String? = nil
     var admission: AdmissionRoute? = nil
+    var foundingReference: Int? = nil
 }
 
 enum VoteOutcome: Sendable { case accepted, duplicate, invalid }

@@ -69,7 +69,7 @@ struct FluentConsultations: ConsultationReader, BallotWriter, DailyBallots {
                 guard edition.topics.indices.contains(id) else { throw ConsultationError.invalidSlate }
                 let topic = edition.topics[id]
                 return BallotOption(id: id, question: topic.question, fictionalExhibit: topic.fictionalExhibit,
-                                    admission: edition.admissions?[id]?.route)
+                                    admission: edition.admissions?[id]?.route, foundingReference: topic.foundingReference)
             }
             let duration = previous == nil ? policy.firstDuration : policy.duration
             let row = ConsultationRecord()

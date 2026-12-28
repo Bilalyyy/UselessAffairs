@@ -63,7 +63,7 @@ struct AppealsOffice {
             let admission = SpecialAdmission(route: .appeal, screening: searched ? .inconclusive : .unsearched,
                                              inauguralReview: deferred ? review : nil)
             return Candidate(id: deferred ? nil : id, topic: topic, score: score,
-                             creativity: review.comedyAndOriginality, admission: admission)
+                             creativity: review.creativeMerit, admission: admission)
         }
     }
 

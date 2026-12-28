@@ -32,9 +32,14 @@ struct MinistryDirectory: Encodable, Sendable {
             duty: "Convenes the daily sitting. An overdue inquiry takes precedence over the preparation of new business."
         ),
         .init(
+            title: "Founding Commission",
+            designation: "TopicSelection · FoundingCommission",
+            duty: "Submitted twelve matters of outstanding insignificance. The Commission relinquishes one place after each fully documented slate until the Ministry can dispense with its assistance."
+        ),
+        .init(
             title: "Office of Preliminary Affairs",
             designation: "TopicSelection",
-            duty: "Checks proposals against the archives, weighs their lack of practical utility and seeks a factual basis for three unrelated matters."
+            duty: "Examines public benefit, jurisdiction, necessity and proportionality. A strong case for intervention counts against the applicant. Every inquiry must remain intelligible, original and open to research."
         ),
         .init(
             title: "Office of Rejected Affairs Appeals",
@@ -47,9 +52,9 @@ struct MinistryDirectory: Encodable, Sendable {
             duty: "Retains up to \(NationalReserve.capacity) distinguished unsuccessful candidacies for \(NationalReserve.retentionDays) days. After \(NationalReserve.coolingDays) days of compulsory reflection, a matter may be recalled for a second and final appearance."
         ),
         .init(
-            title: "Office of Advanced Uselessness",
+            title: "Office of Institutional Deterioration",
             designation: "TopicSelection · RefineReserve",
-            duty: "Examines the weakest qualities of unsuccessful matters. Where resources permit, it may authorise a more pointless formulation. Any improvement must withstand a second reading."
+            duty: "Removes residual grounds for government intervention from matters held in reserve. A second reading must certify a loss of at least three points of institutional relevance without impairment of the inquiry."
         ),
         .init(
             title: "Office of Electoral Integrity",

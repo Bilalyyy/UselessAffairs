@@ -24,7 +24,8 @@ struct WinningCase: Sendable {
         }
         let topic = edition.topics[winner.id]
         try topic.validate()
-        guard topic.question == winner.question, topic.fictionalExhibit == winner.fictionalExhibit else {
+        guard topic.foundingReference == winner.foundingReference,
+              topic.question == winner.question, topic.fictionalExhibit == winner.fictionalExhibit else {
             throw ConsultationError.invalidSlate
         }
         fictionalExhibit = winner.fictionalExhibit

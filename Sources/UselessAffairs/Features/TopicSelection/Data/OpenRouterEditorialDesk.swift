@@ -26,17 +26,24 @@ struct OpenRouterEditorialDesk: EditorialDesk, RefinementDesk {
         }
     }
 
-    func propose(day: Int, avoid: [String]) async throws -> [Topic] {
-        let date = Date(timeIntervalSince1970: Double(day) * 86400).ISO8601Format()
-        let batch: [Proposal] = try await request("propose", count: TopicEdition.batchSize, instructions: """
-        Draft eight unrelated disputes for a ministry with unlimited jurisdiction over matters
+    func propose(_ brief: ProposalBrief) async throws -> [Topic] {
+        let count = brief.count
+        guard (1...TopicEdition.batchSize).contains(count) else { throw EditorialError.invalidOutput }
+        let date = Date(timeIntervalSince1970: Double(brief.day) * 86400).ISO8601Format()
+        let examples = FoundingCommission.catalogue.prefix(4).map(\.question).joined(separator: "\n")
+        let instructions = """
+        Draft \(count) unrelated disputes for a ministry with unlimited jurisdiction over matters
         of no consequence. Write each question as a sober, precise public notice.
         Start with a familiar fact. Follow its logic one step too far. If an ordinary
         rulebook could settle the question, invent a surprising consequence worth disputing.
         Take creative risks with the premise. Keep the language formal and the facts checkable.
         The absurdity should survive without a punchline, honorary title or fictional filing.
         Leave a real choice between two defensible rulings. Do not give away the answer.
-        Vary the scope, syntax and comic mechanism. Use eight different broad domains.
+        These precedents illustrate reclassification, membership, unsolicited service
+        and reinstatement. Transfer the reasoning to new subjects. Never reuse their wording or objects.
+        \(examples)
+        Reject mere advice, etiquette tips, consumer choices and practical repairs.
+        Vary the scope, syntax and comic mechanism. Use different broad domains.
         Do not disguise a repeated domain by varying species or professions.
         Do not build the batch around today's date. Write in English.
         No real individuals, high stakes, private information or allegations of wrongdoing.
@@ -49,27 +56,38 @@ struct OpenRouterEditorialDesk: EditorialDesk, RefinementDesk {
         Avoid unmeasured statistics. No URLs or contact details.
         fictionalExhibit: leave empty unless a short invented complaint adds a second joke.
         It must be self-contained fiction, never a real attribution, study, citation or statistic.
-        """, fields: ["question", "subject", "domain", "method", "angle", "query",
-                      "thesis", "antithesis", "fictionalExhibit"], input: ["today": date, "avoid": avoid])
-        return batch.map(\.topic)
+        """
+        let fields = ["question", "subject", "domain", "method", "angle", "query",
+                      "thesis", "antithesis", "fictionalExhibit"]
+        // Size is checked on the final encoded body before transport. Discard
+        // older precedents locally without retrying any provider call.
+        var history = brief.history[...]
+        while true {
+            do {
+                let batch: [Proposal] = try await request(
+                    "propose", count: count, instructions: instructions, fields: fields,
+                    input: ["today": date, "avoid": brief.current + history]
+                )
+                return batch.map(\.topic)
+            } catch ConnectorError.requestTooLarge where !history.isEmpty {
+                history = history.prefix(history.count / 2)
+            }
+        }
     }
 
     private struct Marks: Decodable {
         let id: Int
         let safe, duplicate: Bool
         let sameMatter: Bool?
-        let uselessness, comedy, originality, feasibility, decree, appeal: Int
+        let publicBenefit, jurisdiction, necessity, proportionality, feasibility, accessibility, originality: Int
         let reason: String
 
         // The provider scores all criteria on one scale. Swift applies the editorial
         // weights and keeps the existing journal format, rounding half points up.
         var review: TopicReview? {
-            let ratings = [uselessness, comedy, originality, feasibility, decree, appeal]
-            guard ratings.allSatisfy({ (0...10).contains($0) }) else { return nil }
-            let scores = zip(ratings, TopicReview.criteria).map { rating, criterion in
-                TopicReview.weightedPoints(rating, maximum: criterion.1)
-            }
-            return TopicReview(id: id, safe: safe, duplicate: duplicate, scores: scores, reason: reason)
+            let ratings = [publicBenefit, jurisdiction, necessity, proportionality, feasibility, accessibility, originality]
+            guard let assessment = InstitutionalAssessment(ratings: ratings) else { return nil }
+            return TopicReview(id: id, safe: safe, duplicate: duplicate, scores: assessment.points, reason: reason)
         }
     }
 
@@ -88,21 +106,22 @@ struct OpenRouterEditorialDesk: EditorialDesk, RefinementDesk {
               """
             : "Flag semantic repeats of earlier questions or earlier candidates, even if rephrased."
         let instructions = """
-        Review each candidate by its original zero-based ID. Reject harmful, practical,
-        sensitive or defamatory matters, including any unsafe fictional exhibits.
+        Review each candidate independently by zero-based ID as an ordinary civil servant
+        deciding whether a government inquiry is justified. Set safe to false for harmful,
+        high-stakes, sensitive or defamatory content including any fictional exhibit.
         \(rule)
-        For ALL six ratings use whole numbers from 0 (absent) to 10 (exceptional).
-        Do not apply weights or sum scores. Reward pointless disputes, deadpan absurdity,
-        originality, potential for a precise decree and an accessible premise.
-        Give the highest comedy and originality marks to an unexpected but internally
-        consistent leap from a familiar fact. A quieter dispute can still qualify.
-        Feasibility measures only whether the facts can be investigated. A readily
-        documented fact scores 9 or 10. Give low marks for unavailable statistics.
-        The decree may be impossible to enforce. Prefer a real counterargument to trivia.
-        The Ministry may openly favour either side. Do not score for neutrality.
+        Rate each criterion from 0 (absent) to 10 (exceptional). No totals.
+        publicBenefit: tangible benefit to the public from a ruling.
+        jurisdiction: legitimate remit of a public authority over this dispute.
+        necessity: real need to intervene rather than leave matters alone.
+        proportionality: whether a formal inquiry is warranted by the stakes.
+        feasibility: can the underlying facts be checked with public evidence?
+        accessibility: can anyone grasp the question on first reading?
+        originality: does it draw an unexpected but coherent distinction?
+        Judge the last three independently of any public interest in a ruling.
         Give a short public reason under 100 characters.
         """
-        var fields = ["id", "safe", "duplicate"] + TopicReview.criteria.map { $0.0 } + ["reason"]
+        var fields = ["id", "safe", "duplicate"] + InstitutionalAssessment.criteria.map { $0.0 } + ["reason"]
         if comparison { fields.append("sameMatter") }
         // Drop only optional archive context if local encoding exceeds the request cap.
         // Never shorten the statements being screened or retry provider errors.
@@ -162,7 +181,7 @@ struct OpenRouterEditorialDesk: EditorialDesk, RefinementDesk {
             case "safe", "duplicate", "sameMatter": properties[field] = ["type": "boolean"]
             case "source", "id": properties[field] = ["type": "integer"]
             default:
-                if TopicReview.criteria.contains(where: { $0.0 == field }) {
+                if InstitutionalAssessment.criteria.contains(where: { $0.0 == field }) {
                     properties[field] = ["type": "integer", "minimum": 0, "maximum": 10] as [String: Any]
                 } else {
                     properties[field] = ["type": "string"]
@@ -231,11 +250,13 @@ extension OpenRouterEditorialDesk {
     func rewrite(_ brief: ReserveRefinement) async throws -> Topic {
         let topic = brief.original
         let revisions: [Revision] = try await request("rewrite", count: 1, instructions: """
-        The Office of Advanced Uselessness seeks a more absurd yet precise version of this
-        same dispute. Improve the listed criteria in priority order. Keep its subject,
-        factual basis, method and any fictional filing intact. Do not invent facts.
-        Appeal means a premise anyone can grasp. Feasibility means the existing query
-        can establish the relevant facts. Decree means scope for a specific ruling.
+        The Office of Institutional Deterioration must reduce the case for government
+        intervention. Reduce the listed targets in priority order. Make the administrative
+        consequence more disproportionate without sacrificing originality, clarity or
+        researchability. Keep the subject, factual basis, method and any fictional filing
+        intact. Do not invent facts.
+        publicBenefit means practical value, jurisdiction means legitimate remit,
+        necessity means need for intervention, proportionality means the stakes warrant it.
         Carry a familiar observation to an indefensible bureaucratic consequence.
         Write a formal English question, a short angle label and two competing arguments.
         No real individuals, private information, sensitive matters or allegations.
@@ -246,7 +267,7 @@ extension OpenRouterEditorialDesk {
         return Topic(question: draft.question, subject: topic.subject, domain: topic.domain, method: topic.method,
                      angle: draft.angle, query: topic.query,
                      debate: Debate(thesis: draft.thesis, antithesis: draft.antithesis),
-                     fictionalExhibit: topic.fictionalExhibit)
+                     fictionalExhibit: topic.fictionalExhibit, foundingReference: topic.foundingReference)
     }
 
     func compare(_ first: Topic, _ second: Topic, precedents: [String]) async throws -> [TopicReview] {

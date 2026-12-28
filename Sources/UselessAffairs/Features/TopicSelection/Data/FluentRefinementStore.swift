@@ -36,7 +36,10 @@ struct FluentRefinementStore: RefinementStore {
         if let record = try await RefinementRecord.find(day, on: database) {
             // An in-flight provider call may already have spent its credit.
             // Only a committed draft can safely resume at the second call.
+            // A pending draft from the previous office has incompatible
+            // objectives. Keep it on file without spending a comparison call.
             guard record.stage == .drafted,
+                  record.job.targets == ReserveRefinement.focus(record.job.marks),
                   try await hasCapacity(day: day, calls: 1, at: now(), on: database) else { return .unavailable }
             return .resume(record.job)
         }

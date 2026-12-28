@@ -121,20 +121,21 @@ struct NationalReserve: Sendable {
                   option.admission == edition.admissions?[id]?.route,
                   let screening = edition.screening(for: id) else { return nil }
             let topic = edition.topics[id]
-            guard topic.question == option.question, topic.fictionalExhibit == option.fictionalExhibit,
+            guard topic.foundingReference == option.foundingReference,
+                  topic.question == option.question, topic.fictionalExhibit == option.fictionalExhibit,
                   (try? topic.validate()) != nil else { return nil }
             let votes = poll.counts[id, default: 0]
             let support = report.accepted == 0 ? 0 : 5 * votes / report.accepted
             let review = edition.admissions?[id]?.inauguralReview ?? edition.reviews.first { $0.id == id }
             let decision = refinements[.recall(day: poll.day, candidate: id)]
             // A future change to the scoring rules cannot reopen a recorded decision.
-            if case .adopted(let job) = decision, job.original == topic, job.marks == review?.scores,
-               let draft = job.draft, let pair = job.comparison, pair.count == 2,
+            if case .adopted(let job) = decision, job.original == topic,
+               let review, job.marks == review.scores, (try? review.validate()) != nil,
+               let draft = job.draft, let pair = job.comparison,
                pair.allSatisfy({ $0.safe && !$0.duplicate && (try? $0.validate()) != nil }),
-               job.permits(draft, history: []) {
+               let gain = job.adoptedGain, job.permits(draft, history: []) {
                 // Apply only the editorial difference. Preserve the original archive
                 // penalties, electoral support, age and documentary status.
-                let gain = pair[1].scores.reduce(0, +) - job.marks.reduce(0, +)
                 return Entry(day: poll.day, id: id, topic: draft, screening: screening,
                              score: score + gain, support: support, review: nil)
             }

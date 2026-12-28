@@ -13,9 +13,9 @@ struct DailyCycleTests {
         var qualifying = 8
         var verifiedIDs: Set<Int>?
 
-        func propose(day: Int, avoid: [String]) async throws -> [Topic] {
-            (0..<TopicEdition.batchSize).map { index in
-                let subject = "clock-\(day)-\(index)"
+        func propose(_ brief: ProposalBrief) async throws -> [Topic] {
+            (0..<brief.count).map { index in
+                let subject = "clock-\(brief.day)-\(index)"
                 return Topic(
                     question: "Does \(subject) deserve an extra hour?", subject: subject,
                     domain: "domain \(index)", method: "method \(index)", angle: "angle \(index)",
@@ -441,7 +441,7 @@ extension DailyCycleTests {
 
         func rewrite(_ brief: ReserveRefinement) async throws -> Topic {
             if failDraft { throw ConnectorError.transportFailure }
-            #expect(brief.targets == ["feasibility", "appeal"])
+            #expect(brief.targets == ["publicBenefit"])
             let topic = brief.original
             return Topic(question: "May an hour lost by a clock be claimed as overtime?", subject: topic.subject,
                          domain: topic.domain, method: topic.method, angle: "overtime", query: topic.query,
@@ -453,7 +453,7 @@ extension DailyCycleTests {
                 #expect(!precedents.contains(topic.question))
                 let revised = topic.angle == "overtime"
                 return TopicReview(id: id, safe: true, duplicate: reject && revised,
-                                   scores: revised ? [22, 18, 16, 13, 9, 9] : [21, 16, 15, 11, 9, 7],
+                                   scores: revised ? [2, 2, 2, 1, 12, 8, 12] : [10, 2, 2, 1, 12, 8, 12],
                                    reason: "Reviewed")
             }
         }
@@ -533,6 +533,23 @@ extension DailyCycleTests {
             let after = try await wake.editions.nationalReserve(before: day + 2)
             #expect(after.entries.first?.topic == job.original)
             #expect(try await FluentTreasury(database: app.db).journal(for: "refinement-\(day + 1)").reservations.count == 2)
+        }
+    }
+
+    @Test func obsoleteBriefRemainsOnFileWithoutBuyingAComparison() async throws {
+        try await withApp(configure: prepare) { app in
+            let wake = try await refinementWake(app, desk: Refiner())
+            let workDay = day + 1
+            let job = try await saveDraft(in: wake, on: workDay)
+            var archived = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(job)) as? [String: Any])
+            archived["targets"] = ["feasibility", "appeal"]
+            let row = try #require(try await RefinementRecord.find(workDay, on: app.db))
+            row.job = try JSONDecoder().decode(ReserveRefinement.self, from: JSONSerialization.data(withJSONObject: archived))
+            try await row.update(on: app.db)
+            #expect(try await wake(policy: .init()).refinement == nil)
+            #expect(try await RefinementRecord.find(workDay, on: app.db)?.stage == .drafted)
+            let journal = try await FluentTreasury(database: app.db).journal(for: "refinement-\(workDay)")
+            #expect(journal.reservations.count == 1)
         }
     }
 

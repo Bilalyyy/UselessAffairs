@@ -105,14 +105,14 @@ struct MinistryTests {
             #expect(html.contains("Research allowance per case</dt><dd>M$ 62,500</dd>"))
             #expect(!html.contains("Search limit per case"))
             #expect(!html.contains("Latest case"))
-            #expect(!html.contains("Annual return on the advancement"))
-            #expect(html.contains("Office of Advanced Uselessness"))
+            #expect(!html.contains("Annual return on the deterioration"))
+            #expect(html.contains("Office of Institutional Deterioration"))
             #expect(!html.contains("<form"))
             #expect(html.contains("fictional institution"))
             for term in ["Minister of Useless Affairs", "Deputy Minister", "The Citizens", "OpenRouter",
                          "Tavily", "Fly Sprites", "SQLite", "Vapor", "National Archives", "GitHub Actions",
                          "DailyCycle", "TopicSelection", "PublicConsultations", "ConsultationInvestigations",
-                         "Office of Rejected Affairs Appeals", "National Reserve of Unresolved Affairs",
+                         "Founding Commission", "Office of Rejected Affairs Appeals", "National Reserve of Unresolved Affairs",
                          "Directorate of Investigations", "Decrees", "Treasury"] {
                 #expect(html.contains(term), "Missing directory entry for \(term)")
             }
@@ -149,7 +149,7 @@ struct MinistryTests {
             try await updateBudget(on: app.db, timestamp: timestamp, .refinement(day: today))
             let response = try await app.testing().sendRequest(.GET, "/")
             let html = response.body.string
-            #expect(html.contains("Annual return on the advancement of uselessness"))
+            #expect(html.contains("Annual return on the deterioration of institutional relevance"))
             #expect(html.contains("Originals upheld</dt><dd>1"))
             #expect(html.contains("Recorded commitments</dt><dd>M$ 1,000"))
             #expect(!html.contains(topic.question))
