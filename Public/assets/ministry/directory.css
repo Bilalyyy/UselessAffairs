@@ -18,7 +18,8 @@
 .case-question { font-weight: bold; font-size: clamp(1.18rem, 2.7vw, 1.55rem); line-height: 1.35; margin: .65rem 0 0; }
 .case-file dl { display: grid; grid-template-columns: repeat(3, 1fr); margin: 1.25rem 0 0; gap: 1rem; }
 .case-file dl div { display: flex; flex-direction: column-reverse; justify-content: end; }
-.case-file dt, .directory-note, .office div { font: .925rem/1.5 system-ui, sans-serif; color: #43586a; }
+.case-file dt, .expenditure-note, .directory-note, .office div { font: .925rem/1.5 system-ui, sans-serif; color: #43586a; }
+.expenditure-note { margin: 1rem 0 0; }
 .case-file dd { margin: 0; font-size: 1.55rem; font-variant-numeric: tabular-nums; }
 .public-records, .file-links, .contents { display: flex; flex-wrap: wrap; gap: .3rem 1.6rem; font: .975rem/1.5 system-ui, sans-serif; }
 .public-records { margin-top: 1rem; }

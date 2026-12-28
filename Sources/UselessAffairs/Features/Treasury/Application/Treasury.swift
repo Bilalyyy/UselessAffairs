@@ -36,16 +36,17 @@ struct CaseExpenditure: Sendable, Equatable {
     static let researchCeiling = ResearchBudget.maximumCredits * TreasuryResource.search.rate
 
     // A phase that predates the journal has no recorded amount.
-    private var amounts: [ExpenditurePhase: Int] = [:]
-    private(set) var deliberations = 0
-    private(set) var searches = 0
+    private var amountsByPhase: [ExpenditurePhase: Int] = [:]
+    private(set) var deliberations = ServiceTotal(units: 0, amount: 0)
+    private(set) var searches = ServiceTotal(units: 0, amount: 0)
     private(set) var consultation: Int?
     private(set) var publication: Int?
 
-    var selection: Int? { amounts[.selection] }
-    var refinement: Int? { amounts[.refinement] }
-    var investigation: Int? { amounts[.investigation] }
-    var total: Int { amounts.values.reduce(0, +) + (consultation ?? 0) + (publication ?? 0) }
+    var hasReservations: Bool { !amountsByPhase.isEmpty }
+    var selection: Int? { amountsByPhase[.selection] }
+    var refinement: Int? { amountsByPhase[.refinement] }
+    var investigation: Int? { amountsByPhase[.investigation] }
+    var total: Int { amountsByPhase.values.reduce(0, +) + (consultation ?? 0) + (publication ?? 0) }
 
     init() {}
 
@@ -66,18 +67,22 @@ struct CaseExpenditure: Sendable, Equatable {
     }
 
     mutating func add(_ amount: Int, for resource: TreasuryResource, to phase: ExpenditurePhase) {
-        // Count reservations directly. Historical tariffs can differ from today's rates.
+        // Resource and phase totals describe the same postings. Only phases feed the case total.
         switch resource {
-        case .deliberation: deliberations += 1
-        case .search: searches += 1
+        case .deliberation: deliberations = deliberations.addingReservation(amount)
+        case .search: searches = searches.addingReservation(amount)
         }
-        amounts[phase, default: 0] += amount
+        amountsByPhase[phase, default: 0] += amount
     }
 }
 
 struct ServiceTotal: Sendable, Equatable {
     let units: Int
     let amount: Int
+
+    fileprivate func addingReservation(_ postedAmount: Int) -> Self {
+        Self(units: units + 1, amount: amount + postedAmount)
+    }
 
     // A change of tariff can make the posted amount differ from today's quote.
     func matches(rate: Int) -> Bool {

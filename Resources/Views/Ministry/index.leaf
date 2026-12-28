@@ -8,7 +8,7 @@
       <div>
         <h1>The Ministry</h1>
         <p class="motto">Solving problems nobody has.</p>
-        <p>The Ministry of Useless Affairs is charged with the examination and formal settlement of matters of no practical consequence.</p>
+        <p>The Ministry of Useless Affairs is charged with seeking out, investigating and formally settling matters of no practical consequence.</p>
         <nav class="public-records" aria-label="Public business">
           <a href="/consultations">Public consultations</a>
           <a href="/decrees">Register of Decrees</a>
@@ -29,6 +29,9 @@
           <div><dt>#(figure.label)</dt><dd>#(figure.value)</dd></div>
         #endfor
       </dl>
+      #if(expenditureNote):
+        <p class="expenditure-note">#(expenditureNote)</p>
+      #endif
       #if(question):
         <div class="file-links">
           <a href="#(decreeLink)">Read the decree</a>

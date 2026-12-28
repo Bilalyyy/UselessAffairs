@@ -109,6 +109,12 @@ struct MinistryTests {
             #expect(html.contains("href=\"/decrees\">Register of Decrees"))
             #expect(html.contains("Standing orders"))
             #expect(html.contains("Research allowance per case</dt><dd>M$ 62,500</dd>"))
+            #expect(html.contains("seeking out, investigating and formally settling matters of no practical consequence"))
+            #expect(html.contains("<div>Homo sapiens · Optional external dependency</div>"))
+            #expect(html.contains("Human participation in ministerial proceedings is strictly limited to the selection"))
+            #expect(html.contains("All subsequent decisions are entrusted to the Ministry’s autonomous agent."))
+            #expect(html.contains("In the absence of human participation, proceedings shall continue as usual."))
+            #expect(!html.contains("expenditure-note"))
             #expect(!html.contains("Search limit per case"))
             #expect(!html.contains("Latest case"))
             #expect(!html.contains("Annual return on the deterioration"))
@@ -184,11 +190,41 @@ struct MinistryTests {
         }
     }
 
+    private func summary(_ expenditure: CaseExpenditure) -> MinistryViewModel {
+        MinistryViewModel(MinistryCase(publicationID: 1, day: 42, question: "A?", ballot: nil,
+                                       sources: 1, outcome: .ruling, commitments: expenditure))
+    }
+
+    @Test func civicChargesAloneDoNotImplyFreeResearch() {
+        var spending = CaseExpenditure()
+        spending.add(500, for: .opening)
+        let model = summary(spending)
+        #expect(model.figures.map(\.label) == ["Sources cited", "Total expenditure"])
+        #expect(model.figures.last?.value == "M$ 500")
+        #expect(model.expenditureNote == "Includes M$ 500 in electoral expenses.")
+    }
+
+    @Test func latestCaseUsesPostedAmountsAndOnlyItemizesRecordedCharges() {
+        var spending = CaseExpenditure()
+        spending.add(875, for: .deliberation, to: .selection)
+        spending.add(1_000, for: .deliberation, to: .investigation)
+        spending.add(2_345, for: .search, to: .investigation)
+        let historical = summary(spending)
+        #expect(historical.figures.map(\.value) == ["1", "M$ 1,875", "M$ 2,345", "M$ 4,220"])
+        #expect(historical.expenditureNote == nil)
+
+        spending.add(225, for: .publication)
+        let direct = summary(spending)
+        #expect(direct.figures.last?.value == "M$ 4,445")
+        #expect(direct.expenditureNote == "Includes M$ 225 in publication costs.")
+    }
+
     @Test func olderWithheldDecisionHasNoInventedJournalOrBallot() {
         let file = MinistryCase(publicationID: 1, day: 42, question: "A?", ballot: nil, sources: 2,
                                 outcome: .withheld, commitments: nil)
         let model = MinistryViewModel(file)
         #expect(model.reportLink == nil)
+        #expect(model.expenditureNote == nil)
         #expect(model.figures.map(\.label) == ["Sources examined"])
         #expect(model.figures.map(\.value) == ["2"])
     }

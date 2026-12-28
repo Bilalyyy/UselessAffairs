@@ -15,6 +15,7 @@ struct MinistryViewModel: Encodable, Sendable {
     let question: String?
     let reportLink: String?
     let figures: [Figure]
+    let expenditureNote: String?
     let reportYear: Int?
     let refinements: [Figure]
 
@@ -35,6 +36,7 @@ struct MinistryViewModel: Encodable, Sendable {
         decreeLink = latest.map { PublicRecordPath.decree($0.publicationID) }
         question = latest?.question
         reportLink = latest.flatMap { $0.ballot == nil ? nil : PublicRecordPath.consultation($0.day) }
+        expenditureNote = latest?.commitments.flatMap(Self.civicChargesNote)
         guard let latest else {
             figures = [
                 Figure(label: "Proposals per round", value: String(TopicEdition.batchSize)),
@@ -50,11 +52,22 @@ struct MinistryViewModel: Encodable, Sendable {
         }
         let label = latest.outcome == .ruling ? "Sources cited" : "Sources examined"
         facts.append(Figure(label: label, value: String(latest.sources)))
-        if let commitments = latest.commitments {
-            facts.append(Figure(label: "Deliberations reserved", value: String(commitments.deliberations)))
-            facts.append(Figure(label: "Searches reserved", value: String(commitments.searches)))
-            facts.append(Figure(label: "Recorded commitments", value: ministerialAmount(commitments.total)))
+        if let spending = latest.commitments {
+            if spending.hasReservations {
+                facts.append(Figure(label: "Ministerial deliberations", value: ministerialAmount(spending.deliberations.amount)))
+                facts.append(Figure(label: "Research expenditure", value: ministerialAmount(spending.searches.amount)))
+            }
+            facts.append(Figure(label: "Total expenditure", value: ministerialAmount(spending.total)))
         }
         figures = facts
+    }
+
+    private static func civicChargesNote(_ expenditure: CaseExpenditure) -> String? {
+        let charges = [
+            expenditure.consultation.map { "\(ministerialAmount($0)) in electoral expenses" },
+            expenditure.publication.map { "\(ministerialAmount($0)) in publication costs" }
+        ].compactMap { $0 }
+        guard !charges.isEmpty else { return nil }
+        return "Includes \(charges.joined(separator: " and "))."
     }
 }

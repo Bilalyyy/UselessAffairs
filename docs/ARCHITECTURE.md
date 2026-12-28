@@ -173,7 +173,9 @@ Closing the notice or requesting either receipt sets one dismissal flag in `sess
 
 The homepage (`/`) presents the Ministry directory. The register lives at `/decrees`. The old `/ministry` address and saved register links with `page` or `through` redirect to their new locations.
 
-The directory reads one published decree. Its reference must match the snapshot before the selection day can identify a closed ballot and a Treasury statement. The ballot query omits the signing key. The Treasury supplies totals and reservation counts without exposing individual entries. A missing journal or report leaves those figures absent. Model names in the directory are examples and do not come from private deployment configuration. Viewing the directory cannot wake an investigation or invoke an external service.
+The directory reads one published decree. Its reference must match the snapshot before the selection day can identify a closed ballot and a Treasury statement. The ballot query omits the signing key. A missing journal or report leaves the corresponding figures absent. Model names in the directory are examples and do not come from private deployment configuration. Viewing the directory cannot wake an investigation or invoke an external service.
+
+When the journal contains research reservations, the case summary shows posted amounts for deliberations and searches in Ministerial Dollars. The total includes any recorded electoral and publication expenses, itemized beneath the figures.
 
 ## Treasury
 

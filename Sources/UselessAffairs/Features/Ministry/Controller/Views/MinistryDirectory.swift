@@ -20,8 +20,12 @@ struct MinistryDirectory: Encodable, Sendable {
         ),
         .init(
             title: "The Citizens",
-            designation: "Participants in the public consultation",
-            duty: "Decide which matter shall receive the Ministry’s attention. The question put to a vote is what to investigate, never what to conclude."
+            designation: "Homo sapiens · Optional external dependency",
+            duty: """
+                Human participation in ministerial proceedings is strictly limited to the selection of the matter under investigation. \
+                All subsequent decisions are entrusted to the Ministry’s autonomous agent. \
+                In the absence of human participation, proceedings shall continue as usual.
+                """
         )
     ]
 
