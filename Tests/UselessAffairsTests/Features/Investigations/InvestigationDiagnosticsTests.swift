@@ -1,0 +1,74 @@
+import Fluent
+import Foundation
+import Testing
+import VaporTesting
+@testable import UselessAffairs
+
+struct InvestigationDiagnosticsTests {
+    private struct PrivateFailure: Error {
+        let message: String
+    }
+
+    @Test func onlySafeCodesAreStoredAndTheOriginalErrorSurvivesAnUnavailableJournal() async throws {
+        try await withApp(configure: configure) { app in
+            try await app.autoMigrate()
+            let log = FluentInvestigationDiagnostics(database: app.db)
+            let diagnostics = InvestigationDiagnostics(record: log.record)
+            await #expect(throws: PrivateFailure.self) {
+                try await diagnostics.observe(.search, step: 4, action: .searchWeb) {
+                    throw PrivateFailure(message: "private provider response")
+                }
+            }
+            let row = try #require(try await InvestigationIncidentRecord.query(on: app.db).first())
+            #expect(row.cause == "unknown")
+            #expect(row.stage == "search")
+            #expect(row.action == "searchWeb")
+            #expect(row.day == nil && row.planner == nil)
+            #expect(row.step == 4 && row.recordedAt > 0)
+
+            let migration = CreateInvestigationIncidents()
+            try await migration.revert(on: app.db)
+            await #expect(throws: ConnectorError.gatewayStatus(503)) {
+                try await diagnostics.observe(.quota) { throw ConnectorError.gatewayStatus(503) }
+            }
+            try await migration.prepare(on: app.db)
+            #expect(try await InvestigationIncidentRecord.query(on: app.db).count() == 0)
+        }
+    }
+
+    @Test func aRejectionNamesTheRuleWithoutCopyingTheEvidence() {
+        let screening = SearchEvidence(retrievedAt: Date(), sources: [
+            .init(url: "https://example.org/a", excerpt: "First")
+        ])
+        let progress = InvestigationProgress(steps: [.requested("first lead"), .received(screening)])
+        let cases: [(InvestigationStep, InvestigationProgress.EvidenceIssue)] = [
+            (.requested("FIRST LEAD?"), .repeatedQuery),
+            (.requested("https://example.org"), .invalidQuery),
+            (.inconclusive(""), .invalidReason),
+            (.cited(.init(summary: "Same", citations: [1], reason: "Same")), .repeatedSummary),
+            (.cited(.init(summary: "Decision", citations: [1], reason: "Reason")), .invalidPosition),
+            (.cited(.init(summary: "Decision", citations: [1], reason: "Reason", position: .thesis)), .missingNewSource),
+            (.cited(.init(summary: "Decision", citations: [1, 1], reason: "Reason", position: .thesis)), .duplicateCitation)
+        ]
+        for (step, issue) in cases {
+            #expect(progress.evidenceIssue(for: step, requiresInquiry: true) == issue)
+            #expect(!progress.acceptsWebEvidence(step, requiresInquiry: true))
+        }
+    }
+
+    @Test func retentionRemovesOnlyOldIncidents() async throws {
+        try await withApp(configure: configure) { app in
+            try await app.autoMigrate()
+            var log = FluentInvestigationDiagnostics(database: app.db)
+            log.logger.logLevel = .error
+            for step in 1...(FluentInvestigationDiagnostics.retention + 1) {
+                await log.record(.init(stage: .planning, step: step), error: ConnectorError.invalidToolCall)
+            }
+            let rows = try await InvestigationIncidentRecord.query(on: app.db).sort(\.$id).all()
+            #expect(rows.count == FluentInvestigationDiagnostics.retention)
+            #expect(rows.first?.step == 2)
+            #expect(rows.last?.cause == "invalidToolCall")
+            #expect(try await TreasuryEntryRecord.query(on: app.db).count() == 0)
+        }
+    }
+}

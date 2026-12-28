@@ -3,6 +3,7 @@ import Vapor
 
 func registerInvestigationCommand(_ app: Application) {
     let store = FluentInvestigationStore(database: app.db)
+    let diagnostics = InvestigationDiagnostics(record: FluentInvestigationDiagnostics(database: app.db).record)
     let command = InvestigateCommand { [client = app.http.client.shared] model, selection, tavily in
         let sample: Investigation = switch selection {
         case .hyphens: .sample
@@ -15,7 +16,7 @@ func registerInvestigationCommand(_ app: Application) {
         var limits = InvestigationLimits()
         if sample.method == .question { limits.maximumSteps += 1 }
         guard let model else {
-            return (RunInvestigation(planner: OfflineInvestigationPlanner(), store: store, limits: limits), sample)
+            return (RunInvestigation(planner: OfflineInvestigationPlanner(), store: store, limits: limits, diagnostics: diagnostics), sample)
         }
         let discovery = try ConnectorDiscovery.openRouter()
         let transport = SpriteTransport(client: client)
@@ -40,7 +41,11 @@ func registerInvestigationCommand(_ app: Application) {
             source: sample.source, observations: sample.observations, method: sample.method,
             webEnabled: tavily ? true : nil, objection: sample.objection
         )
-        return (RunInvestigation(planner: planner, store: store, limits: limits, webSearch: search, fallbackPlanners: fallbacks), connected)
+        let runner = RunInvestigation(
+            planner: planner, store: store, limits: limits, webSearch: search,
+            fallbackPlanners: fallbacks, diagnostics: diagnostics
+        )
+        return (runner, connected)
     }
     app.asyncCommands.use(command, as: "investigate")
 }
@@ -62,8 +67,9 @@ func registerDailyCommands(_ app: Application, ballots: any DailyBallots) {
     }
     let store = FluentInvestigationStore(database: app.db)
     let queue = FluentWinningCaseQueue(database: app.db)
+    let diagnostics = InvestigationDiagnostics(record: FluentInvestigationDiagnostics(database: app.db).record)
     let makeWorker: @Sendable (String) -> RunDueInvestigation = { [client = app.http.client.shared] model in
-        RunDueInvestigation(queue: queue) { item in
+        RunDueInvestigation(queue: queue, diagnostics: diagnostics) { item in
             let transport = SpriteTransport(client: client)
             let gateway = try ConnectorDiscovery.openRouter()
             let planner = try OpenRouterPlanner(

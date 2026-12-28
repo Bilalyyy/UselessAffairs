@@ -87,31 +87,48 @@ extension InvestigationProgress {
         return result
     }
 
+    enum EvidenceIssue: String, Sendable {
+        case invalidQuery, repeatedQuery, invalidReceipt, invalidSummary, invalidReason
+        case repeatedSummary, invalidPosition, missingNewSource, missingCitation, duplicateCitation, unknownCitation
+    }
+
     func acceptsWebEvidence(_ step: InvestigationStep, requiresInquiry: Bool = false) -> Bool {
+        evidenceIssue(for: step, requiresInquiry: requiresInquiry) == nil
+    }
+
+    // The live planner and public journal replay share the same checks.
+    // Only the failed rule's identifier may enter the private incident log.
+    func evidenceIssue(for step: InvestigationStep, requiresInquiry: Bool) -> EvidenceIssue? {
         switch step {
         case .requested(let query):
+            guard QuestionAssessment.isPlainText(query, maximumBytes: 160),
+                  query.contains(where: { $0.isLetter }),
+                  !query.contains("://"), !query.contains("@") else { return .invalidQuery }
             // Earlier journals allowed punctuation-only refinements. Preserve their replay rules.
             let key = Self.queryKey(query, forDebate: requiresInquiry)
-            return QuestionAssessment.isPlainText(query, maximumBytes: 160)
-                && query.contains(where: { $0.isLetter })
-                && !query.contains("://") && !query.contains("@")
-                && !priorQueries.contains { Self.queryKey($0, forDebate: requiresInquiry) == key }
+            if priorQueries.contains(where: { Self.queryKey($0, forDebate: requiresInquiry) == key }) {
+                return .repeatedQuery
+            }
         case .received(let evidence?):
-            return evidence.sources.count <= 2 && evidence.sources.allSatisfy(\.isValid)
+            guard evidence.sources.count <= 2, evidence.sources.allSatisfy(\.isValid) else { return .invalidReceipt }
         case .cited(let finding):
+            guard WebFinding.validStatement(finding.summary) else { return .invalidSummary }
+            guard finding.reason.map(WebFinding.validStatement) == true else { return .invalidReason }
+            guard finding.reason != finding.summary else { return .repeatedSummary }
+            guard (finding.position != nil) == requiresInquiry else { return .invalidPosition }
+            let ids = finding.citations
+            guard !ids.isEmpty else { return .missingCitation }
+            guard Set(ids).count == ids.count else { return .duplicateCitation }
             let count = sources.count
-            return WebFinding.validStatement(finding.summary)
-                && finding.reason.map(WebFinding.validStatement) == true
-                && finding.reason != finding.summary
-                && (finding.position != nil) == requiresInquiry
-                && (!requiresInquiry || finding.citations.contains { $0 > screeningSourceCount })
-                && !finding.citations.isEmpty && Set(finding.citations).count == finding.citations.count
-                && finding.citations.allSatisfy { $0 > 0 && $0 <= count }
+            guard ids.allSatisfy({ $0 > 0 && $0 <= count }) else { return .unknownCitation }
+            if requiresInquiry && !ids.contains(where: { $0 > screeningSourceCount }) { return .missingNewSource }
         case .inconclusive(let reason):
-            return assessment?.usesWeb == true && WebFinding.validStatement(reason)
-        case .withheld: return assessment?.usesWeb != true
-        default: return true
+            guard assessment?.usesWeb == true, WebFinding.validStatement(reason) else { return .invalidReason }
+        case .withheld:
+            if assessment?.usesWeb == true { return .invalidReason }
+        default: break
         }
+        return nil
     }
 
     private static func queryKey(_ text: String, forDebate: Bool) -> String {

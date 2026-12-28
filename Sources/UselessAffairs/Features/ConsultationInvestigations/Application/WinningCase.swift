@@ -92,13 +92,21 @@ protocol WinningCaseQueue: Sendable {
 
 struct RunDueInvestigation: Sendable {
     let queue: any WinningCaseQueue
+    var diagnostics = InvestigationDiagnostics()
     let makeRunner: @Sendable (WinningCase) throws -> RunInvestigation
 
     func callAsFunction(oneStep: Bool = false) async throws -> InvestigationReport? {
-        guard let item = try await queue.prepareNext() else { return nil }
-        let runner = try makeRunner(item)
+        guard let item = try await diagnostics.observe(.referral, { try await queue.prepareNext() }) else { return nil }
+        var trace = diagnostics
+        trace.day = item.day
+        var runner = try await trace.observe(.setup) { try makeRunner(item) }
+        runner.diagnostics = trace
         let report = try await runner(item.seed, oneStep: oneStep)
-        if report.progress.isComplete { try await queue.finish(item) }
+        if report.progress.isComplete {
+            try await trace.observe(.publication, step: report.progress.steps.count) {
+                try await queue.finish(item)
+            }
+        }
         return report
     }
 }

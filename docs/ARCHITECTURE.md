@@ -49,6 +49,18 @@ The planner receives maximum and remaining durations, steps, tool calls, tokens 
 
 The offline adapter declares zero model usage. Before a metered request, the application reserves the adapter's declared upper bound against the case in SQLite. Token counts include input and output. Cost uses integer millionths of a US dollar. Confirmed usage releases unused capacity. An interrupted request with unknown usage retains its reservation. Reported usage above the reservation fails the step. A real provider adapter must independently enforce the reserved maximum before sending a request. Database accounting alone cannot prevent an external charge.
 
+### Private investigation diagnostics
+
+The additive `CreateInvestigationIncidents` migration creates a private journal in SQLite. Each failed operation is recorded independently of the case transaction. The newest 200 incidents survive process restarts and deployments. Reverting this migration removes only the diagnostics. A failed journal write emits a generic warning and preserves the original error.
+
+Inspect the journal locally with read-only database access. A planner index of zero denotes the primary model, followed by the configured fallback order. A model switch records intent, since the next reservation may still fail. Steps are one-based. The ballot day is omitted for standalone cases and before a referral is identified. The private journal contains only operational codes and counters. It never stores request text, model output, arbitrary error messages, URLs or credentials.
+
+```sql
+SELECT datetime(recorded_at, 'unixepoch') AS utc, day, step, planner,
+       stage, action, cause, switching_model
+FROM investigation_incidents ORDER BY id DESC LIMIT 20;
+```
+
 ## Daily cycle
 
 Each scheduled invocation of `daily-cycle` advances the current UTC edition and handles one due investigation. The application reuses the existing edition, ballot, queue and investigation journals. No additional scheduler table or resident process is required.

@@ -38,4 +38,5 @@ private func registerMigrations(_ app: Application) {
     app.migrations.add(CreateTreasuryEntries())
     app.migrations.add(CreateCivicCharges())
     app.migrations.add(CreateReserveRefinements())
+    app.migrations.add(CreateInvestigationIncidents())
 }

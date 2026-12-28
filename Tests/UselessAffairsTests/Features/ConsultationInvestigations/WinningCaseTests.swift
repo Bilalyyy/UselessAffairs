@@ -20,6 +20,7 @@ struct WinningCaseTests {
     private struct Planner: InvestigationPlanner {
         var followUp = false
         var abstain = false
+        var failedAttempts: UInt64 = 0
         let maximumUsagePerCall = ModelUsage(tokens: 16_384, microUSD: 0)
 
         func nextAction(for plan: InvestigationPlan, budget: InvestigationBudget) async throws -> PlannerDecision {
@@ -44,7 +45,7 @@ struct WinningCaseTests {
             } else {
                 #expect(plan.queries == ["cloud hats", "new evidence"])
                 #expect(budget.remainingToolCalls == 19)
-                #expect(budget.remainingModelUsage.tokens == 21 * 16_384 - 100)
+                #expect(budget.remainingModelUsage.tokens == (21 - failedAttempts) * 16_384 - 100)
             }
             if plan.debate != nil {
                 #expect(plan.choices.contains(.citeSources))
@@ -107,11 +108,13 @@ struct WinningCaseTests {
         return poll
     }
 
-    private func worker(_ app: Application, at time: Double, followUp: Bool = false, abstain: Bool = false) -> RunDueInvestigation {
+    private func worker(
+        _ app: Application, at time: Double, followUp: Bool = false, abstain: Bool = false, failedAttempts: UInt64 = 0
+    ) -> RunDueInvestigation {
         let queue = FluentWinningCaseQueue(database: app.db, now: { time })
         let store = FluentInvestigationStore(database: app.db, now: { time })
         return RunDueInvestigation(queue: queue) { item in
-            let planner = Planner(followUp: followUp, abstain: abstain)
+            let planner = Planner(followUp: followUp, abstain: abstain, failedAttempts: failedAttempts)
             let limits = try item.limits(modelAllowance: OpenRouterPlanner.researchAllowance, perCall: planner.maximumUsagePerCall)
             return RunInvestigation(planner: planner, store: store, limits: limits, webSearch: Search())
         }
@@ -426,6 +429,68 @@ struct WinningCaseTests {
             }
             #expect(try await ConsultationSchedule.query(on: app.db).count() == 1)
             #expect(try await PublishedDecreeRecord.query(on: app.db).first()?.title == "Earlier decree")
+        }
+    }
+}
+
+extension WinningCaseTests {
+    private struct FailedDetermination: InvestigationPlanner {
+        let maximumUsagePerCall = ModelUsage(tokens: 16_384, microUSD: 0)
+        var unavailable = false
+
+        func nextAction(for plan: InvestigationPlan, budget: InvestigationBudget) async throws -> PlannerDecision {
+            #expect(!plan.choices.contains(.searchWeb))
+            if unavailable { throw ConnectorError.gatewayStatus(429) }
+            return PlannerDecision(
+                finding: .init(summary: "Private draft", citations: [99], reason: "Private rationale"),
+                usage: .zero
+            )
+        }
+    }
+
+    @Test func finalReviewLogsEachFailureAndPreservesTheCaseForTheNextWake() async throws {
+        try await withApp(configure: prepare) { app in
+            try await open(app)
+            let initial = try #require(try await worker(app, at: 160, followUp: true)(oneStep: true))
+            let queue = FluentWinningCaseQueue(database: app.db, now: { 460 })
+            let log = FluentInvestigationDiagnostics(database: app.db)
+            let runner = RunDueInvestigation(queue: queue, diagnostics: .init(record: log.record)) { item in
+                let primary = FailedDetermination(unavailable: true)
+                var limits = try item.limits(
+                    modelAllowance: OpenRouterPlanner.researchAllowance, perCall: primary.maximumUsagePerCall
+                )
+                limits.maximumToolCalls = 2 // Both receipts already committed. Only a decision is possible.
+                return RunInvestigation(
+                    planner: primary, store: FluentInvestigationStore(database: app.db, now: { 460 }),
+                    limits: limits, fallbackPlanners: [FailedDetermination()]
+                )
+            }
+
+            await #expect(throws: InvestigationError.invalidPlan) { try await runner() }
+            let incidents = try await InvestigationIncidentRecord.query(on: app.db).sort(\.$id).all()
+            #expect(incidents.map(\.stage) == ["determination", "validation"])
+            #expect(incidents.map(\.cause) == ["http_429", "unknownCitation"])
+            #expect(incidents.map(\.planner) == [0, 1])
+            #expect(incidents.map(\.switchingModel) == [true, false])
+            #expect(incidents.compactMap(\.action) == ["citeSources"])
+            #expect(incidents.allSatisfy { $0.day == 42 && $0.step == 6 })
+            let saved = try #require(try await InvestigationRecord.find(initial.investigation.id, on: app.db))
+            #expect(saved.progress == initial.progress)
+            #expect(saved.leaseUntil == 0)
+            #expect(try await PublishedDecreeRecord.query(on: app.db).count() == 0)
+            let ledger = try #require(try await ResearchBudgetRecord.query(on: app.db).first())
+            #expect(ledger.ledger.modelCallsToday == 3)
+            #expect(ledger.ledger.searchesToday == 1)
+
+            let resumed = try #require(try await worker(app, at: 760, failedAttempts: 2)())
+            #expect(resumed.previousStepCount == initial.progress.steps.count)
+            #expect(resumed.progress.isComplete)
+            #expect(try await InvestigationIncidentRecord.query(on: app.db).count() == 2)
+            let register = try await app.testing().sendRequest(.GET, "/decrees")
+            #expect(register.body.string.contains("MUA-DEC-42"))
+            for text in ["http_429", "unknownCitation", "Private draft", "Private rationale"] {
+                #expect(!register.body.string.contains(text))
+            }
         }
     }
 }
