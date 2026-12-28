@@ -140,9 +140,13 @@ struct InvestigationBudgetTests {
             let cost = ModelUsage(tokens: 100, microUSD: 10)
             let planner = Probe(allowance: cost, delay: .seconds(5))
             let store = FluentInvestigationStore(database: app.db)
+            // The execution clock includes SQLite acquisition and reservation.
+            // Allow those to finish under parallel test load so the timeout
+            // exercises cancellation of the running probe in both cases.
+            let shorter: Duration = executionFirst ? .seconds(1) : .milliseconds(200)
             let limits = InvestigationLimits(
-                maximumExecutionDuration: executionFirst ? .milliseconds(200) : .seconds(2),
-                maximumPlannerDuration: executionFirst ? .seconds(2) : .milliseconds(200),
+                maximumExecutionDuration: executionFirst ? shorter : .seconds(2),
+                maximumPlannerDuration: executionFirst ? .seconds(2) : shorter,
                 maximumModelUsage: cost
             )
             let run = RunInvestigation(planner: planner, store: store, limits: limits)
@@ -150,7 +154,7 @@ struct InvestigationBudgetTests {
             await #expect(throws: expected) { try await run(.sample) }
             #expect(await planner.cancelled)
             let budget = try #require(await planner.budgets.first)
-            #expect(budget.maximumCallDuration <= .milliseconds(200))
+            #expect(budget.maximumCallDuration <= shorter)
             let saved = try await store.acquire(.sample)
             #expect(saved.modelUsage == cost)
             #expect(saved.progress == .pending)
