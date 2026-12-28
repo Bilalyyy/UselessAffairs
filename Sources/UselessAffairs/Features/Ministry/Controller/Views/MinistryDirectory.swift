@@ -54,7 +54,7 @@ struct MinistryDirectory: Encodable, Sendable {
         .init(
             title: "Office of Institutional Deterioration",
             designation: "TopicSelection · RefineReserve",
-            duty: "Removes residual grounds for government intervention from matters held in reserve. A second reading must certify a loss of at least three points of institutional relevance without impairment of the inquiry."
+            duty: "Examines matters held in reserve for signs of practical use. Where necessary, the Office amends the question so that even a correct answer will be of no use to anyone."
         ),
         .init(
             title: "Office of Electoral Integrity",

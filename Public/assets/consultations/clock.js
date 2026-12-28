@@ -2,9 +2,12 @@
 // the deadline even if the browser clock is wrong or the tab is suspended.
 const clock = document.querySelector("[data-seconds]");
 if (clock) {
+  const dates = clock.closest(".dates");
+  const warningSeconds = 3 * 60 * 60;
   const deadline = performance.now() + Number(clock.dataset.seconds) * 1000;
   function update() {
     const remaining = Math.max(0, Math.ceil((deadline - performance.now()) / 1000));
+    dates?.classList.toggle("closing-soon", remaining > 0 && remaining <= warningSeconds);
     if (!remaining) {
       clock.textContent = "Consultation closed";
       document.querySelector("form button")?.setAttribute("disabled", "");
