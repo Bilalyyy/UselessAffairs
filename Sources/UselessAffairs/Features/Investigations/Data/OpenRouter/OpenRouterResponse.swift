@@ -53,7 +53,7 @@ struct OpenRouterResponse: Decodable {
         let usage = call.usage
         if action == .searchWeb || action == .citeSources || (action == .withhold && plan.usesWebResearch) {
             let data = Data(call.arguments.utf8)
-            guard data.count <= 2_048,
+            guard data.count <= (action == .searchWeb ? 2_048 : 8_192),
                   let fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
                 throw ConnectorError.invalidToolCall
             }
@@ -61,16 +61,20 @@ struct OpenRouterResponse: Decodable {
                 return PlannerDecision(query: query, usage: usage)
             }
             if action == .withhold, fields.count == 1, let reason = fields["reason"] as? String {
-                return PlannerDecision(withholdingReason: reason, usage: usage)
+                return PlannerDecision(withholdingReason: paragraph(reason), usage: usage)
             }
             if action == .citeSources {
                 var expected: Set<String> = ["summary", "citations", "reason"]
-                if plan.debate != nil { expected.insert("position") }
+                if plan.debate != nil { expected.formUnion(["position", "reply"]) }
                 guard Set(fields.keys) == expected,
                       let finding = try? JSONDecoder().decode(WebFinding.self, from: data),
-                      finding.reason != nil, (finding.position != nil) == (plan.debate != nil)
+                      let reason = finding.reason, (finding.position != nil) == (plan.debate != nil),
+                      (finding.reply != nil) == (plan.debate != nil)
                 else { throw ConnectorError.invalidToolCall }
-                return PlannerDecision(finding: finding, usage: usage)
+                return PlannerDecision(finding: WebFinding(
+                    summary: paragraph(finding.summary), citations: finding.citations,
+                    reason: paragraph(reason), position: finding.position, reply: finding.reply.map(paragraph)
+                ), usage: usage)
             }
             throw ConnectorError.invalidToolCall
         }
@@ -89,5 +93,11 @@ struct OpenRouterResponse: Decodable {
             throw ConnectorError.invalidToolCall
         }
         return PlannerDecision(action, usage: usage)
+    }
+
+    // Formatting introduced by a provider need not cost a second deliberation.
+    // Preserve every word and leave content and length checks to the application.
+    private static func paragraph(_ text: String) -> String {
+        text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 }

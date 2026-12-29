@@ -80,7 +80,7 @@ func registerDailyCommands(
             return try RunInvestigation(
                 planner: planner, store: store,
                 limits: item.limits(modelAllowance: OpenRouterPlanner.researchAllowance, perCall: planner.maximumUsagePerCall),
-                webSearch: ConnectorDiscovery.webSearch(using: transport),
+                webSearch: item.finalReviewOnly ? nil : ConnectorDiscovery.webSearch(using: transport),
                 fallbackPlanners: fallbackModels(primary: model).map {
                     try OpenRouterPlanner(model: $0, connector: gateway, transport: transport, research: true)
                 }

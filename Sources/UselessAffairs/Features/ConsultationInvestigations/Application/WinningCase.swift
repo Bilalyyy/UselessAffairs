@@ -8,6 +8,7 @@ struct WinningCase: Sendable {
     let fictionalExhibit: String?
     let initial: InvestigationProgress
     private var researchLimit: Int
+    private(set) var finalReviewOnly = false
     private let selectionAttempts: Int
 
     init(poll: Consultation, edition: TopicEdition, now: TimeInterval) throws {
@@ -78,6 +79,7 @@ struct WinningCase: Sendable {
         let spent = progress.queries.count - initial.queries.count
         guard spent > 0 else { return }
         researchLimit = min(researchLimit, spent)
+        finalReviewOnly = true
     }
 
     func limits(modelAllowance: ModelUsage, perCall: ModelUsage) throws -> InvestigationLimits {

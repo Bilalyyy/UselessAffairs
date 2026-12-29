@@ -56,6 +56,28 @@ struct InvestigationDiagnosticsTests {
         }
     }
 
+    @Test func reasonsDistinguishFormattingLengthAndContentFailuresWithoutLoggingTheText() {
+        let progress = InvestigationProgress(steps: [
+            .requested("evidence"), .received(.init(retrievedAt: Date(), sources: [
+                .init(url: "https://example.org/a", excerpt: "Documentary evidence")
+            ]))
+        ])
+        func issue(_ reason: String, reply: String? = nil) -> InvestigationProgress.EvidenceIssue? {
+            let finding = WebFinding(summary: "Granted.", citations: [1], reason: reason,
+                                     position: reply == nil ? nil : .thesis, reply: reply)
+            return progress.evidenceIssue(for: .cited(finding), requiresInquiry: reply != nil)
+        }
+        let limit = String(repeating: "é", count: WebFinding.reasonLimit)
+        #expect(issue(limit) == nil)
+        #expect(issue(limit + "a") == .reasonTooLong)
+        #expect(issue("  ") == .emptyReason)
+        #expect(issue("Secret\u{0}text") == .reasonContainsControls)
+        #expect(issue("See https://example.org") == .reasonContainsURL)
+        #expect(issue("Granted.") == .repeatedSummary)
+        #expect(issue("Evidence.", reply: "Evidence.") == .repeatedArgument)
+        #expect(issue("Evidence.", reply: "https://example.org") == .reasonContainsURL)
+    }
+
     @Test func retentionRemovesOnlyOldIncidents() async throws {
         try await withApp(configure: configure) { app in
             try await app.autoMigrate()

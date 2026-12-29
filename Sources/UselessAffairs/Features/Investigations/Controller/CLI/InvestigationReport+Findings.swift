@@ -28,6 +28,7 @@ extension InvestigationReport {
                     lines.append("Provisional finding: \(finding.summary)")
                 }
                 if let reason = finding.reason { lines.append("Reasons: \(reason)") }
+                if let reply = finding.reply { lines.append("Response to the objection: \(reply)") }
                 let sources = progress.sources
                 for id in finding.citations where id > 0 && id <= sources.count {
                     lines.append("[\(id)] \(sources[id - 1].url)")

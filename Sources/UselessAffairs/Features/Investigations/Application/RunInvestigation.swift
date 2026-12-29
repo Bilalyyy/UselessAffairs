@@ -161,7 +161,14 @@ struct RunInvestigation: Sendable {
         } catch {
             incident.switchingModel = index < fallbackPlanners.count && canSwitchModel(after: error)
             await diagnostics.record(incident, error)
-            guard incident.switchingModel else { throw error }
+            guard incident.switchingModel else {
+                if incident.evidenceIssue == .repeatedQuery, case .received = progress.steps.last {
+                    try await diagnostics.observe(.checkpoint, step: nextStep) {
+                        try await store.markBlockedSearch(step: nextStep, in: session)
+                    }
+                }
+                throw error
+            }
             // Keep the failed reservation charged. Recompute affordability before
             // trying the next model, without executing or committing a failed tool.
             try watchdog.checkDeadline()

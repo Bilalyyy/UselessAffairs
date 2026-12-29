@@ -60,7 +60,7 @@ struct WinningCaseTests {
                 let finding = WebFinding(
                     summary: "Clouds shall remain bareheaded.", citations: [1, 2],
                     reason: "The Ministry ranks freedom of movement above the dignity of formal headwear.",
-                    position: .antithesis
+                    position: .antithesis, reply: "Dignity cannot justify a grounded cloud."
                 )
                 return PlannerDecision(finding: finding, usage: usage)
             }
@@ -221,6 +221,7 @@ struct WinningCaseTests {
             let decree = try #require(published.first?.content)
             #expect(decree.debate == debate)
             #expect(decree.position == .antithesis)
+            #expect(decree.reply == "Dignity cannot justify a grounded cloud.")
             #expect(decree.sources == ["https://example.org/1", "https://example.org/new"])
             #expect(try await ResearchBudgetRecord.query(on: app.db).first()?.ledger.searchesToday == 1)
             for path in ["/decrees/1", "/consultations/42"] {
@@ -235,6 +236,8 @@ struct WinningCaseTests {
                         #expect(html.contains(debate.antithesis))
                         #expect(html.contains("<h2>Motion</h2>"))
                         #expect(html.contains("<h2>Opposition</h2>"))
+                        #expect(html.contains("Response to the objection"))
+                        #expect(html.contains("Dignity cannot justify a grounded cloud."))
                         #expect(html.contains("<h2>Ministerial decree</h2>"))
                         #expect(html.contains("Opposition upheld"))
                         #expect(!html.contains("Antithesis"))
@@ -445,7 +448,10 @@ struct WinningCaseTests {
 }
 
 extension WinningCaseTests {
-    @Test func blockedDuplicateResumesAtFinalReviewWithoutEvenAQuotaRequest() async throws {
+    enum RecoverySource: CaseIterable { case checkpoint, legacyIncident }
+
+    @Test(arguments: RecoverySource.allCases)
+    func blockedDuplicateResumesAtFinalReviewWithoutEvenAQuotaRequest(source: RecoverySource) async throws {
         try await withApp(configure: prepare) { app in
             let debate = Debate(thesis: "Hats dignify the sky.", antithesis: "A brim impedes movement.")
             try await open(app, debate: debate)
@@ -464,10 +470,23 @@ extension WinningCaseTests {
             let incident = try #require(try await InvestigationIncidentRecord.query(on: app.db).first())
             #expect(incident.cause == "repeatedQuery")
             #expect(incident.step == first.progress.steps.count + 1)
+            let saved = try #require(try await InvestigationRecord.find(first.investigation.id, on: app.db))
+            #expect(saved.progress.blockedSearchStep == incident.step)
+            #expect(saved.progress.steps == first.progress.steps)
+            switch source {
+            case .checkpoint:
+                // An operational log has shorter retention than a pending case.
+                try await InvestigationIncidentRecord.query(on: app.db).delete()
+            case .legacyIncident:
+                // Simulate a worker that stopped before this field existed.
+                saved.progress = first.progress
+                try await saved.update(on: app.db)
+            }
             // A later incident at the same checkpoint must not reopen research.
             await log.record(.init(stage: .determination, day: 42, step: 6), error: ConnectorError.invalidResponse)
             let retry = FluentWinningCaseQueue(database: app.db, now: { 760 })
             let finish = RunDueInvestigation(queue: retry) { item in
+                #expect(item.finalReviewOnly)
                 let planner = Planner(failedAttempts: 1, finalReview: true)
                 // Deliberately omit the web adapter. Even a quota read would fail.
                 return try RunInvestigation(
@@ -479,6 +498,7 @@ extension WinningCaseTests {
             #expect(result.previousStepCount == first.progress.steps.count)
             #expect(result.progress.queries == first.progress.queries)
             #expect(result.progress.actions.last == .citeSources)
+            #expect(result.progress.blockedSearchStep == nil)
             #expect(try await PublishedDecreeRecord.query(on: app.db).count() == 1)
             let budget = try #require(try await ResearchBudgetRecord.query(on: app.db).first())
             #expect(budget.ledger.searchesToday == 1)

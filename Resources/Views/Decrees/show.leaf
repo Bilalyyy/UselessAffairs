@@ -40,6 +40,10 @@
         </section>
         <h2>Statement of reasons</h2>
         <p>#(content.reason)</p>
+        #if(content.reply):
+          <h2>Response to the objection</h2>
+          <p>#(content.reply)</p>
+        #endif
         <h2>#(content.sourceHeading)</h2>
         <ol>
           #for(source in content.sources):

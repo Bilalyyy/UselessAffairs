@@ -31,6 +31,16 @@ enum InvestigationStep: Codable, Equatable, Sendable {
 
 struct InvestigationProgress: Codable, Equatable, Sendable {
     let steps: [InvestigationStep]
+    // An uncommitted duplicate must not become a search or consume a step.
+    // The next accepted checkpoint supersedes this recovery hint.
+    private(set) var blockedSearchStep: Int?
+
+    mutating func markBlockedSearch(step: Int) throws {
+        guard step == steps.count + 1, case .received = steps.last else {
+            throw InvestigationError.invalidCheckpoint
+        }
+        blockedSearchStep = step
+    }
     static let pending = Self(steps: [])
 
     var actions: [InvestigationAction] { steps.map(\.action) }
@@ -95,6 +105,7 @@ struct InvestigationProgress: Codable, Equatable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         if container.contains(.steps) {
             steps = try container.decode([InvestigationStep].self, forKey: .steps)
+            blockedSearchStep = try container.decodeIfPresent(Int.self, forKey: .blockedSearchStep)
         } else {
             switch try Legacy(from: decoder) {
             case .pending: steps = []

@@ -55,16 +55,7 @@ struct FluentWinningCaseQueue: WinningCaseQueue {
                     return nil
                 }
                 if existing.leaseUntil > timestamp { return nil }
-                // A later failed ruling can leave the same step pending. Look for
-                // a blocking duplicate at that step, even if it is not the last incident.
-                if try await InvestigationIncidentRecord.query(on: db)
-                    .field(\.$id)
-                    .filter(\.$day == day)
-                    .filter(\.$step == existing.progress.steps.count + 1)
-                    .filter(\.$stage == InvestigationDiagnostics.Stage.validation.rawValue)
-                    .filter(\.$action == InvestigationAction.searchWeb.rawValue)
-                    .filter(\.$cause == InvestigationProgress.EvidenceIssue.repeatedQuery.rawValue)
-                    .filter(\.$switchingModel == false).first() != nil {
+                if try await blockedSearch(in: existing.progress, day: day, on: db) {
                     item.handleBlockedDuplicate(at: existing.progress)
                 }
             } else {
@@ -85,6 +76,21 @@ struct FluentWinningCaseQueue: WinningCaseQueue {
             }
             return item
         }
+    }
+
+    private func blockedSearch(in progress: InvestigationProgress, day: Int, on db: any Database) async throws -> Bool {
+        guard case .received = progress.steps.last else { return false }
+        let step = progress.steps.count + 1
+        if progress.blockedSearchStep == step { return true }
+        // Older releases recorded the refusal only in the private diagnostic journal.
+        return try await InvestigationIncidentRecord.query(on: db)
+            .field(\.$id)
+            .filter(\.$day == day)
+            .filter(\.$step == step)
+            .filter(\.$stage == InvestigationDiagnostics.Stage.validation.rawValue)
+            .filter(\.$action == InvestigationAction.searchWeb.rawValue)
+            .filter(\.$cause == InvestigationProgress.EvidenceIssue.repeatedQuery.rawValue)
+            .filter(\.$switchingModel == false).first() != nil
     }
 
     func finish(_ item: WinningCase) async throws {

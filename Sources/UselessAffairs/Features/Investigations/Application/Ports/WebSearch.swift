@@ -29,14 +29,19 @@ struct SearchSource: Codable, Equatable, Sendable {
 }
 
 struct WebFinding: Codable, Equatable, Sendable {
+    static let summaryLimit = 240
+    static let reasonLimit = 640
+
     let summary: String
     let citations: [Int]
     // Older journals predate the separate public statement of reasons.
     var reason: String? = nil
     var position: Debate.Position? = nil
+    // Older rulings predate the separate answer to the opposing argument.
+    var reply: String? = nil
 
-    static func validStatement(_ text: String) -> Bool {
+    static func validSummary(_ text: String) -> Bool {
         QuestionAssessment.isPlainText(text, maximumBytes: 480)
-            && text.unicodeScalars.count <= 240 && !text.contains("://")
+            && text.unicodeScalars.count <= summaryLimit && !text.contains("://")
     }
 }

@@ -118,21 +118,39 @@ struct OpenRouterPlanner: InvestigationPlanner {
             return try JSONSerialization.data(withJSONObject: payload, options: [.withoutEscapingSlashes])
         }
 
-        // Preserve every citation ID when shortening excerpts to fit the request.
-        for size in [360, 180, 96, 48, 24, 12] {
-            if !plan.sources.isEmpty {
-                input["sources"] = plan.sources.enumerated().map { index, source in
-                    let excerpt = String(decoding: source.excerpt.utf8.prefix(size), as: UTF8.self)
-                    let host = URLComponents(string: source.url)?.host ?? ""
-                    let label = String(decoding: host.utf8.prefix(min(64, size)), as: UTF8.self)
-                    return ["id": index + 1, "host": label, "excerpt": excerpt] as [String: Any]
-                }
+        if plan.sources.isEmpty {
+            let body = try encode(input)
+            guard body.count <= maximumRequestBytes else { throw ConnectorError.requestTooLarge }
+            return body
+        }
+
+        // Fit the longest excerpts we can afford without dropping or renumbering a source.
+        // Measure the nested JSON because escaping costs vary across pages.
+        let hosts = plan.sources.map { source -> String in
+            // A cut-off hostname can identify a different publisher.
+            guard let host = URLComponents(string: source.url)?.host, host.utf8.count <= 64 else { return "" }
+            return host
+        }
+        var lower = 12
+        var upper = 360
+        var best: Data?
+        var size = upper
+        while lower <= upper {
+            input["sources"] = plan.sources.enumerated().map { index, source in
+                ["id": index + 1, "host": hosts[index],
+                 "excerpt": String(source.excerpt.unicodeScalars.prefix(size))] as [String: Any]
             }
             let body = try encode(input)
-            if body.count <= maximumRequestBytes { return body }
-            if plan.sources.isEmpty { break }
+            if body.count <= maximumRequestBytes {
+                best = body
+                lower = size + 1
+            } else {
+                upper = size - 1
+            }
+            size = (lower + upper) / 2
         }
-        throw ConnectorError.requestTooLarge
+        guard let best else { throw ConnectorError.requestTooLarge }
+        return best
     }
 
     private static func parameters(for action: InvestigationAction, plan: InvestigationPlan) -> [String: Any] {
@@ -140,14 +158,17 @@ struct OpenRouterPlanner: InvestigationPlanner {
             var fields: [String: Any] = [:]
             if action == .searchWeb { fields["query"] = ["type": "string", "maxLength": 160] as [String: Any] }
             if action == .citeSources || (action == .withhold && plan.usesWebResearch) {
-                fields["reason"] = ["type": "string", "maxLength": 240, "minLength": 1] as [String: Any]
+                let paragraph = ["type": "string", "maxLength": WebFinding.reasonLimit, "minLength": 1] as [String: Any]
+                fields["reason"] = paragraph
+                if action == .citeSources, plan.debate != nil { fields["reply"] = paragraph }
             }
             if action == .citeSources {
                 if plan.debate != nil {
                     fields["position"] = ["type": "string", "enum": Debate.Position.allCases.map(\.rawValue)] as [String: Any]
                 }
-                fields["summary"] = ["type": "string", "maxLength": 240] as [String: Any]
-                fields["citations"] = ["type": "array", "items": ["type": "integer"], "minItems": 1] as [String: Any]
+                fields["summary"] = ["type": "string", "maxLength": WebFinding.summaryLimit, "minLength": 1] as [String: Any]
+                let source = ["type": "integer", "minimum": 1, "maximum": plan.sources.count] as [String: Any]
+                fields["citations"] = ["type": "array", "items": source, "minItems": 1, "uniqueItems": true] as [String: Any]
             }
             return ["type": "object", "properties": fields, "required": fields.keys.sorted(), "additionalProperties": false]
         }

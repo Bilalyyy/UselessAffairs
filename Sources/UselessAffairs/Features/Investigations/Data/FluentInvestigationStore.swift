@@ -115,6 +115,14 @@ struct FluentInvestigationStore: InvestigationStore {
         }
     }
 
+    func markBlockedSearch(step: Int, in session: InvestigationSession) async throws {
+        try await sqliteTransaction(on: database) { db in
+            let record = try await ownedRecord(session, on: db, including: .progress)
+            try record.progress.markBlockedSearch(step: step)
+            try await record.update(on: db)
+        }
+    }
+
     func release(_ session: InvestigationSession) async throws {
         guard !session.token.isEmpty else { return }
         // A delayed cleanup must never clear the next worker's lease.

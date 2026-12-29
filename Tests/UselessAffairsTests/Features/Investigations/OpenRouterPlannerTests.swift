@@ -413,9 +413,32 @@ extension OpenRouterPlannerTests {
         #expect(text.contains("Clouds warrant formal attire."))
         #expect(text.contains("Clouds must travel light."))
         #expect(text.contains("position"))
+        #expect(text.contains("reply"))
+        #expect(text.contains("two independent sources"))
+        #expect(text.contains("\"maxLength\":\(WebFinding.reasonLimit)"))
+        let longReason = String(repeating: "Ground stations found no loss of altitude. ", count: 7)
+        let evidence = try JSONSerialization.data(withJSONObject: [
+            "summary": "Hats are permitted.", "position": "thesis", "citations": [2, 1],
+            "reason": "  \(longReason)\n\tA brim was observed. ",
+            "reply": "Heaviness is conceded.\r\nIt is not a ground for dismissal."
+        ] as [String: Any])
+        let response = try Self.response(action: "citeSources", arguments: String(decoding: evidence, as: UTF8.self))
+        let decision = try OpenRouterResponse.decision(from: response, plan: context, allowance: adapter.maximumUsagePerCall)
+        let normalized = try #require(decision.finding)
+        #expect(normalized.reason == longReason + "A brim was observed.")
+        #expect(normalized.reply == "Heaviness is conceded. It is not a ground for dismissal.")
+        #expect(normalized.citations == [2, 1])
+        #expect(progress.acceptsWebEvidence(.cited(normalized), requiresInquiry: true))
+        let incomplete = try Self.response(
+            action: "citeSources",
+            arguments: #"{"summary":"Granted.","position":"thesis","citations":[2],"reason":"Hats exist."}"#
+        )
+        #expect(throws: ConnectorError.invalidToolCall) {
+            try OpenRouterResponse.decision(from: incomplete, plan: context, allowance: adapter.maximumUsagePerCall)
+        }
         func finding(_ position: String) throws -> WebFinding {
             let arguments = """
-            {"summary":"Ordered.","reason":"The brim prevails.","citations":[2],"position":"\(position)"}
+            {"summary":"Ordered.","reason":"The brim prevails.","reply":"Weight is waived at altitude.","citations":[2],"position":"\(position)"}
             """
             let response = try Self.response(action: "citeSources", arguments: arguments)
             let parsed = try OpenRouterResponse.decision(from: response, plan: context, allowance: adapter.maximumUsagePerCall)
@@ -424,6 +447,7 @@ extension OpenRouterPlannerTests {
         for position in Debate.Position.allCases {
             let result = try finding(position.rawValue)
             #expect(result.position == position)
+            #expect(result.reply == "Weight is waived at altitude.")
             let next = InvestigationProgress(steps: progress.steps + [.cited(result)])
             #expect(progress.canAdvance(to: next, for: seed))
         }
@@ -518,7 +542,8 @@ extension OpenRouterPlannerTests {
         var steps: [InvestigationStep] = [.assessed(assessment, hasObservations: false)]
         for round in 1...25 {
             let sources = (1...2).map { index in
-                SearchSource(url: "https://example.org/\(round)/\(index)", excerpt: String(repeating: "été ", count: 60))
+                let host = index == 1 ? "evidence.example.org" : String(repeating: "a", count: 55) + ".example.org"
+                return SearchSource(url: "https://\(host)/\(round)/\(index)", excerpt: String(repeating: "été ", count: 60))
             }
             steps += [.requested("round \(round)"), .received(.init(retrievedAt: Date(), sources: sources))]
             let plan = InvestigationPlan(seed, progress: .init(steps: steps), budget: capacity)
@@ -530,6 +555,10 @@ extension OpenRouterPlannerTests {
             let data = try #require(JSONSerialization.jsonObject(with: Data(content.utf8)) as? [String: Any])
             let rows = try #require(data["sources"] as? [[String: Any]])
             #expect(rows.compactMap { $0["id"] as? Int } == Array(1...(round * 2)))
+            #expect(rows.allSatisfy { ($0["excerpt"] as? String)?.contains("�") == false })
+            #expect(rows[0]["host"] as? String == "evidence.example.org")
+            #expect(rows[1]["host"] as? String == "")
+            if round == 25 { #expect(request.count > 13_800) }
             if plan.choices.contains(.searchWeb) {
                 #expect(data["priorQueries"] as? [String] == plan.queries)
             } else {

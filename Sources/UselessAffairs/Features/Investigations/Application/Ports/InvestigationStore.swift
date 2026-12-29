@@ -15,5 +15,7 @@ protocol InvestigationStore: Sendable {
     func acquire(_ seed: Investigation) async throws -> InvestigationSession
     /// Commit the evidence and the transition together, only for the current lease.
     func save(_ progress: InvestigationProgress, in session: InvestigationSession) async throws
+    /// Retain the failed decision number independently of the rotating incident log.
+    func markBlockedSearch(step: Int, in session: InvestigationSession) async throws
     func release(_ session: InvestigationSession) async throws
 }

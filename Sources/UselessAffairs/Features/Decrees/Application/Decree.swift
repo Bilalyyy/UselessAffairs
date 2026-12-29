@@ -9,6 +9,7 @@ struct Decree: Codable, Equatable, Sendable {
     let outcome: Outcome
     let decision: String
     let reason: String
+    let reply: String?
     let sources: [String]
     let debate: Debate?
     let position: Debate.Position?
@@ -37,6 +38,7 @@ struct Decree: Codable, Equatable, Sendable {
             position = finding.position
             decision = finding.summary
             self.reason = reason
+            reply = finding.reply
             // The journal validated one-based IDs against this exact deduplicated list.
             sources = finding.citations.map { evidence[$0 - 1].url }
         case .inconclusive(let reason):
@@ -44,6 +46,7 @@ struct Decree: Codable, Equatable, Sendable {
             position = nil
             decision = "The Ministry withholds a determination."
             self.reason = reason
+            reply = nil
             sources = evidence.map(\.url)
         default:
             throw InvestigationError.invalidCheckpoint

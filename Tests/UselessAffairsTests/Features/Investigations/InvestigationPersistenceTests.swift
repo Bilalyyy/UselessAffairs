@@ -128,6 +128,12 @@ struct InvestigationPersistenceTests {
             let second = FluentInvestigationStore(database: app.db, now: { 161 })
             await #expect(throws: InvestigationError.leaseLost) { try await second.renew(expired) }
             let current = try await second.acquire(.sample)
+            await #expect(throws: InvestigationError.leaseLost) {
+                try await first.markBlockedSearch(step: 1, in: expired)
+            }
+            await #expect(throws: InvestigationError.invalidCheckpoint) {
+                try await second.markBlockedSearch(step: 1, in: current)
+            }
             let ranking = try CountHyphens()(Investigation.sample.observations)
             await #expect(throws: InvestigationError.leaseLost) {
                 try await second.save(.init(steps: [.counted(ranking)]), in: expired)

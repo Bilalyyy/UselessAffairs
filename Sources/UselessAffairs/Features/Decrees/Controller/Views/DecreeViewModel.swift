@@ -42,6 +42,7 @@ struct DecreeViewModel: Encodable, Sendable {
         let issuedOn: String
         let decision: String
         let reason: String
+        let reply: String?
         let debate: Debate?
         let conclusion: String
         let fictionalExhibit: String?
@@ -54,6 +55,7 @@ struct DecreeViewModel: Encodable, Sendable {
             issuedOn = decree.issuedAt.formatted(Date.VerbatimFormatStyle.utcMinute)
             decision = decree.decision
             reason = decree.reason
+            reply = decree.reply
             debate = decree.debate
             conclusion = decree.disposition
             fictionalExhibit = decree.fictionalExhibit
