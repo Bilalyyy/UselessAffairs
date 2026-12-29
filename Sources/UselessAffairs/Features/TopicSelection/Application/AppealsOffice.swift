@@ -12,19 +12,16 @@ struct AppealsOffice {
         let verified = (ordinary + alternatives).map {
             Candidate(id: $0, topic: edition.topics[$0], score: edition.scores[$0] ?? 0, admission: nil)
         }
-        var pending = appeals(in: edition)
-        if let first = reserve.inauguralEdition, first.day < edition.day,
+        let candidates = verified + recalls(from: reserve) + appeals(in: edition)
+        var selected = fill(TopicEdition.ballotSize, after: [], using: candidates[...])
+        // Exhaust compatible current slates first. A highly rated motion can
+        // conflict with two other candidates and manufacture a vacancy.
+        if selected.count < TopicEdition.ballotSize,
+           let first = reserve.inauguralEdition, first.day < edition.day,
            edition.day - first.day <= NationalReserve.retentionDays {
-            pending += appeals(in: first)
+            let extended = candidates + appeals(in: first)
+            selected = fill(TopicEdition.ballotSize, after: [], using: extended[...])
         }
-        // Stable sorting preserves today's priority on exact ties.
-        pending.sort { lhs, rhs in
-            if lhs.score != rhs.score { return lhs.score > rhs.score }
-            if lhs.creativity != rhs.creativity { return lhs.creativity > rhs.creativity }
-            return (lhs.id ?? .max) < (rhs.id ?? .max)
-        }
-        let candidates = verified + recalls(from: reserve) + pending
-        let selected = fill(TopicEdition.ballotSize, after: [], using: candidates[...])
         var ids: [Int] = []
         var admissions: [Int: SpecialAdmission] = [:]
         for candidate in selected {
@@ -64,6 +61,10 @@ struct AppealsOffice {
                                              inauguralReview: deferred ? review : nil)
             return Candidate(id: deferred ? nil : id, topic: topic, score: score,
                              creativity: review.creativeMerit, admission: admission)
+        }.sorted { lhs, rhs in
+            if lhs.score != rhs.score { return lhs.score > rhs.score }
+            if lhs.creativity != rhs.creativity { return lhs.creativity > rhs.creativity }
+            return (lhs.id ?? .max) < (rhs.id ?? .max)
         }
     }
 

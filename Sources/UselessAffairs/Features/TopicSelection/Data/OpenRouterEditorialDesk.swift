@@ -34,8 +34,12 @@ struct OpenRouterEditorialDesk: EditorialDesk, RefinementDesk {
         let instructions = """
         Draft \(count) unrelated disputes for a ministry with unlimited jurisdiction over matters
         of no consequence. Write each question as a sober, precise public notice.
-        Start with a familiar fact. Follow its logic one step too far. If an ordinary
-        rulebook could settle the question, invent a surprising consequence worth disputing.
+        Start with a tiny predicament people recognise from their own lives. Find the
+        precise instant at which two everyday rules collide. Follow the logic one step
+        too far by awarding a right, assigning a duty or withdrawing a status.
+        A reader should immediately recall an incident and want to take a side.
+        Discard arbitrary pairings. If you could swap the object for any other object
+        and the joke still worked, the dispute needs a better premise.
         Take creative risks with the premise. Keep the language formal and the facts checkable.
         The absurdity should survive without a punchline, honorary title or fictional filing.
         Leave a real choice between two defensible rulings. Do not give away the answer.
@@ -117,7 +121,8 @@ struct OpenRouterEditorialDesk: EditorialDesk, RefinementDesk {
         proportionality: whether a formal inquiry is warranted by the stakes.
         feasibility: can the underlying facts be checked with public evidence?
         accessibility: can anyone grasp the question on first reading?
-        originality: does it draw an unexpected but coherent distinction?
+        originality: reward a surprising consequence that follows from the exact situation.
+        Give low marks to an arbitrary condition attached to an unrelated object.
         Judge the last three independently of any public interest in a ruling.
         Give a short public reason under 100 characters.
         """

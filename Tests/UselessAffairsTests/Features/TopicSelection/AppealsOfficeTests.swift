@@ -126,6 +126,24 @@ struct AppealsOfficeTests {
         #expect(NationalReserve(register, at: 59, firstDay: 10).inauguralEdition == nil)
         #expect(NationalReserve(register, at: 60, firstDay: 9).inauguralEdition == nil)
         let reserve = NationalReserve(register, at: 60, firstDay: 10)
+        var mixed = TopicEdition(day: 11)
+        mixed.topics = [topic("arrival"), topic("departure"), topic("unsafe")]
+        mixed.reviews = [
+            review(0, scores: [15, 10, 10, 5, 3, 2]),
+            review(1, scores: [15, 10, 10, 5, 3, 3]),
+            review(2, safe: false)
+        ]
+        AppealsOffice(policy: .init(day: 11, history: [])).complete(&mixed, from: reserve)
+        #expect(mixed.shortlist == [1, 0, 3])
+        #expect(mixed.admissions?[3]?.inauguralReview != nil)
+        // The first pair of compatible motions needs an inaugural substitute,
+        // but a different combination fills all three seats without one.
+        var current = TopicEdition(day: 11)
+        current.topics = [topic("anchor"), topic("bells", subject: "bronze", query: "ringing sounds"),
+                          topic("coins", subject: "bronze"), topic("phones", query: "ringing sounds")]
+        current.reviews = current.topics.indices.map { review($0) }
+        AppealsOffice(policy: .init(day: 11, history: [])).complete(&current, from: reserve)
+        #expect(current.shortlist == [0, 2, 3])
         var history: [ArchivedTopic] = []
         for day in 11...12 {
             var next = TopicEdition(day: day)
