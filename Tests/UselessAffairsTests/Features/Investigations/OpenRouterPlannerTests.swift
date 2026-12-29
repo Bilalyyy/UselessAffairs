@@ -437,6 +437,72 @@ extension OpenRouterPlannerTests {
         }
     }
 
+    @Test func aResumedDebateShowsEveryQueryThatTheValidatorWouldReject() throws {
+        var seed = try QuestionSnapshot.make(question: "Can a lone commuter constitute a queue?", observations: [])
+        seed.webEnabled = true
+        seed.debate = Debate(thesis: "A first place exists.", antithesis: "Nobody is last.")
+        let assessment = QuestionAssessment(verdict: .admit, reason: "Test", tools: [.searchWeb])
+        var steps: [InvestigationStep] = [.assessed(assessment, hasObservations: false)]
+        for round in 1...13 {
+            let source = SearchSource(url: "https://example.org/\(round)", excerpt: "Observation \(round)")
+            steps += [.requested("queue study \(round)"), .received(.init(retrievedAt: Date(), sources: [source]))]
+        }
+        let saved = try JSONEncoder().encode(InvestigationProgress(steps: steps))
+        let progress = try JSONDecoder().decode(InvestigationProgress.self, from: saved)
+        #expect(progress.evidenceIssue(for: .requested("Queue study 1?"), requiresInquiry: true) == .repeatedQuery)
+        let capacity = InvestigationBudget(
+            limits: .init(maximumSteps: 48), remainingExecutionDuration: .seconds(800),
+            remainingSteps: 21, remainingToolCalls: 10, remainingModelUsage: OpenRouterPlanner.researchAllowance
+        )
+        let plan = InvestigationPlan(seed, progress: progress, budget: capacity)
+        #expect(plan.choices.contains(.searchWeb))
+        let adapter = try OpenRouterPlanner(
+            model: Self.model, connector: SpriteGateway(discovery: Self.discovery()),
+            transport: SpriteTransport { _, _ in throw ConnectorError.transportFailure }, research: true
+        )
+        let request = try adapter.makeRequest(plan: plan, budget: capacity)
+        let body = try #require(JSONSerialization.jsonObject(with: request) as? [String: Any])
+        let messages = try #require(body["messages"] as? [[String: String]])
+        let content = try #require(messages.last?["content"])
+        let data = try #require(JSONSerialization.jsonObject(with: Data(content.utf8)) as? [String: Any])
+        #expect(data["priorQueries"] as? [String] == progress.priorQueries)
+    }
+
+    @Test func oversizedEscapedHistoryClosesResearchBeforeTheOnlyProviderRequest() async throws {
+        var seed = try QuestionSnapshot.make(question: "Do clouds wear hats?", observations: [])
+        seed.webEnabled = true
+        let assessment = QuestionAssessment(verdict: .admit, reason: "Test", tools: [.searchWeb])
+        var steps: [InvestigationStep] = [.assessed(assessment, hasObservations: false)]
+        let evidence = SearchEvidence(retrievedAt: Date(), sources: [.init(url: "https://example.org", excerpt: "Clouds")])
+        for round in 1...24 {
+            // Quotes are valid search syntax and expand twice in the nested JSON.
+            let query = "Study \(round) " + String(repeating: "\"", count: 150)
+            steps += [.requested(query), .received(evidence)]
+        }
+        let capacity = InvestigationBudget(
+            limits: .init(maximumSteps: 52), remainingExecutionDuration: .seconds(800),
+            remainingSteps: 3, remainingToolCalls: 1, remainingModelUsage: OpenRouterPlanner.researchAllowance
+        )
+        let plan = InvestigationPlan(seed, progress: .init(steps: steps), budget: capacity)
+        #expect(plan.choices.contains(.searchWeb))
+        let adapter = try OpenRouterPlanner(
+            model: Self.model, connector: SpriteGateway(discovery: Self.discovery()),
+            transport: SpriteTransport { _, _ in
+                (200, try Self.response(action: "searchWeb", arguments: #"{"query":"another study"}"#))
+            }, research: true
+        )
+        let (request, offered) = try adapter.prepareRequest(plan: plan, budget: capacity)
+        #expect(request.count <= 14_080)
+        #expect(!offered.choices.contains(.searchWeb))
+        #expect(offered.choices.contains(.citeSources))
+        #expect(offered.choices.contains(.withhold))
+        #expect(offered.facts["remainingSearches"] == 0)
+        #expect(offered.sources == plan.sources)
+        await #expect(throws: ConnectorError.invalidToolCall) {
+            try await adapter.nextAction(for: plan, budget: capacity)
+        }
+    }
+
     @Test func fullWebContextFitsTheRequestAndPreservesSourceIDs() throws {
         var seed = try QuestionSnapshot.make(question: String(repeating: "q", count: 480), observations: [])
         seed.webEnabled = true
@@ -457,13 +523,18 @@ extension OpenRouterPlannerTests {
             steps += [.requested("round \(round)"), .received(.init(retrievedAt: Date(), sources: sources))]
             let plan = InvestigationPlan(seed, progress: .init(steps: steps), budget: capacity)
             let request = try adapter.makeRequest(plan: plan, budget: capacity)
-            #expect(request.count <= 15_360)
+            #expect(request.count <= 14_080)
             let body = try #require(JSONSerialization.jsonObject(with: request) as? [String: Any])
             let messages = try #require(body["messages"] as? [[String: String]])
             let content = try #require(messages.last?["content"])
             let data = try #require(JSONSerialization.jsonObject(with: Data(content.utf8)) as? [String: Any])
             let rows = try #require(data["sources"] as? [[String: Any]])
             #expect(rows.compactMap { $0["id"] as? Int } == Array(1...(round * 2)))
+            if plan.choices.contains(.searchWeb) {
+                #expect(data["priorQueries"] as? [String] == plan.queries)
+            } else {
+                #expect(data["priorQueries"] == nil)
+            }
         }
     }
 

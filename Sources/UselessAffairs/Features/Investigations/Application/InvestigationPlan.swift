@@ -3,12 +3,23 @@ struct InvestigationPlan: Sendable {
     let question: String
     let debate: Debate?
     let guidance: String
-    let facts: [String: Int]
+    private(set) var facts: [String: Int]
     let webEnabled: Bool
     let usesWebResearch: Bool
     let sources: [SearchSource]
     let queries: [String]
-    let choices: [InvestigationAction]
+    private(set) var choices: [InvestigationAction]
+
+    /// A planner that cannot fit the complete search history may only use
+    /// decisions that were already available against the committed evidence.
+    func finalReview() -> Self? {
+        guard usesWebResearch, choices.contains(.searchWeb) else { return nil }
+        var review = self
+        review.choices.removeAll { $0 == .searchWeb }
+        guard !review.choices.isEmpty else { return nil }
+        review.facts["remainingSearches"] = 0
+        return review
+    }
 
     init(_ investigation: Investigation, progress: InvestigationProgress, budget: InvestigationBudget) {
         let mission = investigation.mission(for: progress)
