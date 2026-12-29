@@ -452,7 +452,18 @@ extension ConsultationTests {
             _ = try await current.vote(day: 21001, candidate: 2, marker: "three")
             let client = try app.testing()
             let live = try await client.sendRequest(.GET, "/consultations")
-            let html = live.body.string
+            let index = live.body.string
+            #expect(index.contains(#"href="/assets/consultations/progress.css""#))
+            #expect(index.contains("Selected matter · Consultation No. 21000"))
+            #expect(index.contains(#"class="matter">A &lt;script&gt;"#))
+            #expect(index.contains(#"aria-current="step">Selection</li>"#))
+            #expect(index.components(separatedBy: #"href="/consultations/21000""#).count == 2)
+            #expect(!index.contains("2 valid ballots"))
+            #expect(index.contains(#"action="/consultations/21001/vote""#))
+            #expect(!index.contains(#"action="/consultations/21000/vote""#))
+            let detail = try await client.sendRequest(.GET, "/consultations/21001")
+            let html = detail.body.string
+            #expect(!html.contains("latest-case"))
             #expect(html.contains(#"class="register-card" href="/consultations/21000""#))
             #expect(html.contains(#"class="card-title">A &lt;script&gt;"#))
             #expect(html.contains("1 valid ballot"))
@@ -469,6 +480,18 @@ extension ConsultationTests {
             #expect(!card.contains("secret query"))
             #expect(!card.contains(#"class="card-title">C<"#))
             #expect(!report.body.string.contains("<script>"))
+            #expect(report.body.string.contains("progress.css"))
+            #expect(!report.body.string.contains("latest-case"))
+
+            let decree = PublishedDecreeRecord()
+            decree.reference = PublishedDecree.reference(for: 21000)
+            decree.title = "Concerning the selection"
+            try await decree.create(on: app.db)
+            let published = try await client.sendRequest(.GET, "/consultations").body.string
+            #expect(published.contains(#"aria-current="step">Decree</li>"#))
+            #expect(published.contains("Read decree MUA-DEC-21000"))
+            #expect(published.contains("href=\"/decrees/\(try decree.requireID())\""))
+            #expect(published.contains(#"action="/consultations/21001/vote""#))
         }
     }
 }

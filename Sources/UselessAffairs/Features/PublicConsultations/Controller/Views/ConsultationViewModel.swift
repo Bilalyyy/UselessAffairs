@@ -19,6 +19,7 @@ struct ConsultationViewModel: Encodable {
     let closedOn: String?
     let deadline: String?
     let proceedings: CaseProgressViewModel?
+    let featured: RegisterCard?
     let seconds: Int?
     let rejected: Int?
     let token: String?
@@ -39,11 +40,12 @@ struct ConsultationViewModel: Encodable {
     let sensitivity: String?
 
     init(poll: Consultation?, now: TimeInterval, token: String?, voted: Bool, archive: [ConsultationListing],
-         status: ConsultationCaseStatus? = nil) {
+         status: ConsultationCaseStatus? = nil, featured: ConsultationListing? = nil) {
         day = poll?.day
         self.token = token
         self.voted = voted
-        self.archive = archive.map(RegisterCard.init)
+        self.featured = featured.map(RegisterCard.init)
+        self.archive = archive.filter { $0.day != featured?.day }.map(RegisterCard.init)
         let start = poll.map { Date(timeIntervalSince1970: $0.opens) }
         let end = poll.map { Date(timeIntervalSince1970: $0.closes) }
         opening = start?.ISO8601Format()
@@ -90,8 +92,8 @@ struct ConsultationViewModel: Encodable {
         } else {
             recommendation = nil
         }
-        if report != nil, let status, let day {
-            proceedings = CaseProgressViewModel(status, day: day)
+        if let status, let caseDay = report == nil ? featured?.day : day {
+            proceedings = CaseProgressViewModel(status, day: caseDay)
         } else {
             proceedings = nil
         }

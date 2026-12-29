@@ -31,11 +31,20 @@ struct ConsultationViewController: RouteCollection, Sendable {
             archive = []
         }
         var status: ConsultationCaseStatus?
+        var featured: ConsultationListing?
         if let poll = snapshot?.poll, now >= poll.closes {
             status = try await cases.status(for: poll.day, at: now)
+        } else if day == nil, let poll = snapshot?.poll, poll.isOpen(at: now),
+                  let previous = archive.first, previous.closes <= now,
+                  let previousStatus = try await cases.status(for: previous.day, at: now) {
+            // The index follows the last selection while voting continues on the next matter.
+            // Use the public listing, never the earlier ballot's signing key.
+            featured = previous
+            status = previousStatus
         }
         let model = ConsultationViewModel(
-            poll: snapshot?.poll, now: now, token: identity?.token, voted: voted, archive: archive, status: status
+            poll: snapshot?.poll, now: now, token: identity?.token, voted: voted, archive: archive,
+            status: status, featured: featured
         )
         let response = try await request.renderPage("PublicConsultations/index", model, allowing: .forms)
         response.headers.replaceOrAdd(name: .cacheControl, value: "private, no-store")

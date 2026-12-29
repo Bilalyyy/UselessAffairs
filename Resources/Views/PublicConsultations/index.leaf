@@ -3,9 +3,22 @@
     <script defer src="/assets/consultations/clock.js"></script>
     <link rel="stylesheet" href="/assets/shared/register.css">
     <link rel="stylesheet" href="/assets/consultations/ballot.css">
+    #if(proceedings):
+      <link rel="stylesheet" href="/assets/consultations/progress.css">
+    #endif
   #endexport
   #export("content"):
     #if(day):
+      #if(featured):
+        <aside class="latest-case" aria-label="Latest selection">
+          <div class="card-heading">
+            <span class="card-reference">Selected matter · #(featured.reference)</span>
+            <a class="card-action" href="#(featured.path)">View report <span aria-hidden="true">→</span></a>
+          </div>
+          <p class="matter">#(featured.title)</p>
+          #extend("PublicConsultations/progress")
+        </aside>
+      #endif
       <p class="reference">Office of Electoral Integrity · Consultation No. #(day)</p>
       #if(winner):
         <h1>Electoral integrity report</h1>
