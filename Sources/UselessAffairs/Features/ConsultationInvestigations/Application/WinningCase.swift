@@ -7,7 +7,7 @@ struct WinningCase: Sendable {
     let seed: Investigation
     let fictionalExhibit: String?
     let initial: InvestigationProgress
-    private let remainingCredits: Int
+    private var researchLimit: Int
     private let selectionAttempts: Int
 
     init(poll: Consultation, edition: TopicEdition, now: TimeInterval) throws {
@@ -32,7 +32,7 @@ struct WinningCase: Sendable {
 
         day = poll.day
         acceptedBallots = report.accepted
-        remainingCredits = edition.remainingInvestigationCredits
+        researchLimit = edition.remainingInvestigationCredits
         selectionAttempts = edition.attempts
         seed = Investigation(
             id: Investigation.id(forConsultation: day), question: winner.question,
@@ -70,6 +70,16 @@ struct WinningCase: Sendable {
         initial = progress
     }
 
+    /// Close research only when the Directorate has obtained evidence of its own.
+    /// Keep the spent reservations and leave one step for a ruling or a reasoned abstention.
+    mutating func handleBlockedDuplicate(at progress: InvestigationProgress) {
+        guard case .received = progress.steps.last,
+              progress.sources.count > initial.sources.count else { return }
+        let spent = progress.queries.count - initial.queries.count
+        guard spent > 0 else { return }
+        researchLimit = min(researchLimit, spent)
+    }
+
     func limits(modelAllowance: ModelUsage, perCall: ModelUsage) throws -> InvestigationLimits {
         var remaining = modelAllowance
         // The editorial journal counts attempts, including ambiguous failures.
@@ -77,8 +87,8 @@ struct WinningCase: Sendable {
         for _ in 0..<selectionAttempts { remaining = try remaining.subtracting(perCall) }
         let imported = initial.actions.count { $0.usesTool }
         return InvestigationLimits(
-            maximumSteps: initial.steps.count + 2 * remainingCredits + 1,
-            maximumToolCalls: imported + remainingCredits,
+            maximumSteps: initial.steps.count + 2 * researchLimit + 1,
+            maximumToolCalls: imported + researchLimit,
             maximumModelUsage: remaining
         )
     }

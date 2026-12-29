@@ -43,7 +43,7 @@ struct FluentWinningCaseQueue: WinningCaseQueue {
             // A retry or a month boundary can separate the claim from the
             // actual transfer. Date the charge in the transaction that posts it.
             let timestamp = now()
-            let item = try WinningCase(poll: poll, edition: edition, now: timestamp)
+            var item = try WinningCase(poll: poll, edition: edition, now: timestamp)
             if let existing = try await InvestigationRecord.find(item.seed.id, on: db) {
                 guard existing.snapshot == item.seed,
                       existing.progress.steps.starts(with: item.initial.steps) else {
@@ -55,6 +55,18 @@ struct FluentWinningCaseQueue: WinningCaseQueue {
                     return nil
                 }
                 if existing.leaseUntil > timestamp { return nil }
+                // A later failed ruling can leave the same step pending. Look for
+                // a blocking duplicate at that step, even if it is not the last incident.
+                if try await InvestigationIncidentRecord.query(on: db)
+                    .field(\.$id)
+                    .filter(\.$day == day)
+                    .filter(\.$step == existing.progress.steps.count + 1)
+                    .filter(\.$stage == InvestigationDiagnostics.Stage.validation.rawValue)
+                    .filter(\.$action == InvestigationAction.searchWeb.rawValue)
+                    .filter(\.$cause == InvestigationProgress.EvidenceIssue.repeatedQuery.rawValue)
+                    .filter(\.$switchingModel == false).first() != nil {
+                    item.handleBlockedDuplicate(at: existing.progress)
+                }
             } else {
                 let record = InvestigationRecord()
                 record.id = item.seed.id

@@ -249,6 +249,8 @@ Application allows a web mission only after explicit opt-in and admission. Each 
 
 The model sees untrusted excerpts with stable one-based IDs and source hosts. The application never follows result links. It deduplicates URLs, validates citation references and permits a provisional conclusion only with recorded evidence. Empty results allow a distinct follow-up query or abstention. The raw provider response stays out of storage and manual investigations stay private.
 
+When a duplicate search stops a ballot investigation, the next wake checks for a terminal validation incident at the exact pending step of that ballot. If the file contains a distinct source acquired after screening, only a cited ruling or a reasoned abstention remains available. No Tavily quota read or search is needed. An incident followed by a model switch does not trigger this rule. The decision uses the retained incident journal and never changes recorded expenditure or the requirements for valid citations.
+
 ### Shared research budget
 
 The [Tavily usage endpoint](https://docs.tavily.com/documentation/api-reference/endpoint/usage) supplies account consumption and key limits before each eligible search decision. Each [basic search](https://docs.tavily.com/documentation/api-credits) costs one credit. The case journal limits lifetime reservations to 25, including uncertain attempts. A failed quota read stops before any new model call or search reservation.

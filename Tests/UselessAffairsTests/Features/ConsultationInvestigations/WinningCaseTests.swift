@@ -21,6 +21,8 @@ struct WinningCaseTests {
         var followUp = false
         var abstain = false
         var failedAttempts: UInt64 = 0
+        var repeatQuery = false
+        var finalReview = false
         let maximumUsagePerCall = ModelUsage(tokens: 16_384, microUSD: 0)
 
         func nextAction(for plan: InvestigationPlan, budget: InvestigationBudget) async throws -> PlannerDecision {
@@ -44,8 +46,14 @@ struct WinningCaseTests {
                 if followUp { return PlannerDecision(query: "new evidence", usage: usage) }
             } else {
                 #expect(plan.queries == ["cloud hats", "new evidence"])
-                #expect(budget.remainingToolCalls == 19)
+                #expect(budget.remainingToolCalls == (finalReview ? 0 : 19))
                 #expect(budget.remainingModelUsage.tokens == (21 - failedAttempts) * 16_384 - 100)
+                if repeatQuery { return PlannerDecision(query: "NEW Evidence?", usage: usage) }
+                if finalReview {
+                    #expect(budget.remainingSteps == 1)
+                    #expect(plan.facts["remainingSearches"] == 0)
+                    #expect(Set(plan.choices) == [.citeSources, .withhold])
+                }
             }
             if plan.debate != nil {
                 #expect(plan.choices.contains(.citeSources))
@@ -437,6 +445,69 @@ struct WinningCaseTests {
 }
 
 extension WinningCaseTests {
+    @Test func blockedDuplicateResumesAtFinalReviewWithoutEvenAQuotaRequest() async throws {
+        try await withApp(configure: prepare) { app in
+            let debate = Debate(thesis: "Hats dignify the sky.", antithesis: "A brim impedes movement.")
+            try await open(app, debate: debate)
+            let first = try #require(try await worker(app, at: 160, followUp: true)(oneStep: true))
+            let log = FluentInvestigationDiagnostics(database: app.db)
+            let queue = FluentWinningCaseQueue(database: app.db, now: { 460 })
+            let blocked = RunDueInvestigation(queue: queue, diagnostics: .init(record: log.record)) { item in
+                let planner = Planner(repeatQuery: true)
+                return try RunInvestigation(
+                    planner: planner, store: FluentInvestigationStore(database: app.db, now: { 460 }),
+                    limits: item.limits(modelAllowance: OpenRouterPlanner.researchAllowance, perCall: planner.maximumUsagePerCall),
+                    webSearch: Search()
+                )
+            }
+            await #expect(throws: InvestigationError.invalidPlan) { try await blocked() }
+            let incident = try #require(try await InvestigationIncidentRecord.query(on: app.db).first())
+            #expect(incident.cause == "repeatedQuery")
+            #expect(incident.step == first.progress.steps.count + 1)
+            // A later incident at the same checkpoint must not reopen research.
+            await log.record(.init(stage: .determination, day: 42, step: 6), error: ConnectorError.invalidResponse)
+            let retry = FluentWinningCaseQueue(database: app.db, now: { 760 })
+            let finish = RunDueInvestigation(queue: retry) { item in
+                let planner = Planner(failedAttempts: 1, finalReview: true)
+                // Deliberately omit the web adapter. Even a quota read would fail.
+                return try RunInvestigation(
+                    planner: planner, store: FluentInvestigationStore(database: app.db, now: { 760 }),
+                    limits: item.limits(modelAllowance: OpenRouterPlanner.researchAllowance, perCall: planner.maximumUsagePerCall)
+                )
+            }
+            let result = try #require(try await finish())
+            #expect(result.previousStepCount == first.progress.steps.count)
+            #expect(result.progress.queries == first.progress.queries)
+            #expect(result.progress.actions.last == .citeSources)
+            #expect(try await PublishedDecreeRecord.query(on: app.db).count() == 1)
+            let budget = try #require(try await ResearchBudgetRecord.query(on: app.db).first())
+            #expect(budget.ledger.searchesToday == 1)
+            #expect(budget.ledger.modelCallsToday == 3)
+        }
+    }
+
+    @Test func screeningAloneOrUnrelatedIncidentsCannotCloseResearch() async throws {
+        try await withApp(configure: prepare) { app in
+            let debate = Debate(thesis: "Hats dignify the sky.", antithesis: "A brim impedes movement.")
+            try await open(app, debate: debate)
+            let queue = FluentWinningCaseQueue(database: app.db, now: { 160 })
+            _ = try #require(try await queue.prepareNext())
+            let log = FluentInvestigationDiagnostics(database: app.db)
+            func duplicate(day: Int, step: Int, switching: Bool = false) async {
+                await log.record(.init(
+                    stage: .validation, day: day, step: step, action: .searchWeb,
+                    evidenceIssue: .repeatedQuery, switchingModel: switching
+                ), error: InvestigationError.invalidPlan)
+            }
+            await duplicate(day: 42, step: 4)
+            _ = try #require(try await worker(app, at: 460, followUp: true)(oneStep: true))
+            await duplicate(day: 43, step: 6)
+            await duplicate(day: 42, step: 6, switching: true)
+            let result = try #require(try await worker(app, at: 760)())
+            #expect(result.progress.isComplete)
+        }
+    }
+
     private struct FailedDetermination: InvestigationPlanner {
         let maximumUsagePerCall = ModelUsage(tokens: 16_384, microUSD: 0)
         var unavailable = false
