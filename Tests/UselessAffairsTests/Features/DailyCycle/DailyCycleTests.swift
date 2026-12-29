@@ -179,6 +179,75 @@ struct DailyCycleTests {
         }
     }
 
+    private struct FollowUpPlanner: InvestigationPlanner {
+        let maximumUsagePerCall = ModelUsage(tokens: 16_384, microUSD: 0)
+
+        func nextAction(for plan: InvestigationPlan, budget: InvestigationBudget) async throws -> PlannerDecision {
+            switch plan.queries.count {
+            case 0:
+                #expect(plan.choices == [.searchWeb])
+                return PlannerDecision(query: "municipal clock mechanism", usage: maximumUsagePerCall)
+            case 1:
+                #expect(plan.choices == [.citeSources, .searchWeb])
+                return PlannerDecision(query: "public timekeeping standards", usage: maximumUsagePerCall)
+            default:
+                #expect(plan.choices == [.citeSources])
+                #expect(!plan.allowsAbstention)
+                #expect(plan.facts["remainingSearches"] == 0)
+                #expect(budget.remainingToolCalls == 0 && budget.remainingSteps == 1)
+                #expect(plan.sources.count == 1)
+                return PlannerDecision(finding: .init(
+                    summary: "The extra hour is refused.", citations: [1],
+                    reason: "The clock measures the shift but performs no overtime.", position: .antithesis,
+                    reply: "The hands may instead take turns resting at noon.",
+                    thesis: "A clock on continuous duty earns an extra hour.",
+                    antithesis: "Continuous duty is the function of a clock and earns no overtime."
+                ), usage: maximumUsagePerCall)
+            }
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func aFollowUpWithoutNewSourcesGoesStraightToDecree(acrossWakes: Bool) async throws {
+        try await withApp(configure: prepare) { app in
+            _ = try await cycle(app, at: start)(policy: .init(duration: "60"))
+            let before = try #require(try await ResearchBudgetRecord.query(on: app.db).first()?.ledger)
+            let close = start + 60
+            let log = FluentInvestigationDiagnostics(database: app.db)
+            func wake(_ time: TimeInterval, finalReview: Bool = false) -> RunDueInvestigation {
+                let queue = FluentWinningCaseQueue(database: app.db, now: { time })
+                return RunDueInvestigation(queue: queue, diagnostics: .init(record: log.record)) { item in
+                    #expect(item.finalReviewOnly == finalReview)
+                    let planner = FollowUpPlanner()
+                    return try RunInvestigation(
+                        planner: planner, store: FluentInvestigationStore(database: app.db, now: { time }),
+                        limits: item.limits(modelAllowance: OpenRouterPlanner.researchAllowance, perCall: planner.maximumUsagePerCall),
+                        webSearch: item.finalReviewOnly ? nil : Search()
+                    )
+                }
+            }
+            // Both independent searches return the same URL. On a later wake
+            // the decision must be possible without even a Tavily connector.
+            var now = close
+            if acrossWakes {
+                for _ in 0..<2 {
+                    _ = try await wake(now)(oneStep: true)
+                    now += ConsultationSchedule.retryDelay
+                }
+            }
+            let report = try #require(try await wake(now, finalReview: acrossWakes)())
+            #expect(report.progress.queries.count == 2)
+            #expect(report.progress.isComplete)
+            let ledger = try #require(try await ResearchBudgetRecord.query(on: app.db).first()?.ledger)
+            #expect(ledger.searchesToday - before.searchesToday == 2)
+            #expect(ledger.modelCallsToday - before.modelCallsToday == 3)
+            #expect(try await InvestigationIncidentRecord.query(on: app.db).count() == 0)
+            let decree = try #require(try await PublishedDecreeRecord.query(on: app.db).first()?.content)
+            #expect(decree.sources == ["https://example.org/mechanism"])
+            #expect(decree.position == .antithesis)
+        }
+    }
+
     @Test func voteDeterminesDecreeAndNextBallotWaitsForTheDeadline() async throws {
         try await withApp(configure: prepare) { app in
             let policy = try ConsultationPolicy()

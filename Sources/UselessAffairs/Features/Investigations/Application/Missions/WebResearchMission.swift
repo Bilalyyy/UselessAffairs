@@ -7,14 +7,14 @@ struct WebResearchMission: InvestigationMission {
     var guidance: String {
         if requiresInquiry {
             return """
-            You are the Minister of Useless Affairs. Settle the dispute by decree in formal English.
-            Treat the absurd premise as a serious matter of state. Make it decisive in the order itself.
-            Choose a side or set a different rule. Write a concise, enforceable order in the summary field.
-            Add an exception, condition or special provision only if it sharpens the ruling.
-            Apply the rule to a borderline case and answer the strongest objection.
-            Sources provide context. Cite only IDs you use. If none help, use [] and decide
-            on the arguments alone. You may draw on real laws, principles and institutions
-            to justify your own rules. Never invent evidence, quotations or claims about existing law.
+            You are the Minister of Useless Affairs. Rule in formal English.
+            Treat the absurd premise as a serious matter of state. If evidence contradicts it, rule on the discrepancy.
+            Choose a side or set your own rule. State that exact outcome in a concise, enforceable order.
+            Add a special provision only if it sharpens the ruling.
+            List every source you rely on by ID in citations. If none help, use [] and decide on the arguments alone.
+            You may draw on real laws, principles and institutions. Never invent evidence, quotations or claims about existing law.
+            Justify your decision using impeccable logic based on a completely stupid and unexpected premise. \
+            Defend it with absolute seriousness.
             """
         }
         return """
@@ -46,13 +46,10 @@ struct WebResearchMission: InvestigationMission {
            budget.remainingToolCalls > 0, budget.searchCredits > 0 {
             return [.searchWeb]
         }
-        return eligibleActions(in: progress).filter { action in
-            switch action {
-            case .withhold: !requiresInquiry
-            case .searchWeb: budget.remainingSteps >= 3
-            default: true
-            }
-        }
+        // Once the mandatory lead is in, prefer a ruling. The plan still
+        // intersects these preferences with legal and affordable actions.
+        if requiresInquiry { return [.citeSources, .searchWeb] }
+        return eligibleActions(in: progress)
     }
 
     func execute(_ action: InvestigationAction, on observations: [String]) throws -> InvestigationStep {
@@ -163,33 +160,6 @@ extension InvestigationProgress {
         default: break
         }
         return nil
-    }
-
-    // Only new proposals are subject to this heuristic. Earlier journals may
-    // contain reordered searches and must still replay through publication.
-    func repeatsResearch(_ query: String) -> Bool {
-        let terms = Self.searchTerms(query)
-        // In a directional query, reversing two names can reverse the question.
-        // Leave these to the order-sensitive check used for journal replay.
-        guard terms.count >= 4, terms.isDisjoint(with: Self.orderSensitiveTerms) else { return false }
-        return priorQueries.contains { Self.searchTerms($0) == terms }
-    }
-
-    private static let orderSensitiveTerms: Set<Substring> = [
-        "from", "to", "into", "before", "after", "above", "below", "over", "under", "than", "against"
-    ]
-
-    private static func searchTerms(_ query: String) -> Set<Substring> {
-        let words = query.lowercased().split { $0.isWhitespace || $0.isPunctuation }
-        return Set(words.compactMap { word in
-            if ["a", "an", "the", "during"].contains(word) { return nil }
-            // Treat simple English plural variants alike, preserving numbers and negations.
-            if word.count > 4, word.hasSuffix("s"), !word.hasSuffix("ss"),
-               !word.hasSuffix("us"), !word.hasSuffix("is"), word.allSatisfy(\.isLetter) {
-                return word.dropLast()
-            }
-            return word
-        })
     }
 
     private static func queryKey(_ text: String, forDebate: Bool) -> String {

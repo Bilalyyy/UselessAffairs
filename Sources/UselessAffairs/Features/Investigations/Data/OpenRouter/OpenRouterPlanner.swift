@@ -74,10 +74,8 @@ struct OpenRouterPlanner: InvestigationPlanner {
             input["positions"] = ["thesis": debate.thesis, "antithesis": debate.antithesis]
         }
         if plan.isDebate, plan.choices.contains(.citeSources) {
-            instruction += "\nKeep reason and reply distinct. Aim for at most \(WebFinding.reasonTarget) characters each."
-            if plan.debate == nil {
-                instruction += "\nGive one short argument per side (thesis and antithesis). Do not restate the question or the ruling."
-            }
+            instruction += "\nIn reply, answer the strongest objection."
+            instruction += " Aim for at most \(WebFinding.reasonTarget) characters each for reason and reply."
         }
         if plan.choices.contains(.searchWeb) {
             if !plan.queries.isEmpty {
@@ -85,7 +83,7 @@ struct OpenRouterPlanner: InvestigationPlanner {
                 instruction += "\nDo not rephrase priorQueries."
             }
             if plan.choices.contains(.citeSources) {
-                instruction += "\nDecide now unless a missing fact could reverse the ruling."
+                instruction += "\nDecide now unless a different line of inquiry could reverse the ruling."
             }
         }
         let functions = plan.choices.map { action -> [String: Any] in
@@ -147,9 +145,14 @@ struct OpenRouterPlanner: InvestigationPlanner {
             if action == .citeSources {
                 if plan.isDebate {
                     if plan.debate == nil {
-                        let argument = ["type": "string", "minLength": 1, "maxLength": WebFinding.argumentLimit] as [String: Any]
-                        fields["thesis"] = argument
-                        fields["antithesis"] = argument
+                        func argument(_ description: String) -> [String: Any] {
+                            ["type": "string", "minLength": 1, "maxLength": WebFinding.argumentLimit,
+                             "description": description]
+                        }
+                        fields["thesis"] = argument("Defend the proposal or one direct answer to the original question. Say why.")
+                        fields["antithesis"] = argument(
+                            "Challenge that reason and defend the opposite outcome for the same case."
+                        )
                     }
                     fields["position"] = ["type": "string", "enum": plan.positions.map(\.rawValue)] as [String: Any]
                 }

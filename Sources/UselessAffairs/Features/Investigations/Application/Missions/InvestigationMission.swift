@@ -54,7 +54,7 @@ extension InvestigationAction {
     func description(for plan: InvestigationPlan) -> String {
         switch self {
         case .citeSources where plan.isDebate:
-            "Issue the decree. State the order, explain the rule and reply to the objection."
+            "Issue the decree. Reserve any alternative solution for the order."
         case .searchWeb: "Seek public background with a new query. No URLs or private data."
         case .citeSources: "State a decision with reasons and supporting source IDs."
         case .recordSearch: "Record the gateway response."

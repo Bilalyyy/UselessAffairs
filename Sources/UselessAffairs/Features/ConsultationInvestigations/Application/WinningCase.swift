@@ -72,7 +72,8 @@ struct WinningCase: Sendable {
 
     /// A completed search, even an empty one, allows a debate to proceed to decree.
     /// Factual cases still need fresh evidence before duplicate recovery closes research.
-    mutating func handleBlockedDuplicate(at progress: InvestigationProgress) {
+    mutating func prepareForResume(at progress: InvestigationProgress, blockedSearch: Bool) {
+        guard blockedSearch || seed.shouldCloseResearch(after: progress) else { return }
         guard case .received = progress.steps.last,
               seed.isDebate || progress.sources.count > initial.sources.count else { return }
         let spent = progress.queries.count - initial.queries.count

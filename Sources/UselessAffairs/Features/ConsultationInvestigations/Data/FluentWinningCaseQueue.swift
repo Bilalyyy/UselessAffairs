@@ -55,9 +55,8 @@ struct FluentWinningCaseQueue: WinningCaseQueue {
                     return nil
                 }
                 if existing.leaseUntil > timestamp { return nil }
-                if try await blockedSearch(in: existing.progress, day: day, on: db) {
-                    item.handleBlockedDuplicate(at: existing.progress)
-                }
+                let blocked = try await blockedSearch(in: existing.progress, day: day, on: db)
+                item.prepareForResume(at: existing.progress, blockedSearch: blocked)
             } else {
                 let record = InvestigationRecord()
                 record.id = item.seed.id

@@ -56,7 +56,7 @@ struct InvestigationPlan: Sendable {
         allowsAbstention = abstentionAvailable && isDebate && choices == [.citeSources]
             && sources.count > progress.screeningSourceCount
         if choices == [.searchWeb] {
-            guidance = "Consider both sides of the question. Seek ordinary facts that could change the ruling."
+            guidance = "Check the factual premise of the question with a neutral search."
         } else if allowsAbstention {
             guidance = mission.guidance + """
 

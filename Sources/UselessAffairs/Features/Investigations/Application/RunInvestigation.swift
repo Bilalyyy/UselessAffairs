@@ -84,7 +84,7 @@ struct RunInvestigation: Sendable {
 
     private func advance(
         from progress: InvestigationProgress, spent: ModelUsage, watchdog: InvestigationWatchdog,
-        index: Int, finalReviewOnly: Bool = false
+        index: Int, finalReviewOnly forcedReview: Bool = false
     ) async throws -> (progress: InvestigationProgress, usage: ModelUsage, index: Int) {
         let session = watchdog.session
         guard session.investigation.canStart else { throw InvestigationError.noObservations }
@@ -111,6 +111,9 @@ struct RunInvestigation: Sendable {
         // Failed attempts can leave less capacity than the step count suggests.
         // Keep one full model call for evaluating any newly purchased evidence.
         let canReview = (try? reserved.reserving(allowance, within: limits.maximumModelUsage)) != nil
+        // Decide from committed receipts before even asking Tavily for quota.
+        let converged = session.investigation.shouldCloseResearch(after: progress)
+        let finalReviewOnly = forcedReview || converged
         var searchCredits = 0
         if !finalReviewOnly, canReview, progress.assessment?.usesWeb == true, eligible.contains(.searchWeb),
            remainingTools > 0, limits.maximumSteps - progress.actions.count >= 3 {
@@ -126,10 +129,10 @@ struct RunInvestigation: Sendable {
             }
         }
 
-        // Never advertise abstention while research remains available. Missing
-        // evidence alone must lead to a discretionary rule, even at zero quota.
+        // Abstention needs fresh evidence and closed research. A repetitive
+        // line of inquiry alone must lead to a ruling.
         var abstentionAvailable = false
-        if searchCredits == 0, session.investigation.isDebate,
+        if !converged, searchCredits == 0, session.investigation.isDebate,
            progress.sources.count > progress.screeningSourceCount {
             abstentionAvailable = try await store.mayAbstain(in: session)
         }

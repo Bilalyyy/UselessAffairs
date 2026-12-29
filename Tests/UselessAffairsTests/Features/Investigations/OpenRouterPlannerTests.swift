@@ -459,11 +459,20 @@ extension OpenRouterPlannerTests {
         #expect(fields["summary"]?["maxLength"] as? Int == 640)
         #expect(fields["thesis"]?["maxLength"] as? Int == 480)
         #expect(fields["antithesis"]?["maxLength"] as? Int == 480)
+        let motion = try #require(fields["thesis"]?["description"] as? String)
+        let opposition = try #require(fields["antithesis"]?["description"] as? String)
+        #expect(motion.contains("original question"))
+        #expect(opposition.contains("opposite outcome for the same case"))
         let messages = try #require(payload["messages"] as? [[String: String]])
         let instructions = try #require(messages.first?["content"])
+        #expect(messages.first?["role"] == "system")
         #expect(instructions.contains("640 characters"))
         #expect(instructions.contains("Treat the absurd premise as a serious matter of state"))
-        #expect(instructions.contains("Make it decisive in the order itself"))
+        #expect(instructions.contains("impeccable logic based on a completely stupid and unexpected premise"))
+        #expect(instructions.contains("Defend it with absolute seriousness"))
+        #expect(instructions.contains("Choose a side or set your own rule"))
+        #expect(instructions.contains("rule on the discrepancy"))
+        #expect(instructions.contains("answer the strongest objection"))
         #expect(instructions.contains("concise, enforceable order"))
         #expect(instructions.contains("special provision only if"))
         #expect(instructions.contains("draw on real laws, principles and institutions"))
@@ -620,6 +629,8 @@ extension OpenRouterPlannerTests {
         let factual = InvestigationPlan(seed, progress: progress, budget: capacity)
         #expect(factual.guidance.contains("Withhold if facts are insufficient"))
         #expect(!factual.guidance.contains("Minister of Useless Affairs"))
+        let request = try adapter.makeRequest(plan: factual, budget: capacity)
+        #expect(!String(decoding: request, as: UTF8.self).contains("unexpected premise"))
     }
 
     @Test func debatePursuesOneLeadWhenAffordableAndAllowsEitherSideToPrevail() throws {
@@ -636,7 +647,10 @@ extension OpenRouterPlannerTests {
             limits: .init(maximumSteps: 10), remainingExecutionDuration: .seconds(800),
             remainingSteps: 7, remainingToolCalls: 3, remainingModelUsage: OpenRouterPlanner.researchAllowance
         )
-        #expect(InvestigationPlan(seed, progress: initial, budget: capacity).choices == [.searchWeb])
+        let lead = InvestigationPlan(seed, progress: initial, budget: capacity)
+        #expect(lead.choices == [.searchWeb])
+        #expect(lead.guidance.contains("neutral search"))
+        #expect(!lead.guidance.contains("unexpected premise"))
         #expect(!initial.acceptsWebEvidence(.requested("CLOUDS?"), requiresInquiry: true))
         #expect(initial.acceptsWebEvidence(.requested("CLOUDS?")))
         capacity.searchCredits = 0
@@ -692,7 +706,7 @@ extension OpenRouterPlannerTests {
         research.searchCredits = 1
         let active = InvestigationPlan(seed, progress: progress, budget: research, abstentionAvailable: true)
         #expect(!active.positions.contains(.open))
-        #expect(active.choices.contains(.searchWeb))
+        #expect(active.choices == [.citeSources, .searchWeb])
         let unsupported = WebFinding(summary: "Debate remains open.", citations: [1], reason: "Conflict.",
                                      position: .open, reply: "Awaiting a reply.")
         #expect(!progress.acceptsWebEvidence(.cited(unsupported), requiresInquiry: true))
