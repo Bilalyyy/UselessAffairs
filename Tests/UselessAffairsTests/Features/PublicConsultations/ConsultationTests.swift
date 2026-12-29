@@ -340,6 +340,9 @@ struct ConsultationTests {
             #expect(!html.contains("secret query"))
             #expect(!html.contains("invalidPlan"))
 
+            await log.record(.init(stage: .validation, day: day, evidenceIssue: .reasonTooLong),
+                             error: InvestigationError.invalidPlan)
+            #expect(try await reader.status(for: day, at: now + 5) == .referred(lastActivity: .deliberation, pause: .proceduralReview))
             await log.record(.init(stage: .quota, day: day), error: ConnectorError.gatewayStatus(429))
             #expect(try await reader.status(for: day, at: now + 5) == .referred(lastActivity: .deliberation, pause: .rateLimit))
             record.leaseUntil = now + 60
@@ -454,6 +457,22 @@ extension ConsultationTests {
             let live = try await client.sendRequest(.GET, "/consultations")
             let index = live.body.string
             #expect(index.contains(#"href="/assets/consultations/progress.css""#))
+            #expect(index.contains(#"src="/assets/consultations/progress.js""#))
+            #expect(index.contains(#"data-case-day="21000""#))
+            #expect(live.headers.first(name: "Content-Security-Policy")?.contains("connect-src 'self'") == true)
+            for path in ["21001", "99999", "bad"] {
+                let unavailable = try await client.sendRequest(.GET, "/consultations/\(path)/progress")
+                #expect(unavailable.status == .notFound)
+            }
+            let fragment = try await client.sendRequest(.GET, "/consultations/21000/progress")
+            #expect(fragment.status == .ok)
+            #expect(fragment.headers.first(name: .cacheControl) == "no-store")
+            #expect(fragment.headers.first(name: "X-Robots-Tag") == "noindex")
+            #expect(fragment.body.string.contains("data-pending"))
+            #expect(fragment.headers.first(name: .setCookie) == nil)
+            #expect(fragment.body.string.contains(#"aria-current="step">Selection</li>"#))
+            #expect(!fragment.body.string.contains("<form"))
+            #expect(!fragment.body.string.contains("secret query"))
             #expect(index.contains("Selected matter · Consultation No. 21000"))
             #expect(index.contains(#"class="matter">A &lt;script&gt;"#))
             #expect(index.contains(#"aria-current="step">Selection</li>"#))
@@ -487,9 +506,16 @@ extension ConsultationTests {
             decree.reference = PublishedDecree.reference(for: 21000)
             decree.title = "Concerning the selection"
             try await decree.create(on: app.db)
-            let published = try await client.sendRequest(.GET, "/consultations").body.string
+            let publishedPage = try await client.sendRequest(.GET, "/consultations")
+            let published = publishedPage.body.string
+            #expect(publishedPage.headers.first(name: "Content-Security-Policy")?.contains("connect-src") == false)
             #expect(published.contains(#"aria-current="step">Decree</li>"#))
             #expect(published.contains("Read decree MUA-DEC-21000"))
+            #expect(!published.contains("progress.js"))
+            let update = try await client.sendRequest(.GET, "/consultations/21000/progress")
+            #expect(update.body.string.contains("Read decree MUA-DEC-21000"))
+            #expect(!update.body.string.contains("case-minute"))
+            #expect(!update.body.string.contains("data-pending"))
             #expect(published.contains("href=\"/decrees/\(try decree.requireID())\""))
             #expect(published.contains(#"action="/consultations/21001/vote""#))
         }

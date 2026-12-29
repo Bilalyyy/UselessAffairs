@@ -1,5 +1,5 @@
-<div class="case-progress">
-  <p class="case-status">
+<div class="case-progress" data-case-day="#(proceedings.day)"#if(proceedings.pending): data-pending#endif>
+  <p class="case-status" role="status">
     <strong>Case status</strong>
     <span>#(proceedings.status)</span>
     #if(proceedings.decreeLink):

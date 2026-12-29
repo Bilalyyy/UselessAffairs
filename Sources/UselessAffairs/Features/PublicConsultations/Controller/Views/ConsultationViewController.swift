@@ -8,6 +8,23 @@ struct ConsultationViewController: RouteCollection, Sendable {
     func boot(routes: any RoutesBuilder) throws {
         routes.get("consultations", use: page)
         routes.get("consultations", ":day", use: page)
+        routes.get("consultations", ":day", "progress", use: progress)
+    }
+
+    private struct Fragment: Encodable {
+        let proceedings: CaseProgressViewModel
+    }
+
+    private func progress(_ request: Request) async throws -> Response {
+        guard let day = request.parameters.get("day", as: Int.self),
+              let status = try await cases.status(for: day, at: Date().timeIntervalSince1970)
+        else { throw Abort(.notFound) }
+        let fragment = Fragment(proceedings: CaseProgressViewModel(status, day: day))
+        let response = try await request.renderPage("PublicConsultations/progress", fragment)
+        response.headers.replaceOrAdd(name: .cacheControl, value: "no-store")
+        // Only the complete consultation report belongs in search results.
+        response.headers.replaceOrAdd(name: "X-Robots-Tag", value: "noindex")
+        return response
     }
 
     private func page(_ request: Request) async throws -> Response {
@@ -46,7 +63,12 @@ struct ConsultationViewController: RouteCollection, Sendable {
             poll: snapshot?.poll, now: now, token: identity?.token, voted: voted, archive: archive,
             status: status, featured: featured
         )
-        let response = try await request.renderPage("PublicConsultations/index", model, allowing: .forms)
+        let response: Response
+        if model.proceedings?.pending == true {
+            response = try await request.renderPage("PublicConsultations/index", model, allowing: .forms, .localRequests)
+        } else {
+            response = try await request.renderPage("PublicConsultations/index", model, allowing: .forms)
+        }
         response.headers.replaceOrAdd(name: .cacheControl, value: "private, no-store")
         // Lax preserves the credential on top-level links from other sites.
         // The POST also requires a signed form token and checks Fetch Metadata.

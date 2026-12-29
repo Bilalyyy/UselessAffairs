@@ -14,12 +14,15 @@ struct CaseProgressViewModel: Encodable {
     }
 
     let status: String
+    let day: Int
+    let pending: Bool
     let steps: [Step]
     let note: String?
     let decreeLink: String?
     let decreeReference: String?
 
     init(_ state: ConsultationCaseStatus, day: Int, alternate: Bool = Bool.random()) {
+        self.day = day
         let milestone: Milestone
         switch state {
         case .awaitingReferral:
@@ -38,6 +41,7 @@ struct CaseProgressViewModel: Encodable {
             note = nil
         }
         steps = Milestone.allCases.map { Step(label: $0.rawValue, current: $0 == milestone) }
+        pending = milestone != .decree
         if case .published(let id) = state {
             decreeLink = PublicRecordPath.decree(id)
             decreeReference = PublishedDecree.reference(for: day)

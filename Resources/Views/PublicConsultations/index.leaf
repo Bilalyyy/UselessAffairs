@@ -5,6 +5,9 @@
     <link rel="stylesheet" href="/assets/consultations/ballot.css">
     #if(proceedings):
       <link rel="stylesheet" href="/assets/consultations/progress.css">
+      #if(proceedings.pending):
+        <script defer src="/assets/consultations/progress.js"></script>
+      #endif
     #endif
   #endexport
   #export("content"):

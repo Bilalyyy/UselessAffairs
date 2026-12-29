@@ -8,6 +8,10 @@ struct FluentConsultationCaseReader: ConsultationCaseReader {
         // Publication and queue removal commit together. Use one snapshot so
         // a concurrent publication cannot leave the report between states.
         try await sqliteTransaction(on: database) { db in
+            // The progress endpoint can be requested directly. A schedule also
+            // exists for open polls, which have no public case yet.
+            guard let ballot = try await ConsultationRecord.query(on: db)
+                .field(\.$poll).filter(\.$id == day).first(), ballot.poll.closes <= time else { return nil }
             if let entry = try await PublishedDecreeRecord.query(on: db)
                 .field(\.$id).filter(\.$reference == PublishedDecree.reference(for: day)).first() {
                 return .published(publicationID: try entry.requireID())
@@ -46,7 +50,9 @@ struct FluentConsultationCaseReader: ConsultationCaseReader {
         switch incident.cause {
         case "repeatedQuery": return .duplicateSearch
         case "http_429": return .rateLimit
-        case "invalidToolCall": return .proceduralReview
+        case "invalidToolCall", "invalidReason", "invalidSummary", "emptyReason", "reasonTooLong",
+             "reasonContainsURL", "reasonContainsControls", "repeatedSummary", "repeatedArgument":
+            return .proceduralReview
         case "modelBudgetExceeded":
             // A case limit does not replenish overnight. Verify today's shared ledger.
             let period = BudgetPeriod(Date(timeIntervalSince1970: time))

@@ -6,6 +6,7 @@ extension Request {
     enum PageCapability {
         case images
         case forms
+        case localRequests
     }
 
     func renderPage(
@@ -19,6 +20,7 @@ extension Request {
             capabilities.contains(.forms) ? "form-action 'self'" : "form-action 'none'"
         ]
         if capabilities.contains(.images) { policy.append("img-src 'self'") }
+        if capabilities.contains(.localRequests) { policy.append("connect-src 'self'") }
         response.headers.replaceOrAdd(name: "Content-Security-Policy", value: policy.joined(separator: "; "))
         response.headers.replaceOrAdd(name: "X-Content-Type-Options", value: "nosniff")
         return response
