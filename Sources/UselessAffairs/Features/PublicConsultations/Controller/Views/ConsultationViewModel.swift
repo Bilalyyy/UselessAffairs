@@ -18,9 +18,7 @@ struct ConsultationViewModel: Encodable {
     let openedOn: String?
     let closedOn: String?
     let deadline: String?
-    let caseStatus: String?
-    let decreeLink: String?
-    let decreeReference: String?
+    let proceedings: CaseProgressViewModel?
     let seconds: Int?
     let rejected: Int?
     let token: String?
@@ -92,21 +90,10 @@ struct ConsultationViewModel: Encodable {
         } else {
             recommendation = nil
         }
-        let disposition = report == nil ? nil : status
-        caseStatus = switch disposition {
-        case .awaitingReferral: "Awaiting referral to the Directorate of Investigations"
-        case .underExamination: "Under examination by the Directorate of Investigations"
-        case .pending: "Examination adjourned pending the next sitting"
-        case .published: "Decree published"
-        case nil: nil
-        }
-        if case .published(let id) = disposition, let day {
-            let reference = PublishedDecree.reference(for: day)
-            decreeReference = reference
-            decreeLink = PublicRecordPath.decree(id)
+        if report != nil, let status, let day {
+            proceedings = CaseProgressViewModel(status, day: day)
         } else {
-            decreeReference = nil
-            decreeLink = nil
+            proceedings = nil
         }
         reason = report?.reason
         accepted = report?.accepted

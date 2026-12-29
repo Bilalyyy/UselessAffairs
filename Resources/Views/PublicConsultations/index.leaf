@@ -16,14 +16,8 @@
           #if(recommendation):
             <p>Prior ministerial recommendation — #(recommendation)</p>
           #endif
-          #if(caseStatus):
-            <p class="case-status">
-              <strong>Case status</strong>
-              <span>#(caseStatus)</span>
-              #if(decreeLink):
-                <a href="#(decreeLink)">Read decree #(decreeReference)</a>
-              #endif
-            </p>
+          #if(proceedings):
+            #extend("PublicConsultations/progress")
           #endif
         </section>
         <p class="dates">

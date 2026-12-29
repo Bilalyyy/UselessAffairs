@@ -214,6 +214,7 @@ struct ConsultationTests {
             #expect(html.contains("Closing time ·"))
             #expect(html.contains("data-seconds="))
             #expect(!html.contains("Case status"))
+            #expect(!html.contains("case-track"))
             #expect(!html.contains("Prior ministerial recommendation"))
             #expect(html.components(separatedBy: "type=\"radio\"").count == 4)
             #expect(html.contains("href=\"/legal#cookies\""))
@@ -266,6 +267,7 @@ struct ConsultationTests {
             let client = try app.testing()
             let queued = try await client.sendRequest(.GET, "/consultations")
             #expect(queued.body.string.contains("Awaiting referral"))
+            #expect(queued.body.string.contains(#"aria-current="step">Selection</li>"#))
             #expect(!queued.body.string.contains("Prior ministerial recommendation"))
             #expect(queued.body.string.contains("Opened ·"))
             #expect(queued.body.string.contains(">1970-01-01 00:02</time> (UTC)"))
@@ -280,6 +282,7 @@ struct ConsultationTests {
             try await record.create(on: app.db)
             let active = try await client.sendRequest(.GET, "/consultations/21000")
             #expect(active.body.string.contains("Under examination by the Directorate"))
+            #expect(active.body.string.contains(#"aria-current="step">Referral</li>"#))
             #expect(!active.body.string.contains("private lease"))
             #expect(!active.body.string.contains(record.snapshot.question))
             #expect(!active.body.string.contains("Read decree"))
@@ -298,6 +301,77 @@ struct ConsultationTests {
             #expect(historical.status == .ok)
             #expect(historical.body.string.contains("Official count"))
             #expect(!historical.body.string.contains("Case status"))
+            #expect(!historical.body.string.contains("case-track"))
+        }
+    }
+
+    private func referredCase(on db: any Database, day: Int, now: Double) async throws -> InvestigationRecord {
+        try await seed(db, day: day)
+        let store = FluentConsultations(database: db, now: { now - 150 })
+        _ = try await store.open(day: day, policy: .init(duration: "60"))
+        let record = InvestigationRecord()
+        record.id = Investigation.id(forConsultation: day)
+        record.snapshot = .sample
+        record.progress = .pending
+        record.leaseToken = ""
+        record.leaseUntil = 0
+        try await record.create(on: db)
+        return record
+    }
+
+    @Test func aPauseUsesOnlyTheLatestUnresolvedIncidentForThisCase() async throws {
+        try await withApp(configure: prepare) { app in
+            let day = 21000
+            let now = Date().timeIntervalSince1970
+            let record = try await referredCase(on: app.db, day: day, now: now)
+            let id = try record.requireID()
+            let reader = FluentConsultationCaseReader(database: app.db)
+            let log = FluentInvestigationDiagnostics(database: app.db)
+            try await updateBudget(on: app.db, timestamp: now - 80, .editorialCall(day: day))
+            #expect(try await reader.status(for: day, at: now) == .referred(lastActivity: nil, pause: .nextSitting))
+            try await updateBudget(on: app.db, timestamp: now - 70, .investigate(id: id, resource: .deliberation))
+            await log.record(.init(stage: .validation, day: day, evidenceIssue: .repeatedQuery), error: InvestigationError.invalidPlan)
+            await log.record(.init(stage: .quota, day: day + 1), error: ConnectorError.gatewayStatus(429))
+            #expect(try await reader.status(for: day, at: now + 5) == .referred(lastActivity: .deliberation, pause: .duplicateSearch))
+            let html = try await app.testing().sendRequest(.GET, "/consultations/21000").body.string
+            #expect(html.contains(#"aria-current="step">Inquiry</li>"#))
+            #expect(html.contains("case-minute"))
+            #expect(!html.contains("repeatedQuery"))
+            #expect(!html.contains("secret query"))
+            #expect(!html.contains("invalidPlan"))
+
+            await log.record(.init(stage: .quota, day: day), error: ConnectorError.gatewayStatus(429))
+            #expect(try await reader.status(for: day, at: now + 5) == .referred(lastActivity: .deliberation, pause: .rateLimit))
+            record.leaseUntil = now + 60
+            try await record.update(on: app.db)
+            #expect(try await reader.status(for: day, at: now + 5) == .referred(lastActivity: .deliberation, pause: nil))
+            try await updateBudget(on: app.db, timestamp: now + 10, .investigate(id: id, resource: .deliberation))
+            #expect(try await reader.status(for: day, at: now + 61) == .referred(lastActivity: .deliberation, pause: .nextSitting))
+        }
+    }
+
+    @Test func theTreasuryConvoyRequiresAConfirmedDailyLimit() async throws {
+        try await withApp(configure: prepare) { app in
+            let day = 21000
+            _ = try await referredCase(on: app.db, day: day, now: Date().timeIntervalSince1970)
+            let reader = FluentConsultationCaseReader(database: app.db)
+            let log = FluentInvestigationDiagnostics(database: app.db)
+            await log.record(.init(stage: .reservation, day: day), error: InvestigationError.modelBudgetExceeded)
+            let at = Date()
+            let pending = ConsultationCaseStatus.referred(lastActivity: nil, pause: .nextSitting)
+            #expect(try await reader.status(for: day, at: at.timeIntervalSince1970) == pending)
+            let period = BudgetPeriod(at)
+            let budget = ResearchBudgetRecord()
+            budget.id = period.month
+            budget.ledger = ResearchBudget(day: period.day, modelCallsToday: ResearchBudget.dailyModelCalls)
+            try await budget.create(on: app.db)
+            let status = try #require(try await reader.status(for: day, at: at.timeIntervalSince1970))
+            #expect(status == .referred(lastActivity: nil, pause: .dailyAllowance))
+            for alternate in [true, false] {
+                let view = CaseProgressViewModel(status, day: day, alternate: alternate)
+                #expect(view.note?.contains("midnight UTC") == true)
+            }
+            #expect(try await reader.status(for: day, at: at.timeIntervalSince1970 + 86_400) == pending)
         }
     }
 

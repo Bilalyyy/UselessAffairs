@@ -131,7 +131,9 @@ The `consult` command reads a completed editorial edition and freezes its candid
 
 The voting window is half-open. The server samples time inside each write transaction, including retries. Only valid submissions before the deadline can change counts. No background timer is needed. After closure the report is a deterministic projection of the frozen totals. A late wake cannot reopen the poll. The browser countdown is informational.
 
-The public report shows UTC dates and times to the minute and includes the prior recommendation only when it differs from the winning matter. After closure, a read-only snapshot checks the decree register, the referral queue and the investigation lease. A live lease indicates active examination. Between attempts, the report shows that proceedings are pending. Once published, the report links directly to the decree, even after it moves off the first register page.
+The public report shows UTC dates and times to the minute and includes the prior recommendation only when it differs from the winning matter. After closure, a read-only snapshot marks selection, referral, inquiry and publication. A case record confirms referral. Only Treasury entries for the investigation itself count as inquiry activity. A live lease indicates active examination. Once published, the report links directly to the decree, even after it moves off the first register page.
+
+Between attempts, the report may show a prepared notice matching the latest unresolved incident in the current sitting. Daily exhaustion requires confirmation from the current UTC ledger. The view receives only public categories. Refreshing it never invokes a model or advances the case.
 
 Each consultation uses an independent random signing key persisted privately in SQLite. The browser receives an HTTP-only, SameSite Lax cookie, also Secure and host-prefixed outside development and tests. Form tokens and participation markers use separate HMAC contexts. No candidate is attached to an individual marker. SQLite atomically inserts the unique marker and updates aggregates. A repeated marker increments the duplicate counter without changing the vote. Invalid choices do not spend voting rights.
 
@@ -257,7 +259,9 @@ The shared daily remainder is `max(0, floor((balance + spentToday) / daysLeftInc
 
 The SQLite transaction that appends a query also rechecks and debits the shared ledger. Concurrent workers may observe the same estimate, but only one can reserve the last credit. No network call runs inside a transaction. The migration adds `research_budgets` without changing prior cases. Back up the database before upgrading. A rollback drops this table, so restore the matching ledger before resuming research in the same month.
 
-All metered planner attempts share a local ceiling of 45 per UTC day. This leaves headroom under the [OpenRouter free model limit](https://openrouter.ai/docs/api_reference/limits). Upstream rate limits still apply. Only web-enabled cases allow 27 full reservations of 16,384 tokens each (442,368 total). Actual token usage settles after successful calls. Web requests are bounded to 14,080 bytes and 1,536 output tokens. Preserve all source IDs, shorten excerpts as needed and send only the last four queries. The full journal still guards against repeated queries.
+All metered planner attempts share a local ceiling of 45 per UTC day. This leaves headroom under the [OpenRouter free model limit](https://openrouter.ai/docs/api_reference/limits). Upstream rate limits still apply. Only web-enabled cases allow 27 full reservations of 16,384 tokens each (442,368 total). Actual token usage settles after successful calls. Web requests are bounded to 14,080 bytes and 1,536 output tokens.
+
+Whenever search is offered, the planner sees every query checked by the duplicate guard, including any inconclusive screening query. The adapter preserves all source IDs and shortens excerpts as needed. If the history still cannot fit, it prepares a final review locally using only already eligible decisions. It validates the response against that narrower set of tools. This requires no additional provider call.
 
 ## Office of Public Communications
 

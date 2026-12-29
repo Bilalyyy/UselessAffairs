@@ -181,6 +181,8 @@ struct DailyCycleTests {
             #expect(directory.status == .ok)
             let report = try await app.testing().sendRequest(.GET, "/consultations/\(day)")
             #expect(report.body.string.contains("Decree published"))
+            #expect(report.body.string.contains(#"aria-current="step">Decree</li>"#))
+            #expect(!report.body.string.contains("case-minute"))
             #expect(report.body.string.contains("href=\"/decrees/\(publicationID)\""))
             #expect(!report.body.string.contains("Examination adjourned pending the next sitting"))
             #expect(html.contains("href=\"/decrees/\(publicationID)\""))

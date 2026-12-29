@@ -2,9 +2,13 @@
 /// between sittings. Only a public register entry can certify publication.
 enum ConsultationCaseStatus: Sendable, Equatable {
     case awaitingReferral
-    case underExamination
-    case pending
+    case referred(lastActivity: TreasuryResource?, pause: Pause?)
     case published(publicationID: Int)
+
+    // Only public categories cross the boundary. A retry is not necessarily a budget issue.
+    enum Pause: Sendable, Equatable {
+        case nextSitting, dailyAllowance, rateLimit, duplicateSearch, proceduralReview
+    }
 }
 
 protocol ConsultationCaseReader: Sendable {

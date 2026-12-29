@@ -1,0 +1,17 @@
+<div class="case-progress">
+  <p class="case-status">
+    <strong>Case status</strong>
+    <span>#(proceedings.status)</span>
+    #if(proceedings.decreeLink):
+      <a href="#(proceedings.decreeLink)">Read decree #(proceedings.decreeReference)</a>
+    #endif
+  </p>
+  <ol class="case-track" aria-label="Case progress">
+    #for(step in proceedings.steps):
+      <li#if(step.current): aria-current="step"#endif>#(step.label)</li>
+    #endfor
+  </ol>
+  #if(proceedings.note):
+    <p class="case-minute">#(proceedings.note)</p>
+  #endif
+</div>

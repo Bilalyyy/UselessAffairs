@@ -2,6 +2,7 @@ import Fluent
 
 final class ConsultationSchedule: Model, @unchecked Sendable {
     static let schema = "consultation_schedule"
+    static let retryDelay: Double = 300
     @ID(custom: "day", generatedBy: .user) var id: Int?
     @Field(key: "next_attempt") var nextAttempt: Double
     init() {}

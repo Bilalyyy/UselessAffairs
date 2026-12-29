@@ -24,7 +24,7 @@ struct FluentWinningCaseQueue: WinningCaseQueue {
             let day = try entry.requireID()
             // Defer this job before provider access. A failed run cannot starve
             // later ballots. The investigation lease protects long-running work.
-            entry.nextAttempt = timestamp + 300
+            entry.nextAttempt = timestamp + ConsultationSchedule.retryDelay
             try await entry.update(on: db)
             return day
         }
