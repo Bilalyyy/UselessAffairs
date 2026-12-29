@@ -70,7 +70,13 @@ struct OpenRouterResponse: Decodable {
         let usage = call.usage
         if action == .searchWeb || action == .citeSources || (action == .withhold && plan.usesWebResearch) {
             let data = Data(call.arguments.utf8)
-            guard data.count <= (action == .searchWeb ? 2_048 : 8_192),
+            // Allow multibyte text in both arguments and both explanatory paragraphs.
+            let byteLimit = switch action {
+            case .searchWeb: 2_048
+            case .citeSources where plan.isDebate: 16_384
+            default: 8_192
+            }
+            guard data.count <= byteLimit,
                   let fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
                 throw ConnectorError.invalidToolCall
             }

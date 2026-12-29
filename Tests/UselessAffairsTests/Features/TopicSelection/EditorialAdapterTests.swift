@@ -33,7 +33,7 @@ struct EditorialAdapterTests {
         return try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
     }
 
-    @Test func generationOnlyAsksForEightStrings() async throws {
+    @Test func generationAsksForEightPlainQuestions() async throws {
         let titles = (1...8).map { "Can an umbrella retire after \($0) storms?" }
         let data = try JSONEncoder().encode(["items": titles.map { " \($0)\n" }])
         let generator = try desk(model: "nvidia/nemotron-3.5-super-vl:free",
@@ -58,6 +58,37 @@ struct EditorialAdapterTests {
         for topic in topics {
             try topic.validate()
             #expect(topic.debate == nil && topic.query.isEmpty)
+        }
+    }
+
+    @Test(arguments: [1, 8])
+    func settingsGuideThePromptWithoutBecomingOutputItems(count: Int) async throws {
+        let generator = try desk(arguments: #"{"items":["Is a seat vacant while occupied by a coat?"]}"#) { request in
+            let body = try await Self.body(request)
+            let tools = try #require(body["tools"] as? [[String: Any]])
+            let function = try #require(tools.first?["function"] as? [String: Any])
+            let prompt = try #require(function["description"] as? String)
+            let line = try #require(prompt.split(separator: "\n").first { $0.contains("settings: ") })
+            let settings = try #require(line.dropLast().split(separator: ": ").last).split(separator: ", ")
+            #expect(settings.count == count)
+            #expect(Set(settings).count == count)
+            #expect(prompt.contains("Omit setting labels"))
+        }
+        #expect(try await generator.propose(count: count).count == 1)
+        await #expect(throws: EditorialError.invalidOutput) { try await generator.propose(count: -1) }
+    }
+
+    @Test func onlyExactInterleavedSettingLabelsCanBeRemoved() throws {
+        let settings = ["in a shop", "on holiday"]
+        let questions = ["Is change a refund?", "Can a suitcase take leave?"]
+        let rows = [settings[0], questions[0], settings[1], questions[1]]
+        #expect(try OpenRouterEditorialDesk.questions(from: rows, settings: settings) == questions)
+        #expect(try OpenRouterEditorialDesk.questions(from: rows, settings: settings + ["at home"]) == questions)
+        #expect(try OpenRouterEditorialDesk.questions(from: rows, settings: settings + ["at home", "outdoors"]) == questions)
+        for extra in [questions + ["A third?"], questions + questions, Array(rows.reversed())] {
+            #expect(throws: ConnectorError.invalidToolCall) {
+                try OpenRouterEditorialDesk.questions(from: extra, settings: settings)
+            }
         }
     }
 
@@ -139,14 +170,17 @@ struct EditorialAdapterTests {
         }
     }
 
-    @Test func generatorReceivesOnlyTheTargetAndSalvagesIndependentQuestions() async throws {
+    @Test func generatorReceivesDistinctSettingsWithoutHistoryAndSalvagesIndependentQuestions() async throws {
         let generator = try desk(arguments: """
         {"items":["Should umbrellas retire?",null,{"question":"Injected"},"Can a clock be late?","Is a hole vacant?"]}
         """) { request in
             let body = try await Self.body(request)
             let messages = try #require(body["messages"] as? [[String: String]])
             #expect(messages.map { $0["role"] } == ["system", "user"])
-            #expect(messages.last?["content"] == #"{"count":8}"#)
+            let input = try #require(messages.last?["content"])
+            let payload = try #require(try JSONSerialization.jsonObject(with: Data(input.utf8)) as? [String: Any])
+            #expect(Set(payload.keys) == ["count"])
+            #expect(payload["count"] as? Int == 8)
         }
         let proposals = try await generator.propose(count: 8)
         #expect(proposals.map(\.question) == ["Should umbrellas retire?", "Can a clock be late?", "Is a hole vacant?"])

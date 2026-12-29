@@ -60,6 +60,22 @@ struct InvestigationDiagnosticsTests {
         }
     }
 
+    @Test func decreeLengthIsIndependentOfFactualSummariesAndExplanations() {
+        let progress = InvestigationProgress.pending
+        func issue(_ order: String) -> InvestigationProgress.EvidenceIssue? {
+            let finding = WebFinding(summary: order, citations: [], reason: "A duty can end.",
+                                     position: .thesis, reply: "Time may continue alone.")
+            return progress.evidenceIssue(for: .cited(finding), requiresInquiry: true)
+        }
+        let order = String(repeating: "時", count: 640)
+        #expect(issue(order) == nil)
+        #expect(issue(order + "a") == .invalidSummary)
+        #expect(issue("   ") == .invalidSummary)
+        #expect(issue("See https://example.org") == .invalidSummary)
+        #expect(WebFinding.validSummary(String(repeating: "a", count: 240), forDecree: false))
+        #expect(!WebFinding.validSummary(String(repeating: "a", count: 241), forDecree: false))
+    }
+
     @Test func reasonsDistinguishFormattingLengthAndContentFailuresWithoutLoggingTheText() {
         let progress = InvestigationProgress(steps: [
             .requested("evidence"), .received(.init(retrievedAt: Date(), sources: [
@@ -74,12 +90,32 @@ struct InvestigationDiagnosticsTests {
         let limit = String(repeating: "é", count: WebFinding.reasonLimit)
         #expect(issue(limit) == nil)
         #expect(issue(limit + "a") == .reasonTooLong)
+        #expect(issue("Distinct.", reply: limit) == nil)
+        #expect(issue("Distinct.", reply: limit + "a") == .replyTooLong)
         #expect(issue("  ") == .emptyReason)
         #expect(issue("Secret\u{0}text") == .reasonContainsControls)
         #expect(issue("See https://example.org") == .reasonContainsURL)
         #expect(issue("Granted.") == .repeatedSummary)
         #expect(issue("Evidence.", reply: "Evidence.") == .repeatedArgument)
         #expect(issue("Evidence.", reply: "https://example.org") == .reasonContainsURL)
+    }
+
+    @Test func reorderedSearchesAreDetectedWithoutInvalidatingOldJournals() {
+        let first = "humming during professional conference call meeting etiquette"
+        let second = "conference call etiquette humming professional meetings"
+        let progress = InvestigationProgress(steps: [.requested(first), .received(nil)])
+        #expect(progress.repeatsResearch(second))
+        #expect(progress.repeatsResearch("Professional conference call etiquette: humming meeting"))
+        #expect(!progress.repeatsResearch("conference call etiquette humming professional meetings muted microphone"))
+        #expect(!progress.repeatsResearch("conference call etiquette humming professional meetings 2026"))
+        #expect(!progress.repeatsResearch("conference call etiquette not humming professional meetings"))
+        #expect(progress.acceptsWebEvidence(.requested(second), requiresInquiry: true))
+    }
+
+    @Test func aReversedJourneyIsANewLead() {
+        let progress = InvestigationProgress(steps: [.requested("buses from London to Oxford"), .received(nil)])
+        #expect(!progress.repeatsResearch("buses from Oxford to London"))
+        #expect(progress.evidenceIssue(for: .requested("Buses from London to Oxford?"), requiresInquiry: true) == .repeatedQuery)
     }
 
     @Test func retentionRemovesOnlyOldIncidents() async throws {

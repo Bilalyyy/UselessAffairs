@@ -8,10 +8,12 @@ struct WebResearchMission: InvestigationMission {
         if requiresInquiry {
             return """
             You are the Minister of Useless Affairs. Settle the dispute by decree in formal English.
-            Choose a side or set a different rule. Apply it to a borderline case and answer the
-            strongest objection. Make the order specific and decisive.
+            Choose a side or set a different rule. Write a concise, enforceable order in the summary field.
+            Add an exception, condition or special provision only if it sharpens the ruling.
+            Apply the rule to a borderline case and answer the strongest objection.
             Sources provide context. Cite only IDs you use. If none help, use [] and decide
-            on the arguments alone. Distinguish your rule from facts. Never invent evidence.
+            on the arguments alone. Keep the rule within the fictional Ministry’s authority.
+            Never invent evidence or present the decree as real law.
             """
         }
         return """
@@ -89,7 +91,9 @@ extension InvestigationProgress {
     enum EvidenceIssue: String, Sendable {
         case invalidQuery, repeatedQuery, invalidReceipt, invalidSummary, invalidReason
         case emptyReason, reasonTooLong, reasonContainsURL, reasonContainsControls, repeatedArgument
-        case repeatedSummary, invalidArguments, invalidPosition, missingCitation, duplicateCitation, unknownCitation
+        case repeatedSummary, invalidArguments, missingArguments, invalidArgumentText
+        case thesisTooLong, antithesisTooLong, replyTooLong
+        case invalidPosition, missingCitation, duplicateCitation, unknownCitation
     }
 
     private static func reasonIssue(_ text: String?) -> EvidenceIssue? {
@@ -110,7 +114,7 @@ extension InvestigationProgress {
     // Only the failed rule's identifier may enter the private incident log.
     func evidenceIssue(for step: InvestigationStep, investigation: Investigation) -> EvidenceIssue? {
         if let issue = evidenceIssue(for: step, requiresInquiry: investigation.isDebate) { return issue }
-        if case .cited(let finding) = step, !finding.validArguments(for: investigation) { return .invalidArguments }
+        if case .cited(let finding) = step { return finding.argumentIssue(for: investigation) }
         return nil
     }
 
@@ -128,13 +132,13 @@ extension InvestigationProgress {
         case .received(let evidence?):
             guard evidence.sources.count <= 2, evidence.sources.allSatisfy(\.isValid) else { return .invalidReceipt }
         case .cited(let finding):
-            guard WebFinding.validSummary(finding.summary) else { return .invalidSummary }
+            guard WebFinding.validSummary(finding.summary, forDecree: requiresInquiry) else { return .invalidSummary }
             if let issue = Self.reasonIssue(finding.reason) { return issue }
             guard finding.reason != finding.summary else { return .repeatedSummary }
             guard (finding.position != nil) == requiresInquiry else { return .invalidPosition }
             if let reply = finding.reply {
                 guard requiresInquiry else { return .invalidPosition }
-                if let issue = Self.reasonIssue(reply) { return issue }
+                if let issue = Self.reasonIssue(reply) { return issue == .reasonTooLong ? .replyTooLong : issue }
                 guard reply != finding.reason, reply != finding.summary else { return .repeatedArgument }
             }
             let ids = finding.citations
@@ -158,6 +162,33 @@ extension InvestigationProgress {
         default: break
         }
         return nil
+    }
+
+    // Only new proposals are subject to this heuristic. Earlier journals may
+    // contain reordered searches and must still replay through publication.
+    func repeatsResearch(_ query: String) -> Bool {
+        let terms = Self.searchTerms(query)
+        // In a directional query, reversing two names can reverse the question.
+        // Leave these to the order-sensitive check used for journal replay.
+        guard terms.count >= 4, terms.isDisjoint(with: Self.orderSensitiveTerms) else { return false }
+        return priorQueries.contains { Self.searchTerms($0) == terms }
+    }
+
+    private static let orderSensitiveTerms: Set<Substring> = [
+        "from", "to", "into", "before", "after", "above", "below", "over", "under", "than", "against"
+    ]
+
+    private static func searchTerms(_ query: String) -> Set<Substring> {
+        let words = query.lowercased().split { $0.isWhitespace || $0.isPunctuation }
+        return Set(words.compactMap { word in
+            if ["a", "an", "the", "during"].contains(word) { return nil }
+            // Treat simple English plural variants alike, preserving numbers and negations.
+            if word.count > 4, word.hasSuffix("s"), !word.hasSuffix("ss"),
+               !word.hasSuffix("us"), !word.hasSuffix("is"), word.allSatisfy(\.isLetter) {
+                return word.dropLast()
+            }
+            return word
+        })
     }
 
     private static func queryKey(_ text: String, forDebate: Bool) -> String {

@@ -453,6 +453,19 @@ extension OpenRouterPlannerTests {
         let schema = try #require(fn["parameters"] as? [String: Any])
         let required = try #require(schema["required"] as? [String])
         #expect(required.contains("thesis") && required.contains("antithesis"))
+        let fields = try #require(schema["properties"] as? [String: [String: Any]])
+        #expect(fields["reason"]?["maxLength"] as? Int == 1000)
+        #expect(fields["reply"]?["maxLength"] as? Int == 1000)
+        #expect(fields["summary"]?["maxLength"] as? Int == 640)
+        #expect(fields["thesis"]?["maxLength"] as? Int == 480)
+        #expect(fields["antithesis"]?["maxLength"] as? Int == 480)
+        let messages = try #require(payload["messages"] as? [[String: String]])
+        let instructions = try #require(messages.first?["content"])
+        #expect(instructions.contains("640 characters"))
+        #expect(instructions.contains("concise, enforceable order"))
+        #expect(instructions.contains("special provision only if"))
+        #expect(instructions.contains("fictional Ministry"))
+        #expect(instructions.contains("real law"))
         let arguments = """
         {"summary":"Retirement is granted.","reason":"A duty can end.","reply":"Time may continue alone.",
          "position":"thesis","citations":[],"thesis":"The hours are long.","antithesis":"Time never rests."}
@@ -464,21 +477,56 @@ extension OpenRouterPlannerTests {
             progress.canAdvance(to: InvestigationProgress(steps: progress.steps + [.cited(finding)]), for: seed)
         }
         #expect(valid(finding))
+        let original = finding
+        finding.antithesis = String(repeating: "A", count: 481)
+        #expect(progress.evidenceIssue(for: .cited(finding), investigation: seed) == .antithesisTooLong)
+        finding = original
+        finding.thesis = String(repeating: "é", count: 480)
+        #expect(valid(finding))
+        finding.thesis = String(repeating: "é", count: 481)
+        #expect(progress.evidenceIssue(for: .cited(finding), investigation: seed) == .thesisTooLong)
         finding.thesis = finding.antithesis
+        #expect(progress.evidenceIssue(for: .cited(finding), investigation: seed) == .repeatedArgument)
         #expect(!valid(finding))
         finding.thesis = "TIME never rests!"
         #expect(!valid(finding))
         finding.thesis = "May clocks retire."
         #expect(!valid(finding))
         finding.thesis = "See https://example.org"
+        #expect(progress.evidenceIssue(for: .cited(finding), investigation: seed) == .invalidArgumentText)
         #expect(!valid(finding))
         finding.thesis = nil
+        #expect(progress.evidenceIssue(for: .cited(finding), investigation: seed) == .missingArguments)
         #expect(!valid(finding))
         let incomplete = arguments.replacingOccurrences(of: #","thesis":"The hours are long.""#, with: "")
         let bad = try Self.response(action: "issueDecree", arguments: incomplete)
         #expect(throws: ConnectorError.invalidToolCall) {
             try OpenRouterResponse.decision(from: bad, plan: plan, allowance: adapter.maximumUsagePerCall)
         }
+    }
+
+    @Test func aFullMultibyteDecreeSurvivesTheToolEnvelopeAndJournalValidation() throws {
+        var seed = try QuestionSnapshot.make(question: "May clocks retire?", observations: [])
+        seed.webEnabled = true
+        seed.ballotOnly = true
+        let assessment = QuestionAssessment(verdict: .admit, reason: "Filed.", tools: [.searchWeb],
+                                            evidenceGap: .unsearched)
+        let progress = InvestigationProgress(steps: [.assessed(assessment, hasObservations: false)])
+        let plan = InvestigationPlan(seed, progress: progress, budget: budget())
+        let finding = WebFinding(
+            summary: String(repeating: "時", count: 640), citations: [],
+            reason: String(repeating: "分", count: 1000), position: .thesis,
+            reply: String(repeating: "秒", count: 1000),
+            thesis: String(repeating: "朝", count: 480), antithesis: String(repeating: "夜", count: 480)
+        )
+        let arguments = String(decoding: try JSONEncoder().encode(finding), as: UTF8.self)
+        let response = try Self.response(action: "issueDecree", arguments: arguments)
+        let decision = try OpenRouterResponse.decision(
+            from: response, plan: plan, allowance: OpenRouterPlanner.researchAllowance
+        )
+        let decoded = try #require(decision.finding)
+        #expect(decoded == finding)
+        #expect(progress.evidenceIssue(for: .cited(decoded), investigation: seed) == nil)
     }
 
     @Test func anUncitedDecreeIsAvailableWithoutOfferingAbstentionOrInventingSourceIDs() throws {
@@ -606,7 +654,7 @@ extension OpenRouterPlannerTests {
         #expect(text.contains("reply"))
         #expect(text.contains("issueDecree"))
         #expect(text.contains("\"maxLength\":\(WebFinding.reasonLimit)"))
-        let longReason = String(repeating: "Ground stations found no loss of altitude. ", count: 7)
+        let longReason = String(repeating: "Ground stations found no loss of altitude. ", count: 20)
         let evidence = try JSONSerialization.data(withJSONObject: [
             "summary": "Hats are permitted.", "position": "thesis", "citations": [2, 1],
             "reason": "  \(longReason)\n\tA brim was observed. ",

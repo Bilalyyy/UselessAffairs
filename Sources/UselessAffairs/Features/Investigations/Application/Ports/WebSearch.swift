@@ -29,8 +29,10 @@ struct SearchSource: Codable, Equatable, Sendable {
 }
 
 struct WebFinding: Codable, Equatable, Sendable {
-    static let summaryLimit = 240
-    static let reasonLimit = 640
+    static func summaryLimit(forDecree: Bool) -> Int { forDecree ? 640 : 240 }
+    static let argumentLimit = 480
+    static let reasonTarget = 640
+    static let reasonLimit = 1_000
 
     let summary: String
     let citations: [Int]
@@ -49,22 +51,31 @@ struct WebFinding: Codable, Equatable, Sendable {
         return Debate(thesis: thesis, antithesis: antithesis)
     }
 
-    func validArguments(for investigation: Investigation) -> Bool {
-        guard investigation.ballotOnly == true else { return thesis == nil && antithesis == nil }
-        guard let arguments, let reason, let reply else { return false }
+    func argumentIssue(for investigation: Investigation) -> InvestigationProgress.EvidenceIssue? {
+        guard investigation.ballotOnly == true else {
+            return thesis == nil && antithesis == nil ? nil : .invalidArguments
+        }
+        guard let arguments, let reason, let reply else { return .missingArguments }
+        if arguments.thesis.unicodeScalars.count > Self.argumentLimit { return .thesisTooLong }
+        if arguments.antithesis.unicodeScalars.count > Self.argumentLimit { return .antithesisTooLong }
         let positions = [arguments.thesis, arguments.antithesis]
-        guard positions.allSatisfy({ Self.validSummary($0) && !$0.contains("@") }) else { return false }
-        // A punctuation change cannot turn the question into an argument,
-        // or the same argument into an opposing view.
+        guard positions.allSatisfy({
+            QuestionAssessment.isPlainText($0, maximumBytes: 4 * Self.argumentLimit)
+                && !$0.contains("://") && !$0.contains("@")
+        }) else { return .invalidArgumentText }
+        // A change in punctuation cannot turn the question into an argument.
         let texts = positions + [investigation.question, summary, reason, reply]
         let keys = texts.map { text in
             text.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: " ")
         }
-        return !keys.contains("") && Set(keys).count == keys.count
+        guard !keys.contains("") else { return .invalidArgumentText }
+        return Set(keys).count == keys.count ? nil : .repeatedArgument
     }
 
-    static func validSummary(_ text: String) -> Bool {
-        QuestionAssessment.isPlainText(text, maximumBytes: 480)
-            && text.unicodeScalars.count <= summaryLimit && !text.contains("://")
+    static func validSummary(_ text: String, forDecree: Bool) -> Bool {
+        let limit = summaryLimit(forDecree: forDecree)
+        // A decree can use the full allowance even with multibyte characters.
+        return QuestionAssessment.isPlainText(text, maximumBytes: forDecree ? 4 * limit : 480)
+            && text.unicodeScalars.count <= limit && !text.contains("://")
     }
 }

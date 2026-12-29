@@ -93,6 +93,79 @@ struct DailyCycleTests {
         }, investigate: worker, now: clock)
     }
 
+    private struct RepeatingPlanner: InvestigationPlanner {
+        static let firstQuery = "clock drift public buildings"
+        let maximumUsagePerCall = ModelUsage(tokens: 16_384, microUSD: 0)
+
+        func nextAction(for plan: InvestigationPlan, budget: InvestigationBudget) async throws -> PlannerDecision {
+            let query = plan.queries.isEmpty ? Self.firstQuery : "public building clock drift"
+            return PlannerDecision(query: query, usage: .zero)
+        }
+    }
+
+    private struct FinalReader: InvestigationPlanner {
+        let maximumUsagePerCall = ModelUsage(tokens: 16_384, microUSD: 0)
+        var invalid = false
+
+        func nextAction(for plan: InvestigationPlan, budget: InvestigationBudget) async throws -> PlannerDecision {
+            #expect(plan.choices == [.citeSources])
+            #expect(plan.facts["remainingSearches"] == 0)
+            #expect(budget.remainingToolCalls == 0)
+            #expect(plan.queries == [RepeatingPlanner.firstQuery])
+            return PlannerDecision(finding: .init(
+                summary: String(repeating: "時", count: 640), citations: [1],
+                reason: String(repeating: "é", count: invalid ? 1001 : 1000),
+                position: .antithesis, reply: String(repeating: "R", count: 641),
+                thesis: String(repeating: "T", count: 300), antithesis: "Clocks already take two breaks a day."
+            ), usage: .zero)
+        }
+    }
+
+    @Test func duplicateClosesResearchEvenWhenTheFallbackDraftIsRejected() async throws {
+        try await withApp(configure: prepare) { app in
+            let policy = try ConsultationPolicy(duration: "60")
+            _ = try await cycle(app, at: start)(policy: policy)
+            let close = start + 60
+            let queue = FluentWinningCaseQueue(database: app.db, now: { close })
+            let log = FluentInvestigationDiagnostics(database: app.db)
+            let first = RunDueInvestigation(queue: queue, diagnostics: .init(record: log.record)) { item in
+                let planner = RepeatingPlanner()
+                return try RunInvestigation(
+                    planner: planner, store: FluentInvestigationStore(database: app.db, now: { close }),
+                    limits: item.limits(modelAllowance: OpenRouterPlanner.researchAllowance, perCall: planner.maximumUsagePerCall),
+                    webSearch: Search(), fallbackPlanners: [FinalReader(invalid: true)]
+                )
+            }
+            await #expect(throws: InvestigationError.invalidPlan) { try await first() }
+            let incidents = try await InvestigationIncidentRecord.query(on: app.db).sort(\.$id).all()
+            #expect(incidents.map(\.cause) == ["repeatedQuery", "reasonTooLong"])
+            #expect(incidents.map(\.switchingModel) == [true, false])
+            #expect(try await PublishedDecreeRecord.query(on: app.db).count() == 0)
+            try await InvestigationIncidentRecord.query(on: app.db).delete()
+
+            let retry = FluentWinningCaseQueue(database: app.db, now: { close + 300 })
+            let finish = RunDueInvestigation(queue: retry) { item in
+                #expect(item.finalReviewOnly)
+                let planner = FinalReader()
+                return try RunInvestigation(
+                    planner: planner, store: FluentInvestigationStore(database: app.db, now: { close + 300 }),
+                    limits: item.limits(modelAllowance: OpenRouterPlanner.researchAllowance, perCall: planner.maximumUsagePerCall)
+                )
+            }
+            let report = try #require(try await finish())
+            #expect(report.previousStepCount == 3)
+            let ledger = try #require(try await ResearchBudgetRecord.query(on: app.db).first())
+            #expect(ledger.ledger.searchesToday == 1)
+            let decree = try #require(try await PublishedDecreeRecord.query(on: app.db).first())
+            let page = try await app.testing().sendRequest(.GET, "/decrees/\(try decree.requireID())")
+            #expect(page.status == .ok)
+            #expect(page.body.string.contains(String(repeating: "時", count: 640)))
+            #expect(page.body.string.contains(String(repeating: "é", count: 1000)))
+            #expect(page.body.string.contains(String(repeating: "R", count: 641)))
+            #expect(page.body.string.contains(String(repeating: "T", count: 300)))
+        }
+    }
+
     @Test func voteDeterminesDecreeAndNextBallotWaitsForTheDeadline() async throws {
         try await withApp(configure: prepare) { app in
             let policy = try ConsultationPolicy()

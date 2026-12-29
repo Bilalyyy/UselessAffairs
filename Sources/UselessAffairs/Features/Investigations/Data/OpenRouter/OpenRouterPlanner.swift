@@ -73,16 +73,19 @@ struct OpenRouterPlanner: InvestigationPlanner {
         if let debate = plan.debate {
             input["positions"] = ["thesis": debate.thesis, "antithesis": debate.antithesis]
         }
-        if plan.isDebate, plan.debate == nil, plan.choices.contains(.citeSources) {
-            instruction += "\nIn the decree, state the strongest case for the motion (thesis) and against it (antithesis) in one sentence each."
+        if plan.isDebate, plan.choices.contains(.citeSources) {
+            instruction += "\nKeep reason and reply distinct. Aim for at most \(WebFinding.reasonTarget) characters each."
+            if plan.debate == nil {
+                instruction += "\nGive one short argument per side (thesis and antithesis). Do not restate the question or the ruling."
+            }
         }
         if plan.choices.contains(.searchWeb) {
             if !plan.queries.isEmpty {
                 input["priorQueries"] = plan.queries
-                instruction += "\nDo not repeat priorQueries, even with different spacing or punctuation."
+                instruction += "\nDo not rephrase priorQueries."
             }
             if plan.choices.contains(.citeSources) {
-                instruction += "\nDecide now unless a specific fact could change the outcome."
+                instruction += "\nDecide now unless a missing fact could reverse the ruling."
             }
         }
         let functions = plan.choices.map { action -> [String: Any] in
@@ -144,13 +147,14 @@ struct OpenRouterPlanner: InvestigationPlanner {
             if action == .citeSources {
                 if plan.isDebate {
                     if plan.debate == nil {
-                        let argument = ["type": "string", "minLength": 1, "maxLength": WebFinding.summaryLimit] as [String: Any]
+                        let argument = ["type": "string", "minLength": 1, "maxLength": WebFinding.argumentLimit] as [String: Any]
                         fields["thesis"] = argument
                         fields["antithesis"] = argument
                     }
                     fields["position"] = ["type": "string", "enum": plan.positions.map(\.rawValue)] as [String: Any]
                 }
-                fields["summary"] = ["type": "string", "maxLength": WebFinding.summaryLimit, "minLength": 1] as [String: Any]
+                let limit = WebFinding.summaryLimit(forDecree: plan.isDebate)
+                fields["summary"] = ["type": "string", "maxLength": limit, "minLength": 1] as [String: Any]
                 if plan.sources.isEmpty {
                     fields["citations"] = ["type": "array", "items": ["type": "integer"], "maxItems": 0] as [String: Any]
                 } else {

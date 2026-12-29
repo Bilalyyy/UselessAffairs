@@ -83,7 +83,8 @@ struct RunInvestigation: Sendable {
     }
 
     private func advance(
-        from progress: InvestigationProgress, spent: ModelUsage, watchdog: InvestigationWatchdog, index: Int
+        from progress: InvestigationProgress, spent: ModelUsage, watchdog: InvestigationWatchdog,
+        index: Int, finalReviewOnly: Bool = false
     ) async throws -> (progress: InvestigationProgress, usage: ModelUsage, index: Int) {
         let session = watchdog.session
         guard session.investigation.canStart else { throw InvestigationError.noObservations }
@@ -111,7 +112,7 @@ struct RunInvestigation: Sendable {
         // Keep one full model call for evaluating any newly purchased evidence.
         let canReview = (try? reserved.reserving(allowance, within: limits.maximumModelUsage)) != nil
         var searchCredits = 0
-        if canReview, progress.assessment?.usesWeb == true, eligible.contains(.searchWeb),
+        if !finalReviewOnly, canReview, progress.assessment?.usesWeb == true, eligible.contains(.searchWeb),
            remainingTools > 0, limits.maximumSteps - progress.actions.count >= 3 {
             searchCredits = try await diagnostics.observe(.quota, step: nextStep) {
                 guard let webSearch else { throw InvestigationError.invalidPlan }
@@ -145,14 +146,15 @@ struct RunInvestigation: Sendable {
         let budget = InvestigationBudget(
             limits: limits,
             remainingExecutionDuration: ContinuousClock.now.duration(to: watchdog.deadline),
-            remainingSteps: limits.maximumSteps - progress.actions.count,
-            remainingToolCalls: remainingTools,
+            remainingSteps: finalReviewOnly ? 1 : limits.maximumSteps - progress.actions.count,
+            remainingToolCalls: finalReviewOnly ? 0 : remainingTools,
             remainingModelUsage: try limits.maximumModelUsage.subtracting(spent),
             searchCredits: searchCredits
         )
         guard budget.remainingExecutionDuration > .zero else { throw InvestigationError.executionTimedOut }
         let plan = InvestigationPlan(session.investigation, progress: progress, budget: budget,
                                      abstentionAvailable: abstentionAvailable)
+        let canIssueDecree = plan.isDebate && plan.choices.contains(.citeSources)
         let unused: ModelUsage
         let step: InvestigationStep
         let finalReview = plan.usesWebResearch && !plan.choices.contains(.searchWeb)
@@ -169,21 +171,29 @@ struct RunInvestigation: Sendable {
                 incident.evidenceIssue = issue
                 throw InvestigationError.invalidPlan
             }
+            if case .requested(let query) = step, canIssueDecree, progress.repeatsResearch(query) {
+                incident.evidenceIssue = .repeatedQuery
+                throw InvestigationError.invalidPlan
+            }
         } catch {
             incident.switchingModel = index < fallbackPlanners.count && canSwitchModel(after: error)
             await diagnostics.record(incident, error)
-            guard incident.switchingModel else {
-                if incident.evidenceIssue == .repeatedQuery, case .received = progress.steps.last {
-                    try await diagnostics.observe(.checkpoint, step: nextStep) {
-                        try await store.markBlockedSearch(step: nextStep, in: session)
-                    }
+            // A fallback may fail on a different rule. Persist the search block
+            // before handing over, and give the next reader only a decision.
+            let duplicate = incident.evidenceIssue == .repeatedQuery
+            if duplicate, case .received = progress.steps.last, canIssueDecree || !incident.switchingModel {
+                try await diagnostics.observe(.checkpoint, step: nextStep) {
+                    try await store.markBlockedSearch(step: nextStep, in: session)
                 }
-                throw error
             }
+            guard incident.switchingModel else { throw error }
             // Keep the failed reservation charged. Recompute affordability before
             // trying the next model, without executing or committing a failed tool.
             try watchdog.checkDeadline()
-            return try await advance(from: progress, spent: reserved, watchdog: watchdog, index: index + 1)
+            return try await advance(
+                from: progress, spent: reserved, watchdog: watchdog, index: index + 1,
+                finalReviewOnly: finalReviewOnly || (duplicate && canIssueDecree)
+            )
         }
         let charged = try reserved.subtracting(unused)
         if charged != reserved {

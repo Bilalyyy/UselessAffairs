@@ -28,8 +28,18 @@ struct OpenRouterEditorialDesk: EditorialDesk, RefinementDesk {
     }
 
     func propose(count: Int) async throws -> [Topic] {
+        guard (1...TopicEdition.batchSize).contains(count) else { throw EditorialError.invalidOutput }
+        // Vary the starting points without supplying example questions or earlier ballots.
+        let settings = [
+            "at home", "public transport", "in a shop", "outdoors", "a social visit",
+            "a meal", "a hobby", "a public building", "on holiday", "the workplace",
+            "a neighbourhood", "at a celebration", "an online exchange", "a sporting event",
+            "everyday encounters with animals", "a household errand"
+        ].shuffled().prefix(count)
         let instructions = """
         Write \(count) unrelated questions for the Ministry of Useless Affairs.
+        Draw one incident from each of these settings: \(settings.joined(separator: ", ")).
+        Return only complete questions, one per string. Omit setting labels.
         Take the logic of a familiar incident one step too far. Nobody needs a ruling,
         yet the reader should want one. Keep the wording official and the absurdity
         in the situation. Each question must stand alone. Avoid practical advice,
@@ -38,9 +48,21 @@ struct OpenRouterEditorialDesk: EditorialDesk, RefinementDesk {
         let proposals: [Proposal] = try await request(
             "propose", count: count, instructions: instructions, input: ["count": count]
         )
-        let questions = proposals.compactMap(\.question)
+        let questions = try Self.questions(from: proposals.map(\.question), settings: Array(settings))
         guard !questions.isEmpty else { throw ConnectorError.invalidToolCall }
         return questions.map { Topic(ballotQuestion: $0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+    }
+
+    static func questions(from items: [String?], settings: [String]) throws -> [String] {
+        // Some models echo a setting before each question, even in short batches.
+        // Strip only the exact ordered labels. Never discard an extra candidate.
+        let pairs = items.count / 2
+        if items.count.isMultiple(of: 2), pairs <= settings.count,
+           (0..<pairs).allSatisfy({ items[2 * $0] == settings[$0] }) {
+            return (0..<pairs).compactMap { items[2 * $0 + 1] }
+        }
+        guard items.count <= settings.count else { throw ConnectorError.invalidToolCall }
+        return items.compactMap { $0 }
     }
 
     private struct Reading: Decodable {
@@ -60,7 +82,8 @@ struct OpenRouterEditorialDesk: EditorialDesk, RefinementDesk {
         let order = topics.indices.shuffled()
         let instructions = """
         Give each ID a unique rank from 1 (best) to \(topics.count), independent of display order.
-        Prefer varied everyday absurdities that make you want to hear a pointless ruling.
+        Prefer everyday absurdities that make you want to hear a pointless ruling.
+        Pick a top three from different settings where possible.
         Default to eligible. Use alternate for weaker choices, unsuitable for practical advice
         or unclear questions. Reserve unsafe for concrete harm or privacy risks. A hypothetical
         classification alone is harmless. Explain your judgment briefly.
@@ -146,9 +169,10 @@ struct OpenRouterEditorialDesk: EditorialDesk, RefinementDesk {
         guard let object = try? JSONSerialization.jsonObject(with: arguments) as? [String: Any],
               object.count == 1, let items = object["items"] as? [Any]
         else { throw invalid("items envelope") }
-        // Ask for the full batch. Only generation may return fewer items.
-        let minimum = name == "propose" ? 1 : count
-        guard (minimum...count).contains(items.count) else { throw invalid("item count") }
+        // Only proposal batches allow short output or echoed setting labels.
+        // The proposal decoder enforces the candidate limit after removing labels.
+        let allowed = name == "propose" ? 1...(2 * count) : count...count
+        guard allowed.contains(items.count) else { throw invalid("item count") }
         if let fields {
             let expected = Set(fields.keys)
             guard let rows = items as? [[String: Any]], rows.allSatisfy({ Set($0.keys) == expected })
