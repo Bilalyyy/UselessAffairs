@@ -20,10 +20,10 @@ enum Screening: Codable, Sendable {
 
 extension TopicEdition {
     func screening(for id: Int) -> Screening? {
-        guard topics.indices.contains(id) else { return nil }
+        guard let topic = topic(for: id) else { return nil }
         // Recheck the sealed route before opening a poll, recalling a matter or
         // starting the inquiry. New questions never inherit a research receipt.
-        if topics[id].ballotOnly == true {
+        if topic.ballotOnly == true {
             let readings = reviews.filter { $0.id == id }
             switch admissions?[id]?.route {
             case .recall(let origin, let candidate):
@@ -98,9 +98,7 @@ struct NationalReserve: Sendable {
         // Only the original two-choice launch ballot missed the appeals procedure.
         // These submissions never stood for election and occupy no reserve seats.
         inauguralEdition = records.first { poll, edition in
-            poll.day == firstDay && poll.day == edition.day && poll.options.count == 2
-                && poll.closes > poll.opens && poll.closes <= time
-                && edition.shortlist == poll.options.map(\.id) && edition.admissions == nil
+            poll.closes <= time && Self.allowsInauguralAppeals(poll, edition: edition, firstDay: firstDay)
         }?.edition
         // A second appearance consumes the recall even before the result is known.
         // Remove those entries before applying the cap so the next runners-up move up.
@@ -133,6 +131,14 @@ struct NationalReserve: Sendable {
         entries = distinct
     }
 
+    // Only the historic two-choice public vote predates ordinary appeals.
+    // An immediate selection with voting disabled never qualified.
+    static func allowsInauguralAppeals(_ poll: Consultation, edition: TopicEdition, firstDay: Int?) -> Bool {
+        poll.day == firstDay && poll.day == edition.day && poll.options.count == 2
+            && poll.closes > poll.opens && edition.shortlist == poll.options.map(\.id)
+            && edition.admissions == nil
+    }
+
     private static func candidates(
         _ poll: Consultation, edition: TopicEdition, at time: Double, openQuestion: String?,
         refinements: [AdmissionRoute: Refinement]
@@ -144,10 +150,9 @@ struct NationalReserve: Sendable {
             if case .recall = option.admission { return nil }
             let winner = id == report.winner.id
             guard !winner || openQuestion == option.question,
-                  edition.topics.indices.contains(id),
+                  let topic = edition.topic(for: id),
                   option.admission == edition.admissions?[id]?.route,
                   let screening = edition.screening(for: id) else { return nil }
-            let topic = edition.topics[id]
             guard topic.foundingReference == option.foundingReference,
                   topic.question == option.question, topic.fictionalExhibit == option.fictionalExhibit,
                   (try? topic.validate()) != nil else { return nil }

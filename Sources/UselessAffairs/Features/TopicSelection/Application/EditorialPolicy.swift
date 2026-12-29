@@ -135,6 +135,8 @@ struct TopicReview: Codable, Sendable {
     var verdict: EditorialVerdict? = nil
     // Earlier journals did not record the grounds for a duplicate.
     var precedent: EditorialPrecedent? = nil
+    // Stable position among fresh proposals after rejected reviews are removed.
+    var stockRank: Int? = nil
 
     static func ranked(_ id: Int, _ verdict: EditorialVerdict, reason: String,
                        precedent: EditorialPrecedent? = nil) -> Self {

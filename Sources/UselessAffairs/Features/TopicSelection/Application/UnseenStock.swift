@@ -8,7 +8,8 @@ struct CandidateReference: Codable, Hashable, Sendable {
 /// questions, rejected drafts or duplicate verdicts is needed.
 struct UnseenStock: Sendable {
     static let capacity = 20
-    static let editionWindow = 20
+    // As with reserve eligibility, the last UTC date is inclusive.
+    static let retentionDays = 3
 
     struct Entry: Sendable {
         let origin: CandidateReference
@@ -27,17 +28,11 @@ struct UnseenStock: Sendable {
         var pool: [Entry] = []
         for edition in editions {
             guard let slate = edition.shortlist, slate.count == TopicEdition.ballotSize else { continue }
-            for (rank, review) in edition.reviews.dropFirst(edition.stockCount).enumerated() {
+            for (position, review) in edition.reviews.enumerated() {
                 let id = review.id
                 let origin = CandidateReference(day: edition.day, candidate: id)
-                guard !slate.contains(id), !consumed.contains(origin), edition.stockOrigin(for: id) == nil,
-                      edition.topics.indices.contains(id), edition.admissions?[id] == nil,
-                      review.verdict == .eligible || review.verdict == .alternate,
-                      (try? review.validate()) != nil else { continue }
-                let topic = edition.topics[id]
-                // Authored motions follow the Commission's own handover rules.
-                guard topic.ballotOnly == true, topic.foundingReference == nil,
-                      (try? topic.validate()) != nil, !FoundingCommission.copiesAnotherMotion(topic) else { continue }
+                guard !consumed.contains(origin), let topic = edition.unseenQuestion(for: review) else { continue }
+                let rank = edition.stockRank(of: review, at: position)
                 if review.verdict == .alternate, let decision = decisions[origin] {
                     // An alternate gets one attempt. An interrupted or rejected
                     // revision cannot enter the ballot under its original wording.
@@ -100,9 +95,8 @@ extension TopicEdition {
               Set(stockOrigins).count == stockOrigins.count else { return false }
         for id in shortlist {
             guard let origin = stockOrigin(for: id) else { continue }
-            guard topics.indices.contains(id), origin.day < day,
+            guard let topic = topic(for: id), origin.day < day,
                   polls.contains(where: { $0.day == origin.day }) else { return false }
-            let topic = topics[id]
             for poll in polls where poll.day >= origin.day {
                 if poll.options.contains(where: { topic.isNearDuplicate(of: Topic(ballotQuestion: $0.question)) }) {
                     return false

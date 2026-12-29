@@ -5,6 +5,7 @@ final class TopicRecord: Model, @unchecked Sendable {
     static let schema = "topic_editions"
     @ID(custom: "day", generatedBy: .user) var id: Int?
     @Field(key: "edition") var edition: TopicEdition
+    @OptionalField(key: "archive_stage") var archiveStage: TopicArchiveStage?
     @Field(key: "busy_until") var busyUntil: Double
     @Field(key: "slate") var slate: [Topic]
     init() {}

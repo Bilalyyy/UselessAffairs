@@ -15,7 +15,7 @@ struct WinningCase: Sendable {
         guard let report = poll.report(at: now) else { throw ConsultationError.unavailable }
         let winner = report.winner
         guard poll.day == edition.day, edition.shortlist == poll.options.map(\.id),
-              edition.topics.indices.contains(winner.id),
+              let topic = edition.topic(for: winner.id),
               edition.pendingSearch == nil,
               (0...TopicEdition.legacySearchLimit).contains(edition.searchesUsed),
               (1...TopicEdition.modelLimit).contains(edition.attempts) || (edition.attempts == 0 && edition.isStockBallot),
@@ -23,7 +23,6 @@ struct WinningCase: Sendable {
               let screening = edition.screening(for: winner.id) else {
             throw ConsultationError.invalidSlate
         }
-        let topic = edition.topics[winner.id]
         try topic.validate()
         guard topic.foundingReference == winner.foundingReference,
               topic.question == winner.question, topic.fictionalExhibit == winner.fictionalExhibit else {

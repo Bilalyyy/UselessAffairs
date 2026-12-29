@@ -81,13 +81,16 @@ struct FluentConsultations: ConsultationReader, BallotWriter, DailyBallots {
             if let previous, previous.closes > timestamp || previous.day >= day {
                 throw ConsultationError.overlapping
             }
-            if edition.stockOrigins != nil {
-                let recent = try await FluentTopicStore.recentPolls(before: day, on: db)
-                guard edition.canOpenStockDraw(after: recent) else { throw ConsultationError.invalidSlate }
+            if let origins = edition.stockOrigins {
+                // Expiry limits new draws. An already frozen slate can cross
+                // midnight, but must still clear every intervening ballot.
+                guard let first = origins.map(\.day).min() else { throw ConsultationError.invalidSlate }
+                let polls = try await ConsultationRecord.query(on: db).field(\.$poll)
+                    .filter(\.$id >= first).filter(\.$id < day).all().map(\.poll)
+                guard edition.canOpenStockDraw(after: polls) else { throw ConsultationError.invalidSlate }
             }
             let options = try ids.map { id in
-                guard edition.topics.indices.contains(id) else { throw ConsultationError.invalidSlate }
-                let topic = edition.topics[id]
+                guard let topic = edition.topic(for: id) else { throw ConsultationError.invalidSlate }
                 if topic.ballotOnly == true {
                     guard (try? topic.validate()) != nil, edition.screening(for: id) != nil else {
                         throw ConsultationError.invalidSlate
@@ -103,10 +106,9 @@ struct FluentConsultations: ConsultationReader, BallotWriter, DailyBallots {
             row.signingKey = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
             try await row.create(on: db)
             // Only a recorded consultation consumes a recall or a direct selection.
-            if record.slate != edition.slate {
-                record.slate = edition.slate
-                try await record.update(on: db)
-            }
+            record.slate = edition.slate
+            try record.compact(for: row.poll)
+            try await record.update(on: db)
             try await ConsultationSchedule.enqueue(row.poll, on: db)
             if row.poll.isOpen(at: timestamp) {
                 try await FluentCommunicationOutbox.enqueue(

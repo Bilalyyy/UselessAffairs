@@ -51,16 +51,16 @@ extension FluentTopicStore {
                 guard key == record.job.reference else { throw EditorialError.invalidOutput }
                 refinements[key] = record.stage == .adopted ? .adopted(record.job) : .unchanged
             }
-            // The first day in a rolling window is not necessarily the first poll.
-            // Once the legacy poll ages out, ordinary ballots need no extra read.
-            let firstDay: Int?
-            if polls.contains(where: { $0.options.count == 2 && $0.closes <= timestamp }) {
-                firstDay = try await ConsultationRecord.query(on: db).field(\.$id).sort(\.$id).first()?.id
-            } else {
-                firstDay = nil
-            }
+            let firstDay = try await Self.inauguralDay(for: polls, on: db)
             return NationalReserve(register, at: timestamp, firstDay: firstDay,
                                    openDebates: openDebates, refinements: refinements, forEdition: day)
         }
+    }
+
+    // The oldest poll in a rolling window need not be the inaugural one.
+    // Skip the register lookup once all historical short ballots have aged out.
+    static func inauguralDay(for polls: [Consultation], on db: any Database) async throws -> Int? {
+        guard polls.contains(where: { $0.options.count == 2 && $0.closes > $0.opens }) else { return nil }
+        return try await ConsultationRecord.query(on: db).field(\.$id).sort(\.$id).first()?.id
     }
 }

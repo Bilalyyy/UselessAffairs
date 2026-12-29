@@ -18,6 +18,9 @@ struct TopicEdition: Codable, Sendable {
     var foundingSeats: Int?
     // A reused prefix has already been reviewed in its origin edition.
     var stockOrigins: [CandidateReference]?
+    // Absent in working journals and older, unpruned editions.
+    var retainedIDs: [Int]?
+    var archivedSearchCount: Int?
     var topics: [Topic] = []
     var reviews: [TopicReview] = []
     // Historical dossiers carried scores and paid screening receipts.
@@ -42,7 +45,8 @@ struct TopicEdition: Codable, Sendable {
     static let ballotSize = 3
 
     var searchesUsed: Int {
-        checks.count + decisions.filter { checks[$0.id] == nil }.count + (pendingSearch == nil ? 0 : 1)
+        if let archivedSearchCount { return archivedSearchCount }
+        return checks.count + decisions.filter { checks[$0.id] == nil }.count + (pendingSearch == nil ? 0 : 1)
     }
 
     // Historical screening costs still count against the winner’s allowance.
@@ -63,14 +67,15 @@ struct TopicEdition: Codable, Sendable {
     }
 
     var ordinarySlate: [Int] {
-        let ids = ranking.filter { topics.indices.contains($0) && screening(for: $0) != nil }
+        let ids = ranking.filter { screening(for: $0) != nil }
         // The reader ranks a diverse slate. Founding seats affect participation
         // only. Restore reader order for ties and zero-vote recommendations.
-        let preferred = ids.filter { topics[$0].foundingReference != nil }.prefix(foundingSeats ?? 0)
+        let preferred = ids.filter { topic(for: $0)?.foundingReference != nil }.prefix(foundingSeats ?? 0)
         var chosen: [Int] = []
         for id in Array(preferred) + ids {
             guard chosen.count < Self.ballotSize else { break }
-            if !chosen.contains(where: { topics[$0].conflicts(with: topics[id]) }) { chosen.append(id) }
+            guard let candidate = topic(for: id) else { continue }
+            if !chosen.contains(where: { topic(for: $0)?.conflicts(with: candidate) == true }) { chosen.append(id) }
         }
         return ids.filter(chosen.contains)
     }
@@ -91,7 +96,7 @@ struct TopicEdition: Codable, Sendable {
 
     var next: Stage {
         let calls = Self.modelLimit - attempts
-        guard calls > 0, skippedSupplement != true else { return .finalize }
+        guard shortlist == nil, calls > 0, skippedSupplement != true else { return .finalize }
         if !hasFreshProposals { return calls >= 2 ? .propose : .finalize }
         if reviews.count < topics.count { return .review }
         if calls >= 2, supplementStarted != true, topics.count - stockCount <= Self.batchSize,
@@ -99,14 +104,14 @@ struct TopicEdition: Codable, Sendable {
         return .finalize
     }
 
-    var slate: [Topic] { (shortlist ?? []).map { topics[$0] } }
+    var slate: [Topic] { (shortlist ?? []).compactMap { topic(for: $0) } }
 
     var slateForArchive: [Topic] {
         guard let shortlist, shortlist.count == Self.ballotSize else { return [] }
         return shortlist.compactMap { id in
             if stockOrigin(for: id) != nil { return nil }
             if case .recall = admissions?[id]?.route { return nil }
-            return topics[id]
+            return topic(for: id)
         }
     }
 }

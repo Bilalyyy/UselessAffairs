@@ -8,12 +8,20 @@ struct DailyCycleCommand: AsyncCommand {
 
     let help = "Advance the scheduled ballot and process one due investigation."
     let policy: ConsultationPolicy
+    let maintainArchive: @Sendable () async throws -> Void
     let makeCycle: @Sendable (String) throws -> RunDailyCycle
 
     func run(using context: CommandContext, signature: Signature) async throws {
         guard let model = signature.model else { throw ConnectorError.freeModelRequired }
         let cycle = try makeCycle(model)
         let result = try await cycle(policy: policy)
+        // A maintenance failure must not turn a completed vote or decree into a failed run.
+        do {
+            try await maintainArchive()
+        } catch {
+            try Task.checkCancellation()
+            context.console.warning("Editorial archive maintenance deferred until the next wake.")
+        }
         if let item = result.appointment {
             context.console.print("Sitting \(item.calledIn ?? item.bookedFor) · \(item.procedure.rawValue) for decree \(item.publicationID).")
         }

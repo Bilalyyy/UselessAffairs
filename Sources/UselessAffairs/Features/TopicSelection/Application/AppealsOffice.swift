@@ -8,9 +8,10 @@ struct AppealsOffice {
         let ordinary = edition.ordinarySlate
         // Preserve the ordinary order whenever it permits a full slate. Include
         // alternatives in case the leading subject conflicts with every substitute.
-        let alternatives = edition.ranking.filter { edition.topics.indices.contains($0) && !ordinary.contains($0) && edition.screening(for: $0) != nil }
-        let direct = (ordinary + alternatives).map {
-            Candidate(id: $0, topic: edition.topics[$0], score: edition.scores[$0], admission: nil)
+        let alternatives = edition.ranking.filter { !ordinary.contains($0) && edition.screening(for: $0) != nil }
+        let direct = (ordinary + alternatives).compactMap { id -> Candidate? in
+            guard let topic = edition.topic(for: id) else { return nil }
+            return Candidate(id: id, topic: topic, score: edition.scores[id], admission: nil)
         }
         let candidates = direct + recalls(from: reserve) + appeals(in: edition)
         var selected = fill(TopicEdition.ballotSize, after: [], using: candidates[...])
@@ -54,8 +55,7 @@ struct AppealsOffice {
         let ranked = edition.reviews.compactMap { review -> Candidate? in
             let id = review.id
             guard !deferred, review.verdict == .alternate, (try? review.validate()) != nil,
-                  edition.topics.indices.contains(id) else { return nil }
-            let topic = edition.topics[id]
+                  let topic = edition.topic(for: id) else { return nil }
             guard (try? topic.validate()) != nil,
                   !policy.history.contains(where: { topic.isNearDuplicate(of: $0.topic) }) else { return nil }
             return Candidate(id: id, topic: topic, score: nil,
@@ -64,9 +64,8 @@ struct AppealsOffice {
         let archived = edition.reviews.compactMap { review -> Candidate? in
             guard review.verdict == nil else { return nil }
             let id = review.id
-            guard edition.topics.indices.contains(id), edition.shortlist?.contains(id) != true,
+            guard let topic = edition.topic(for: id), edition.shortlist?.contains(id) != true,
                   edition.screening(for: id) == nil else { return nil }
-            let topic = edition.topics[id]
             guard (try? topic.validate()) != nil,
                   let score = policy.score(topic, review: review, onAppeal: true) else { return nil }
             let searched = edition.checks[id] != nil || edition.decisions.contains { $0.id == id }

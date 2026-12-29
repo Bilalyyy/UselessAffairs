@@ -88,7 +88,8 @@ func registerDailyCommands(
     }
     let refinements = FluentRefinementStore(database: app.db)
     let agenda = FluentSessionAgenda(database: app.db)
-    let cycle = DailyCycleCommand(policy: policy) { [client = app.http.client.shared] model in
+    let archive = FluentTopicArchive(database: app.db)
+    let cycle = DailyCycleCommand(policy: policy, maintainArchive: archive.maintain) { [client = app.http.client.shared] model in
         try SpriteGateway.validateFreeID(model)
         let refine = RefineReserve(editions: editions, store: refinements) {
             try OpenRouterEditorialDesk(model: model, gateway: ConnectorDiscovery.openRouter(),

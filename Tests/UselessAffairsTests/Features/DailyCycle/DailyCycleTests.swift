@@ -372,7 +372,11 @@ struct DailyCycleTests {
             #expect(result.ballot == .opened(day + 7))
             let frozen = try await wake.editions.load(day: day + 7)
             #expect(frozen.slate.count == 3)
-            #expect(frozen.topics.count == TopicEdition.batchSize + 2)
+            // The rejected proposals are gone. The two recalls keep their original IDs.
+            #expect(frozen.topics.count == 3)
+            #expect(frozen.shortlist == [0, TopicEdition.batchSize, TopicEdition.batchSize + 1])
+            let poll = try #require(try await wake.ballots.latestPoll())
+            _ = try WinningCase(poll: poll, edition: frozen, now: poll.closes)
             #expect(frozen.attempts == 2)
             #expect(frozen.searchesUsed == 0)
             #expect(frozen.remainingInvestigationCredits == 25)
@@ -632,7 +636,7 @@ extension DailyCycleTests {
             let ballot = try await next.editions.load(day: day + 1)
             #expect(ballot.slate.last == draft && ballot.isStockBallot)
             let original = try await next.editions.load(day: day)
-            #expect(original.topics[5] == record.job.original)
+            #expect(original.topic(for: 5) == record.job.original)
             #expect(!original.slate.contains(draft))
         }
     }
@@ -663,7 +667,7 @@ extension DailyCycleTests {
             let record = try #require(try await RefinementRecord.find(day + 1, on: app.db))
             let revised = try #require(record.job.draft)
             let edition = try await wake.editions.load(day: day)
-            #expect(edition.topics[record.candidate] == record.job.original)
+            #expect(edition.topic(for: record.candidate) == record.job.original)
             let reserve = try await wake.editions.nationalReserve(before: day + 2)
             #expect(reserve.entries.first?.topic == revised)
             #expect(reserve.entries.first?.ballotPlace == 1)
@@ -683,7 +687,7 @@ extension DailyCycleTests {
             let third = cycle(app, at: start + 3 * 86_400, ordinaryIDs: [3, 4])
             _ = try await third(policy: policy)
             let frozen = try await third.editions.load(day: day + 3)
-            let id = try #require(frozen.shortlist?.first { frozen.topics[$0] == revised })
+            let id = try #require(frozen.shortlist?.first { frozen.topic(for: $0) == revised })
             #expect(frozen.admissions?[id]?.route == .recall(day: day, candidate: record.candidate))
             guard case .unsearched = frozen.screening(for: id) else {
                 Issue.record("Unexpected research before the election")

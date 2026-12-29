@@ -25,7 +25,8 @@ struct SelectTopicCommand: AsyncCommand {
         context.console.print("Proposed matters for " + Date(timeIntervalSince1970: window.end).ISO8601Format())
         if ids.isEmpty { context.console.print("No matter qualified.") }
         for id in ids {
-            context.console.print("MUA-\(day)-\(id)  \(result.topics[id].question)")
+            guard let topic = result.topic(for: id) else { throw EditorialError.staleEdition }
+            context.console.print("MUA-\(day)-\(id)  \(topic.question)")
         }
     }
 }
