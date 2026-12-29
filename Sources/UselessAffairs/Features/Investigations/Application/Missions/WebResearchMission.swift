@@ -12,8 +12,8 @@ struct WebResearchMission: InvestigationMission {
             Add an exception, condition or special provision only if it sharpens the ruling.
             Apply the rule to a borderline case and answer the strongest objection.
             Sources provide context. Cite only IDs you use. If none help, use [] and decide
-            on the arguments alone. Keep the rule within the fictional Ministry’s authority.
-            Never invent evidence or present the decree as real law.
+            on the arguments alone. You may draw on real laws, principles and institutions
+            to justify your own rules. Never invent evidence, quotations or claims about existing law.
             """
         }
         return """

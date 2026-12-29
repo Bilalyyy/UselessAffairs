@@ -464,8 +464,8 @@ extension OpenRouterPlannerTests {
         #expect(instructions.contains("640 characters"))
         #expect(instructions.contains("concise, enforceable order"))
         #expect(instructions.contains("special provision only if"))
-        #expect(instructions.contains("fictional Ministry"))
-        #expect(instructions.contains("real law"))
+        #expect(instructions.contains("draw on real laws, principles and institutions"))
+        #expect(instructions.contains("Never invent evidence, quotations or claims about existing law"))
         let arguments = """
         {"summary":"Retirement is granted.","reason":"A duty can end.","reply":"Time may continue alone.",
          "position":"thesis","citations":[],"thesis":"The hours are long.","antithesis":"Time never rests."}
