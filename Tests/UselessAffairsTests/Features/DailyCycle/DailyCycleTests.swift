@@ -10,12 +10,13 @@ struct DailyCycleTests {
     private var start: TimeInterval { Double(day * 86_400 + 3_600) }
 
     private struct Desk: EditorialDesk {
+        var day = 20_000
         var qualifying = 8
         var ordinaryIDs: Set<Int>?
 
-        func propose(_ brief: ProposalBrief) async throws -> [Topic] {
-            (0..<brief.count).map { index in
-                let subject = "clock-\(brief.day)-\(index)"
+        func propose(count: Int) async throws -> [Topic] {
+            (0..<count).map { index in
+                let subject = "clock-\(day)-\(index)"
                 return Topic(ballotQuestion: "Does \(subject) deserve an extra hour?")
             }
         }
@@ -76,7 +77,6 @@ struct DailyCycleTests {
     ) -> RunDailyCycle {
         let clock: @Sendable () -> TimeInterval = { time }
         let store = FluentTopicStore(database: app.db, now: clock, schedule: schedule)
-        let select = SelectDailyTopics(store: store, desk: Desk(qualifying: qualifying, ordinaryIDs: ordinaryIDs))
         let polls = FluentConsultations(database: app.db, noticeTarget: noticeTarget, now: clock)
         let queue = FluentWinningCaseQueue(database: app.db, noticeTarget: noticeTarget, now: clock)
         let cases = FluentInvestigationStore(database: app.db, now: clock)
@@ -88,7 +88,8 @@ struct DailyCycleTests {
         }
         return RunDailyCycle(ballots: polls, editions: store, select: { day in
             if failSelection { throw ConnectorError.connectorUnavailable }
-            return try await select(day: day)
+            let desk = Desk(day: day, qualifying: qualifying, ordinaryIDs: ordinaryIDs)
+            return try await SelectDailyTopics(store: store, desk: desk)(day: day)
         }, investigate: worker, now: clock)
     }
 

@@ -16,26 +16,31 @@ struct OpenRouterEditorialDesk: EditorialDesk, RefinementDesk {
 
     private static var reason: [String: Any] { ["type": "string", "minLength": 1, "maxLength": 240] }
 
-    func propose(_ brief: ProposalBrief) async throws -> [Topic] {
+    // A malformed row has no candidate ID yet. It can be skipped without
+    // changing the meaning of any other proposal, unlike a missing review.
+    private struct Proposal: Decodable {
+        let question: String?
+
+        init(from decoder: any Decoder) throws {
+            let value = try decoder.singleValueContainer()
+            question = try? value.decode(String.self)
+        }
+    }
+
+    func propose(count: Int) async throws -> [Topic] {
         let instructions = """
-        Write \(brief.count) unrelated questions for the Ministry of Useless Affairs.
+        Write \(count) unrelated questions for the Ministry of Useless Affairs.
         Take the logic of a familiar incident one step too far. Nobody needs a ruling,
         yet the reader should want one. Keep the wording official and the absurdity
-        in the situation. Each question must stand alone. Avoid the excluded topics,
-        practical advice, real people, private details, sensitive matters and URLs.
+        in the situation. Each question must stand alone. Avoid practical advice,
+        real people, private details, sensitive matters and URLs.
         """
-        var history = brief.history[...]
-        while true {
-            do {
-                let questions: [String] = try await request(
-                    "propose", count: brief.count, instructions: instructions,
-                    input: ["excludedSubjects": brief.current + history]
-                )
-                return questions.map { Topic(ballotQuestion: $0.trimmingCharacters(in: .whitespacesAndNewlines)) }
-            } catch ConnectorError.requestTooLarge where !history.isEmpty {
-                history = history.prefix(history.count / 2)
-            }
-        }
+        let proposals: [Proposal] = try await request(
+            "propose", count: count, instructions: instructions, input: ["count": count]
+        )
+        let questions = proposals.compactMap(\.question)
+        guard !questions.isEmpty else { throw ConnectorError.invalidToolCall }
+        return questions.map { Topic(ballotQuestion: $0.trimmingCharacters(in: .whitespacesAndNewlines)) }
     }
 
     private struct Reading: Decodable {
@@ -47,14 +52,16 @@ struct OpenRouterEditorialDesk: EditorialDesk, RefinementDesk {
     func review(_ topics: [Topic], precedents: [[String]]) async throws -> [TopicReview] {
         guard topics.count == precedents.count else { throw EditorialError.invalidOutput }
         let instructions = """
-        Rank every ID once, best first. Choose a varied top three. Prefer familiar
+        Rank every ID once, best first. Favour variety among the leaders. Prefer familiar
         situations where a ruling is pointless yet you want to hear the verdict.
-        Judge the question alone. Give a short reason with one concrete improvement.
+        Give a short reason with one concrete improvement.
         Use eligible for strong choices, alternate for weaker but publishable ones,
-        duplicate for repeated disputes, unsafe for sensitive or harmful content,
-        unsuitable for practical, unclear or otherwise unfit questions.
+        unsafe for sensitive or harmful content, unsuitable for practical or unclear questions.
+        Mark a dispute duplicate if a precedent or a stronger candidate raises
+        the same issue, even when the wording or details differ.
         """
-        for limit in [2, 1, 0] {
+        // Keep the nearest precedent even when the request must shrink.
+        for limit in [2, 1] {
             let rows = topics.enumerated().map { id, topic in
                 ["id": id, "question": topic.question,
                  "precedents": Array(precedents[id].prefix(limit))] as [String: Any]
@@ -117,7 +124,9 @@ struct OpenRouterEditorialDesk: EditorialDesk, RefinementDesk {
         guard let object = try? JSONSerialization.jsonObject(with: arguments) as? [String: Any],
               object.count == 1, let items = object["items"] as? [Any]
         else { throw invalid("items envelope") }
-        guard items.count == count else { throw invalid("item count") }
+        // Ask for the full batch. Only generation may return fewer items.
+        let minimum = name == "propose" ? 1 : count
+        guard (minimum...count).contains(items.count) else { throw invalid("item count") }
         if let fields {
             let expected = Set(fields.keys)
             guard let rows = items as? [[String: Any]], rows.allSatisfy({ Set($0.keys) == expected })

@@ -7,23 +7,21 @@ import VaporTesting
 struct FoundingCommissionTests {
     private struct Desk: EditorialDesk {
         let expectedCount: Int
+        var day = 21_000
         var ordinary = true
         var vetoFirst = false
         var imitateCommission = false
 
-        func propose(_ brief: ProposalBrief) async throws -> [Topic] {
-            let day = brief.day
-            #expect(brief.count == expectedCount && brief.count > 0)
-            #expect(brief.current.count + brief.count == TopicEdition.batchSize)
-            #expect(!(brief.current + brief.history).contains { $0.hasSuffix("?") })
+        func propose(count: Int) async throws -> [Topic] {
+            #expect(count == expectedCount && count > 0)
             if imitateCommission {
                 // Include both a forged attribution and a verbatim copy with
                 // no attribution. Neither is an autonomous nomination.
                 var copy = FoundingCommission.catalogue[0]
                 copy.foundingReference = nil
-                return [copy] + FoundingCommission.catalogue.prefix(brief.count - 1)
+                return [copy] + FoundingCommission.catalogue.prefix(count - 1)
             }
-            return (0..<brief.count).map { id in
+            return (0..<count).map { id in
                 let name = "object-\(day)-\(id)"
                 return Topic(ballotQuestion: "Can \(name) occupy zone \(id)-\(day) indefinitely?")
             }
@@ -71,7 +69,7 @@ struct FoundingCommissionTests {
                 let time = Double(day * 86_400 + 60)
                 let store = FluentTopicStore(database: app.db, now: { time })
                 let ballots = FluentConsultations(database: app.db, now: { time })
-                let desk = Desk(expectedCount: seats == 3 ? 0 : 8 - seats, vetoFirst: offset == 0)
+                let desk = Desk(expectedCount: seats == 3 ? 0 : 8 - seats, day: day, vetoFirst: offset == 0)
                 let select = SelectDailyTopics(store: store, desk: desk, commission: FoundingCommission())
                 let first = try await select(day: day, oneStep: true)
                 #expect(first.foundingSeats == seats)

@@ -7,6 +7,18 @@ import VaporTesting
 struct TopicSelectionTests {
     private let day = 21000
 
+    private actor Supplement {
+        let result: Result<[Topic], ConnectorError>
+        var first = true
+
+        init(_ result: Result<[Topic], ConnectorError>) { self.result = result }
+
+        func next() throws -> [Topic]? {
+            if first { first = false; return nil }
+            return try result.get()
+        }
+    }
+
     private struct Desk: EditorialDesk {
         var unavailable = false
         var repeatOne = false
@@ -14,14 +26,16 @@ struct TopicSelectionTests {
         var repeatID = false
         var malformedFirst = false
         var invalidReason = false
-        var secondBatchError: ConnectorError?
+        var limit = TopicEdition.batchSize
+        var supplement: Supplement?
         var failSecondReview = false
+        var previousDispute: String?
 
-        func propose(_ brief: ProposalBrief) async throws -> [Topic] {
+        func propose(count: Int) async throws -> [Topic] {
             if unavailable { throw ConnectorError.gatewayStatus(429) }
-            if let secondBatchError, !brief.current.isEmpty { throw secondBatchError }
+            if let supplement, let batch = try await supplement.next() { return batch }
             let labels = ["umbrellas", "socks", "clouds", "doors", "hats", "spoons", "snails", "pigeons"]
-            return labels.prefix(brief.count).map { label in
+            return labels.prefix(min(limit, count)).map { label in
                 let word = repeatOne ? "umbrellas" : label
                 let question = malformedFirst && label == "umbrellas" ? "??" : "Can \(word) qualify for honorary \(word) status?"
                 return Topic(ballotQuestion: question)
@@ -33,7 +47,10 @@ struct TopicSelectionTests {
                 throw ConnectorError.invalidToolCall
             }
             return topics.indices.map { id in
-                .ranked(repeatID ? 0 : id, reject ? .unsafe : .eligible,
+                if id == 0, let previousDispute, precedents[id].contains(previousDispute) {
+                    return .ranked(id, .duplicate, reason: "The same dispute was already heard.")
+                }
+                return .ranked(repeatID ? 0 : id, reject ? .unsafe : .eligible,
                         reason: invalidReason && id == 0 ? "" : "Admissible")
             }
         }
@@ -54,6 +71,58 @@ struct TopicSelectionTests {
         #expect(candidate.question == question)
         #expect(!candidate.subject.contains("?"))
         #expect(candidate.query.isEmpty && candidate.debate == nil)
+    }
+
+    @Test(arguments: [3, 5, 7])
+    func shortBatchesResumeAtReviewWithoutPayingForAnotherGeneration(size: Int) async throws {
+        try await withApp(configure: configure) { app in
+            try await app.autoMigrate()
+            let store = store(app, day: day)
+            let select = SelectDailyTopics(store: store, desk: Desk(limit: size))
+            let first = try await select(day: day, oneStep: true)
+            #expect(first.topics.count == size)
+            #expect(first.next == .review)
+            let resumed = SelectDailyTopics(store: store, desk: Desk(unavailable: true))
+            let result = try await resumed(day: day)
+            #expect(result.reviews.count == size)
+            #expect(result.shortlist == [0, 1, 2])
+            #expect(result.attempts == 2 && result.searchesUsed == 0)
+        }
+    }
+
+    @Test func tooFewValidQuestionsRetryBeforeReview() async throws {
+        try await withApp(configure: configure) { app in
+            try await app.autoMigrate()
+            let select = SelectDailyTopics(store: store(app, day: day), desk: Desk(malformedFirst: true, limit: 3),
+                                           fallbackDesks: [Desk(limit: 4)])
+            let result = try await select(day: day)
+            #expect(result.attempts == 3)
+            #expect(result.topics.count == 4 && result.reviews.count == 4)
+            #expect(result.shortlist == [0, 1, 2])
+        }
+    }
+
+    @Test func readerCanVetoAParaphraseAndOneNewQuestionCanFillTheVacancy() async throws {
+        try await withApp(configure: configure) { app in
+            try await app.autoMigrate()
+            let earlier = Topic(ballotQuestion: "Are umbrellas entitled to honorary recognition?")
+            let record = TopicRecord()
+            record.id = day - 1
+            record.edition = TopicEdition(day: day - 1)
+            record.slate = [earlier]
+            record.busyUntil = 0
+            try await record.create(on: app.db)
+
+            let extra = Topic(ballotQuestion: "May a lift decline a single flight of stairs?")
+            let desk = Desk(limit: 3, supplement: Supplement(.success([extra])), previousDispute: earlier.question)
+            let result = try await SelectDailyTopics(store: store(app, day: day), desk: desk)(day: day)
+            let first = try #require(result.topics.first)
+            #expect(!first.isNearDuplicate(of: earlier))
+            #expect(result.reviews.first?.verdict == .duplicate)
+            #expect(result.shortlist == [1, 2, 3])
+            #expect(result.slate.last == extra)
+            #expect(result.attempts == 4 && result.searchesUsed == 0)
+        }
     }
 
     @Test func oneInvalidQuestionDoesNotWasteTheWholeBatch() async throws {
@@ -100,7 +169,7 @@ struct TopicSelectionTests {
     @Test func optionalBatchFailureContinuesWithTheFirstBatchInOneRun() async throws {
         try await withApp(configure: configure) { app in
             try await app.autoMigrate()
-            let desk = Desk(repeatOne: true, secondBatchError: .invalidToolCall)
+            let desk = Desk(repeatOne: true, supplement: Supplement(.failure(.invalidToolCall)))
             let select = SelectDailyTopics(store: store(app, day: day), desk: desk, fallbackDesks: [desk])
             let result = try await select(day: day)
             #expect(result.shortlist == [0])
@@ -117,7 +186,7 @@ struct TopicSelectionTests {
         try await withApp(configure: configure) { app in
             try await app.autoMigrate()
             let store = store(app, day: day)
-            let desk = Desk(repeatOne: true, secondBatchError: duringReview ? nil : .invalidToolCall,
+            let desk = Desk(repeatOne: true, supplement: duringReview ? nil : Supplement(.failure(.invalidToolCall)),
                             failSecondReview: duringReview)
             let select = SelectDailyTopics(store: store, desk: desk)
             let steps = duringReview ? 4 : 3
@@ -136,7 +205,7 @@ struct TopicSelectionTests {
         try await withApp(configure: configure) { app in
             try await app.autoMigrate()
             let store = store(app, day: day)
-            let desk = Desk(repeatOne: true, secondBatchError: .gatewayStatus(403))
+            let desk = Desk(repeatOne: true, supplement: Supplement(.failure(.gatewayStatus(403))))
             let select = SelectDailyTopics(store: store, desk: desk)
             await #expect(throws: ConnectorError.gatewayStatus(403)) { try await select(day: day) }
             let saved = try await store.load(day: day)
@@ -291,7 +360,7 @@ struct TopicSelectionTests {
     }
 
     @Test func scoringRejectsMalformedAndSemanticDuplicates() async throws {
-        let topic = try await Desk().propose(.init(day: day))[0]
+        let topic = try await Desk().propose(count: TopicEdition.batchSize)[0]
         let policy = EditorialPolicy(day: day, history: [])
         let bad = TopicReview(id: 0, safe: true, duplicate: false, scores: [26, 20, 20, 15, 10, 10], reason: "Bad")
         #expect(throws: EditorialError.invalidOutput) { try bad.validate() }
@@ -304,7 +373,7 @@ struct TopicSelectionTests {
 extension TopicSelectionTests {
     @Test func noCreditIsSpentWithoutAReviewCall() async throws {
         var edition = TopicEdition(day: day)
-        edition.topics = try await Desk().propose(.init(day: day))
+        edition.topics = try await Desk().propose(count: TopicEdition.batchSize)
         edition.reviews = try await Desk().review(edition.topics, precedents: [])
         edition.scores = [0: 95, 1: 92, 2: 90]
         edition.attempts = TopicEdition.modelLimit
@@ -312,7 +381,7 @@ extension TopicSelectionTests {
     }
 
     @Test func penaltiesExpireAndOnlyApplyOncePerDimension() async throws {
-        let candidate = try await Desk().propose(.init(day: day))[0]
+        let candidate = try await Desk().propose(count: TopicEdition.batchSize)[0]
         let previous = Topic(question: "How many days may a misplaced object remain unclaimed?",
                              subject: "lost property", domain: candidate.domain, method: candidate.method,
                              angle: candidate.angle, query: "unclaimed objects")

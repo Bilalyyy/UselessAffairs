@@ -87,8 +87,7 @@ struct Topic: Codable, Sendable, Equatable {
 
 extension Topic {
     init(ballotQuestion question: String, foundingReference: Int? = nil) {
-        // Bounded keywords keep the generator away from past subjects without
-        // showing it complete sentences to imitate. Only the reviewer sees those.
+        // Local similarity hint for retrieving precedents during review.
         let keywords: [Substring] = Self.key(question).split(separator: " ").filter {
             $0.count > 2 && !["the", "should", "must", "does", "can", "may", "for", "from", "when"].contains($0)
         }

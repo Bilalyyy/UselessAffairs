@@ -1,14 +1,6 @@
-/// Pass subject labels only. Complete questions invite the generator to copy them.
-/// The independent reviewer still compares the actual questions.
-struct ProposalBrief: Sendable {
-    let day: Int
-    var count = TopicEdition.batchSize
-    var current: [String] = []
-    var history: [String] = []
-}
-
 protocol EditorialDesk: Sendable {
-    func propose(_ brief: ProposalBrief) async throws -> [Topic]
+    // Keep the generator blind to nominations, earlier batches and the archive.
+    func propose(count: Int) async throws -> [Topic]
     func review(_ topics: [Topic], precedents: [[String]]) async throws -> [TopicReview]
 }
 
@@ -100,8 +92,6 @@ struct SelectDailyTopics: Sendable {
     }
 
     private func advance(_ edition: inout TopicEdition, policy: EditorialPolicy, active: inout Int) async throws {
-        let day = edition.day
-        let history = policy.history
         switch edition.next {
         case .propose:
             // Try the dossiers already on file before commissioning a second
@@ -115,7 +105,7 @@ struct SelectDailyTopics: Sendable {
                 }
             }
             let nominations = try commission?.nominations(
-                seats: edition.topics.isEmpty ? edition.foundingSeats ?? 0 : 0, history: history
+                seats: edition.topics.isEmpty ? edition.foundingSeats ?? 0 : 0, history: policy.history
             ) ?? []
             if nominations.count == TopicEdition.batchSize {
                 // Commit the motions with their first review reservation.
@@ -124,24 +114,23 @@ struct SelectDailyTopics: Sendable {
                 try await review(&edition, policy: policy, active: &active)
                 return
             }
-            let brief = ProposalBrief(
-                day: day, count: TopicEdition.batchSize - nominations.count,
-                current: (edition.topics + nominations).map(\.subject),
-                history: history.prefix(24).map { $0.topic.subject }
-            )
+            let count = TopicEdition.batchSize - nominations.count
+            let supplement = !edition.topics.isEmpty
+            // One supplemental question can fill the last vacancy.
+            let minimum = supplement ? 1 : max(0, TopicEdition.ballotSize - nominations.count)
             let topics = try await request(edition: &edition, active: &active) { current in
-                let candidates = try await current.propose(brief)
-                guard candidates.count == brief.count else { throw EditorialError.invalidOutput }
+                let candidates = try await current.propose(count: count)
+                guard candidates.count <= count else { throw EditorialError.invalidOutput }
                 // One malformed row must not discard seven independent proposals.
                 let valid = candidates.filter { candidate in
                     candidate.ballotOnly == true && candidate.foundingReference == nil && (try? candidate.validate()) != nil
                         && !FoundingCommission.copiesAnotherMotion(candidate)
                 }
-                guard !valid.isEmpty || !nominations.isEmpty else { throw EditorialError.invalidOutput }
+                guard valid.count >= minimum else { throw EditorialError.invalidOutput }
                 return valid
             }
             // Sort mixed batches before review so list position does not reveal authorship.
-            if !edition.topics.isEmpty { edition.supplementStarted = true }
+            if supplement { edition.supplementStarted = true }
             let batch = nominations + topics
             edition.topics += nominations.isEmpty ? batch : batch.sorted { $0.question < $1.question }
         case .review:

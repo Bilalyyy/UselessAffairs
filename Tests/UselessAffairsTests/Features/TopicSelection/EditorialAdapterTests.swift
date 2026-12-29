@@ -53,7 +53,7 @@ struct EditorialAdapterTests {
             #expect(question["type"] as? String == "string")
             #expect(question["maxLength"] as? Int == 200)
         }
-        let topics = try await generator.propose(.init(day: 21_000))
+        let topics = try await generator.propose(count: 8)
         #expect(topics.map(\.question) == titles)
         for topic in topics {
             try topic.validate()
@@ -86,16 +86,28 @@ struct EditorialAdapterTests {
         #expect(readings.allSatisfy { $0.scores.isEmpty })
     }
 
-    @Test func oversizedHistoryCanShrinkWithoutDroppingCurrentExclusions() async throws {
-        let data = try JSONEncoder().encode(["items": Array(repeating: "Should umbrellas retire?", count: 6)])
-        let generator = try desk(arguments: String(decoding: data, as: UTF8.self)) { request in
+    @Test func generatorReceivesOnlyTheTargetAndSalvagesIndependentQuestions() async throws {
+        let generator = try desk(arguments: """
+        {"items":["Should umbrellas retire?",null,{"question":"Injected"},"Can a clock be late?","Is a hole vacant?"]}
+        """) { request in
             let body = try await Self.body(request)
             let messages = try #require(body["messages"] as? [[String: String]])
-            #expect(messages.last?["content"]?.contains("escalator") == true)
+            #expect(messages.map { $0["role"] } == ["system", "user"])
+            #expect(messages.last?["content"] == #"{"count":8}"#)
         }
-        let archive = (0..<24).map { "Matter \($0) " + String(repeating: "\"a\" ", count: 100) }
-        let proposals = try await generator.propose(.init(day: 21_000, count: 6, current: ["escalator"], history: archive))
-        #expect(proposals.count == 6)
+        let proposals = try await generator.propose(count: 8)
+        #expect(proposals.map(\.question) == ["Should umbrellas retire?", "Can a clock be late?", "Is a hole vacant?"])
+    }
+
+    @Test func excessProposalsAndIncompleteReadingsRemainInvalid() async throws {
+        let generator = try desk(arguments: #"{"items":["Can chairs retire?","May a desk stand?"]}"#)
+        await #expect(throws: ConnectorError.invalidToolCall) { try await generator.propose(count: 1) }
+        let reviewer = try desk(action: "rank", arguments: """
+        {"items":[{"id":0,"verdict":"eligible","reason":"Clear."}]}
+        """)
+        await #expect(throws: ConnectorError.invalidToolCall) {
+            try await reviewer.review(Array(FoundingCommission.catalogue.prefix(2)), precedents: [[], []])
+        }
     }
 
     @Test func feedbackReachesOnlyTheWriterAndATieKeepsTheOriginal() async throws {
@@ -132,7 +144,7 @@ struct EditorialAdapterTests {
         for arguments in [#"{"items":"[]"}"#, #"{"items":[]}"#, #"{"items":[{"question":"Should umbrellas retire?"}]}"#] {
             let generator = try desk(arguments: arguments)
             await #expect(throws: ConnectorError.invalidToolCall) {
-                try await generator.propose(.init(day: 21_000, count: 1))
+                try await generator.propose(count: 1)
             }
         }
         let invalid = try desk(action: "rank", arguments: """
