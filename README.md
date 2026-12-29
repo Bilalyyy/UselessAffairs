@@ -240,7 +240,9 @@ Append `--one-step` to commit one editorial checkpoint. Repeat the command withi
 
 The Founding Commission submits twelve authored motions. The first new edition considers up to eight of them without a generation call when the batch is full. It aims for three founding seats, then two, one and none. Each opened ballot with three ordinary nominations advances the handover. Founding motions are identified on the ballot and receive the same editorial, safety and duplicate checks as generated proposals. Authorship confers no advantage in a tied vote.
 
-An autonomous round normally takes two model calls. The generator draws on eight distinct everyday settings without seeing earlier topics. A shorter batch can proceed once it contains three valid candidates. A separate reader checks for repeats against past ballots, ranks the wording citizens will see, briefly explains each choice and flags weak, unsuitable, unsafe or repeated questions. Only safe alternates can appeal. See [daily topic selection](docs/ARCHITECTURE.md#daily-topic-selection).
+After the founding handover, the Ministry first consults a working stock of up to 20 questions that have never appeared on a ballot. Three admissible questions can open a vote without a model call. With one or two ready, the Ministry keeps their places and commissions a fresh batch. A candidacy leaves the stock when the poll opens.
+
+A fresh batch normally takes two model calls. The generator suggests eight questions without seeing earlier topics. It draws inspiration from everyday life and three randomly selected fields, leaving three questions entirely open. A shorter batch can proceed once it brings the total to three valid candidates. A separate reader checks for repeats against past ballots, ranks the wording citizens will see, briefly explains each choice and flags weak, unsuitable, unsafe or repeated questions. Only safe alternates can appeal. See [daily topic selection](docs/ARCHITECTURE.md#daily-topic-selection).
 
 The reserve ranks up to 20 matters from the preceding 30 edition dates. A matter becomes eligible for a second and final candidacy three days after its original ballot date. A winning matter may return only after a public ministerial abstention and an approved reformulation. The [admission rules](docs/ARCHITECTURE.md#appeals-and-the-national-reserve) preserve the research budget and separate permission to stand from evidence for a decree.
 
@@ -269,7 +271,7 @@ The server accepts one vote per signed browser credential. Clearing cookies or s
 
 ## Office of Institutional Deterioration
 
-During an idle wake, the Office uses the reader’s comment to revise one reserve question. A second reader sees the two anonymous versions in alternating order. Only a clear improvement on the same incident can replace the question in reserve. A tie leaves the original in place.
+During an idle wake, the Office uses the reader’s comment to revise one promising unseen alternate, falling back to the National Reserve if none is available. A second reader sees the two anonymous versions in alternating order. Only a clear improvement on the same premise can qualify an unseen alternate or replace a question in reserve. A tie confers no new eligibility.
 
 Run migrations before upgrading. The Office uses up to two free model calls per UTC day and no searches. Its commitments appear under `refinement-<UTC day>` in the Treasury. The Ministry publishes annual totals once work begins. The original ballot, votes, recall date and two-candidacy limit remain intact.
 

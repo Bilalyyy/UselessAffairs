@@ -96,11 +96,14 @@ struct DailyCycleTests {
                                         perCall: planner.maximumUsagePerCall)
             return RunInvestigation(planner: planner, store: cases, limits: limits, webSearch: Search())
         }
-        return RunDailyCycle(ballots: polls, editions: store, select: { day in
+        let select = SelectDailyTopics(store: store) {
+            let day = try schedule.window(at: time).day
             if failSelection { throw ConnectorError.connectorUnavailable }
             let desk = Desk(day: day, qualifying: qualifying, ordinaryIDs: ordinaryIDs)
-            return try await SelectDailyTopics(store: store, desk: desk)(day: day)
-        }, investigate: worker, now: clock, agenda: FluentSessionAgenda(database: app.db, now: clock))
+            return (desk, [])
+        }
+        return RunDailyCycle(ballots: polls, select: select, investigate: worker, now: clock,
+                             agenda: FluentSessionAgenda(database: app.db, now: clock))
     }
 
     private struct RepeatingPlanner: InvestigationPlanner {
@@ -212,10 +215,9 @@ struct DailyCycleTests {
             #expect(try await ConsultationSchedule.query(on: app.db).count() == 1)
             let ledger = try #require(try await ResearchBudgetRecord.query(on: app.db).first())
             #expect(ledger.ledger.searchesToday == 1)
-            #expect(ledger.ledger.modelCallsToday == 4)
+            #expect(ledger.ledger.modelCallsToday == 2)
 
-            // The next edition has already spent credits on the winner's filing day.
-            // Its consultation and research belong to a different case.
+            // The second edition owes only the opening fee for its stock ballot.
             let treasury = FluentTreasury(database: app.db)
             let journal = try await treasury.journal(for: "consultation-\(day)")
             #expect(journal.reservations.map(\.number) == Array(1...5))
@@ -229,7 +231,7 @@ struct DailyCycleTests {
             #expect(journal.reservations.filter { $0.resource == .search }.count == 1)
             #expect(journal.reservations.filter { $0.resource == .deliberation }.count == 4)
             let next = try await treasury.journal(for: "consultation-\(day + 1)")
-            #expect(CaseExpenditure(next).total == 2_500)
+            #expect(CaseExpenditure(next).total == 500)
             let publicationID = try decree.requireID()
             let register = try await app.testing().sendRequest(.GET, "/decrees")
             #expect(register.body.string.contains("class=\"register-card\" href=\"/decrees/\(publicationID)\""))
@@ -304,7 +306,7 @@ struct DailyCycleTests {
         try await withApp(configure: prepare) { app in
             let policy = try ConsultationPolicy(duration: "60")
             let polls = FluentConsultations(database: app.db, now: { start + 1 })
-            _ = try await cycle(app, at: start)(policy: policy)
+            _ = try await cycle(app, at: start, qualifying: 3)(policy: policy)
             let original = try #require(try await polls.latestPoll())
             for (i, id) in [0, 2, 0].enumerated() {
                 _ = try await polls.vote(day: day, candidate: id, marker: "citizen-\(i)")
@@ -346,7 +348,7 @@ struct DailyCycleTests {
     @Test func skippedBallotDoesNotConsumeTheLastCandidacy() async throws {
         try await withApp(configure: prepare) { app in
             let policy = try ConsultationPolicy(duration: "60")
-            _ = try await cycle(app, at: start)(policy: policy)
+            _ = try await cycle(app, at: start, qualifying: 3)(policy: policy)
             _ = try await cycle(app, at: start + 60)(policy: policy)
             let skipped = cycle(app, at: start + 3 * 86_400, qualifying: 0)
             #expect(try await skipped(policy: policy).ballot == .incomplete(day + 3, count: 2))
@@ -362,7 +364,7 @@ struct DailyCycleTests {
     @Test func reserveFillsVacanciesBeforeAnotherBatchIsCommissioned() async throws {
         try await withApp(configure: prepare) { app in
             let policy = try ConsultationPolicy(duration: "60")
-            _ = try await cycle(app, at: start)(policy: policy)
+            _ = try await cycle(app, at: start, qualifying: 3)(policy: policy)
             _ = try await cycle(app, at: start + 60)(policy: policy)
             let later = start + 7 * 86_400
             let wake = cycle(app, at: later, qualifying: 1)
@@ -536,7 +538,7 @@ struct DailyCycleTests {
             let midnight = Double(day + 1) * 86_400
             let polls = FluentConsultations(database: app.db, now: { midnight })
             // The UTC date changes between selection and the opening transaction.
-            let wake = RunDailyCycle(ballots: polls, editions: current.editions, select: current.select,
+            let wake = RunDailyCycle(ballots: polls, select: current.select,
                                      investigate: current.investigate, now: { start })
             _ = try await wake(policy: .init())
             #expect(try await ConsultationRecord.query(on: app.db).count() == 0)
@@ -556,21 +558,22 @@ struct DailyCycleTests {
             ledger.ledger.modelCallsToday = ResearchBudget.dailyModelCalls - 2
             try await ledger.update(on: app.db)
 
-            await #expect(throws: InvestigationError.modelBudgetExceeded) {
-                try await cycle(app, at: late)(policy: policy)
-            }
+            let next = try await cycle(app, at: late, failSelection: true)(policy: policy)
+            #expect(next.ballot == .opened(day + 1))
+            let stored = try #require(try await TopicRecord.find(day + 1, on: app.db))
+            #expect(stored.edition.isStockBallot && stored.edition.attempts == 0)
             let publication = try #require(try await PublishedDecreeRecord.query(on: app.db).first())
             #expect(publication.content?.day == day)
             #expect(publication.content?.outcome == .ruling)
-            #expect(try await TopicRecord.query(on: app.db).count() == 1)
-            #expect(try await ConsultationSchedule.query(on: app.db).count() == 0)
+            #expect(try await TopicRecord.query(on: app.db).count() == 2)
+            #expect(try await ConsultationSchedule.query(on: app.db).count() == 1)
         }
     }
 
     @Test func failedSelectionDoesNotBlockThePreviousWinner() async throws {
         try await withApp(configure: prepare) { app in
             let policy = try ConsultationPolicy()
-            _ = try await cycle(app, at: start)(policy: policy)
+            _ = try await cycle(app, at: start, qualifying: 3)(policy: policy)
             await #expect(throws: ConnectorError.connectorUnavailable) {
                 try await cycle(app, at: start + 86_400, failSelection: true)(policy: policy)
             }
@@ -611,11 +614,34 @@ extension DailyCycleTests {
         }
     }
 
+    @Test func idleWakeRepairsAnUnseenAlternateBeforeRewritingAnyRunnerUp() async throws {
+        try await withApp(configure: prepare) { app in
+            let policy = try ConsultationPolicy(duration: "3600")
+            let time = start + 120
+            _ = try await cycle(app, at: start, qualifying: 6, ordinaryIDs: [0, 1, 2, 3, 4])(policy: policy)
+            var wake = cycle(app, at: time)
+            wake.refine = RefineReserve(editions: wake.editions,
+                                        store: FluentRefinementStore(database: app.db, now: { time })) { Refiner() }
+            #expect(try await wake(policy: policy).refinement == .adopted)
+            #expect(try await wake(policy: policy).refinement == nil)
+            let record = try #require(try await RefinementRecord.find(day, on: app.db))
+            #expect(record.origin == day && record.candidate == 5)
+            let draft = try #require(record.job.draft)
+            let next = cycle(app, at: start + 86_400, failSelection: true)
+            #expect(try await next(policy: policy).ballot == .opened(day + 1))
+            let ballot = try await next.editions.load(day: day + 1)
+            #expect(ballot.slate.last == draft && ballot.isStockBallot)
+            let original = try await next.editions.load(day: day)
+            #expect(original.topics[5] == record.job.original)
+            #expect(!original.slate.contains(draft))
+        }
+    }
+
     private func refinementWake(_ app: Application, desk: Refiner) async throws -> RunDailyCycle {
         let policy = try ConsultationPolicy(firstDuration: "60")
-        _ = try await cycle(app, at: start)(policy: policy)
+        _ = try await cycle(app, at: start, qualifying: 3)(policy: policy)
         let time = start + 86_400
-        var wake = cycle(app, at: time)
+        var wake = cycle(app, at: time, qualifying: 3)
         wake.refine = RefineReserve(editions: wake.editions,
                                     store: FluentRefinementStore(database: app.db, now: { time })) { desk }
         let primary = try await wake(policy: policy)
@@ -849,6 +875,25 @@ extension DailyCycleTests {
         }
     }
 
+    @Test func zeroReleasedCallsStillAllowAStockBallot() async throws {
+        try await withApp(configure: prepare) { app in
+            let policy = try ConsultationPolicy(schedule: .sessions)
+            let midnight = start - 3600
+            _ = try await cycle(app, at: midnight - 900, schedule: .sessions)(policy: policy)
+            let period = BudgetPeriod(Date(timeIntervalSince1970: midnight))
+            let ledger = try #require(try await ResearchBudgetRecord.find(period.month, on: app.db))
+            ledger.ledger = ResearchBudget(day: period.day, modelCallsToday: ResearchBudget.dailyModelCalls)
+            try await ledger.update(on: app.db)
+            let wake = cycle(app, at: midnight, failSelection: true, schedule: .sessions)
+            let result = try await wake(policy: policy)
+            let next = Sitting(at: midnight).next.id
+            #expect(result.ballot == .opened(next))
+            #expect(try await wake.editions.load(day: next).isStockBallot)
+            #expect(try await ResearchBudgetRecord.find(period.month, on: app.db)?.ledger.modelCallsToday
+                    == ResearchBudget.dailyModelCalls)
+        }
+    }
+
     @Test func deferralDoesNotSpendOrReplayMissedSelections() async throws {
         try await withApp(configure: prepare) { app in
             let policy = try ConsultationPolicy(schedule: .sessions)
@@ -885,7 +930,9 @@ extension DailyCycleTests {
                 #expect(result.investigation?.investigation.id == Investigation.id(forConsultation: first + quarter))
             }
             let budget = try #require(try await ResearchBudgetRecord.find(202704, on: app.db)?.ledger)
-            #expect(budget.modelCallsToday == 96 * 3 + 30)
+            // Eight admissible proposals per draw cover eight ballots in three draws.
+            let draws = 96 * TopicEdition.ballotSize / TopicEdition.batchSize
+            #expect(budget.modelCallsToday == draws * 2 + 96 + 30)
             #expect(budget.searchesToday == 30)
             #expect(try await PublishedDecreeRecord.query(on: app.db).count() == 96)
             #expect(try await ConsultationSchedule.query(on: app.db).count() == 1)

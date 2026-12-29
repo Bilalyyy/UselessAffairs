@@ -44,22 +44,30 @@ struct RefineReserve: Sendable {
     func callAsFunction(day: Int) async throws -> RefinementStage? {
         try Task.checkCancellation()
         let needsDraft: Bool
+        let archive: [ArchivedTopic]
         var job: ReserveRefinement
         switch try await store.availability(on: day) {
         case .unavailable: return nil
         case .resume(let pending):
+            archive = try await editions.history(before: day + 1)
             job = pending
             needsDraft = false
         case .start:
             // Include today's open ballot to exclude matters already recalled.
             // The reflection period restricts standing again, not editorial work.
-            let reserve = try await editions.nationalReserve(before: day + 1)
-            guard let candidate = reserve.entries.lazy.compactMap(ReserveRefinement.init).first else { return nil }
-            job = candidate
+            archive = try await editions.history(before: day + 1)
+            let stock = try await editions.unseenStock(before: day + 1, history: archive)
+            if let alternate = stock.refinement {
+                job = alternate
+            } else {
+                let reserve = try await editions.nationalReserve(before: day + 1)
+                guard let candidate = reserve.entries.lazy.compactMap(ReserveRefinement.init).first else { return nil }
+                job = candidate
+            }
             needsDraft = true
         }
 
-        let history = try await editions.history(before: day + 1).filter {
+        let history = archive.filter {
             $0.day != job.origin || $0.topic != job.original
         }
         let desk = try makeDesk()

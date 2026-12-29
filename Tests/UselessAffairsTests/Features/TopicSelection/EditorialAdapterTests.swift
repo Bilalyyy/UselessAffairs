@@ -34,7 +34,16 @@ struct EditorialAdapterTests {
     }
 
     @Test func generationAsksForEightPlainQuestions() async throws {
-        let titles = (1...8).map { "Can an umbrella retire after \($0) storms?" }
+        let titles = [
+            "How far may an apple fall from its tree before the proverb expires?",
+            "Does 0 + 0 require a second zero as a witness?",
+            "If time is money, who owns the interest on a delay?",
+            "May a toast rack sit down when empty?",
+            "Is the present still current by the time it is announced?",
+            "Does a closed door owe notice before becoming ajar?",
+            "May a paradox be resolved without its consent?",
+            "Who authorised the first person to taste a Brussels sprout?"
+        ]
         let data = try JSONEncoder().encode(["items": titles.map { " \($0)\n" }])
         let generator = try desk(model: "nvidia/nemotron-3.5-super-vl:free",
                                  arguments: String(decoding: data, as: UTF8.self)) { request in
@@ -44,6 +53,9 @@ struct EditorialAdapterTests {
             #expect(tools.count == 1)
             let fn = try #require(tools.first?["function"] as? [String: Any])
             #expect(fn["name"] as? String == "propose")
+            let prompt = try #require(fn["description"] as? String)
+            #expect(prompt.contains("free choice") && prompt.contains("everyday life"))
+            #expect(prompt.contains("Omit labels"))
             let schema = try #require(fn["parameters"] as? [String: Any])
             let properties = try #require(schema["properties"] as? [String: [String: Any]])
             let items = try #require(properties["items"])
@@ -61,33 +73,46 @@ struct EditorialAdapterTests {
         }
     }
 
-    @Test(arguments: [1, 8])
-    func settingsGuideThePromptWithoutBecomingOutputItems(count: Int) async throws {
-        let generator = try desk(arguments: #"{"items":["Is a seat vacant while occupied by a coat?"]}"#) { request in
-            let body = try await Self.body(request)
-            let tools = try #require(body["tools"] as? [[String: Any]])
-            let function = try #require(tools.first?["function"] as? [String: Any])
-            let prompt = try #require(function["description"] as? String)
-            let line = try #require(prompt.split(separator: "\n").first { $0.contains("settings: ") })
-            let settings = try #require(line.dropLast().split(separator: ": ").last).split(separator: ", ")
-            #expect(settings.count == count)
-            #expect(Set(settings).count == count)
-            #expect(prompt.contains("Omit setting labels"))
-        }
-        #expect(try await generator.propose(count: count).count == 1)
-        await #expect(throws: EditorialError.invalidOutput) { try await generator.propose(count: -1) }
+    private static func instructions(_ body: [String: Any]) throws -> String {
+        let tools = try #require(body["tools"] as? [[String: Any]])
+        let function = try #require(tools.first?["function"] as? [String: Any])
+        return try #require(function["description"] as? String)
     }
 
-    @Test func onlyExactInterleavedSettingLabelsCanBeRemoved() throws {
-        let settings = ["in a shop", "on holiday"]
-        let questions = ["Is change a refund?", "Can a suitcase take leave?"]
-        let rows = [settings[0], questions[0], settings[1], questions[1]]
-        #expect(try OpenRouterEditorialDesk.questions(from: rows, settings: settings) == questions)
-        #expect(try OpenRouterEditorialDesk.questions(from: rows, settings: settings + ["at home"]) == questions)
-        #expect(try OpenRouterEditorialDesk.questions(from: rows, settings: settings + ["at home", "outdoors"]) == questions)
-        for extra in [questions + ["A third?"], questions + questions, Array(rows.reversed())] {
+    @Test(arguments: 1...8)
+    func inspirationMixScalesDownForPartialBatches(count: Int) throws {
+        let cues = try OpenRouterEditorialDesk.proposalCues(count: count)
+        let domains = cues.filter { $0 != "free choice" && $0 != "everyday life" }
+        #expect(cues.count == count)
+        #expect(Set(domains).count == domains.count)
+        #expect(cues.contains("free choice"))
+        if count >= 3 {
+            #expect(cues.contains("everyday life"))
+            #expect(!domains.isEmpty)
+        }
+        if count == 8 {
+            #expect(domains.count == 3)
+            #expect(cues.filter { $0 == "free choice" }.count == 3)
+            #expect(cues.filter { $0 == "everyday life" }.count == 2)
+        }
+    }
+
+    @Test(arguments: [-1, 0, 9])
+    func invalidBatchSizesNeverReachTheProvider(count: Int) async throws {
+        let generator = try desk(arguments: "{}") { _ in Issue.record("Unexpected model call") }
+        await #expect(throws: EditorialError.invalidOutput) { try await generator.propose(count: count) }
+    }
+
+    @Test func onlyExactInterleavedCueLabelsCanBeRemoved() throws {
+        let cues = ["free choice", "mathematics", "free choice"]
+        let questions = ["Is change a refund?", "Can zero be rounded down?", "May a paradox contradict itself?"]
+        let rows = zip(cues, questions).flatMap { [$0, $1] }
+        #expect(try OpenRouterEditorialDesk.questions(from: rows, cues: cues) == questions)
+        #expect(try OpenRouterEditorialDesk.questions(from: rows, cues: cues + ["everyday life"]) == questions)
+        #expect(try OpenRouterEditorialDesk.questions(from: rows, cues: cues + cues) == questions)
+        for extra in [questions + ["A fourth?"], questions + questions, Array(rows.reversed())] {
             #expect(throws: ConnectorError.invalidToolCall) {
-                try OpenRouterEditorialDesk.questions(from: extra, settings: settings)
+                try OpenRouterEditorialDesk.questions(from: extra, cues: cues)
             }
         }
     }
@@ -110,6 +135,8 @@ struct EditorialAdapterTests {
             let messages = try #require(body["messages"] as? [[String: String]])
             let input = try #require(messages.last?["content"])
             let payload = try #require(try JSONSerialization.jsonObject(with: Data(input.utf8)) as? [String: Any])
+            let prompt = try Self.instructions(body)
+            #expect(prompt.contains("idea or a situation"))
             let rows = try #require(payload["candidates"] as? [[String: Any]])
             await draw.record(rows.compactMap { $0["question"] as? String })
             for (id, row) in rows.enumerated() {
@@ -170,7 +197,7 @@ struct EditorialAdapterTests {
         }
     }
 
-    @Test func generatorReceivesDistinctSettingsWithoutHistoryAndSalvagesIndependentQuestions() async throws {
+    @Test func generatorWorksWithoutHistoryAndSalvagesIndependentQuestions() async throws {
         let generator = try desk(arguments: """
         {"items":["Should umbrellas retire?",null,{"question":"Injected"},"Can a clock be late?","Is a hole vacant?"]}
         """) { request in
@@ -197,26 +224,37 @@ struct EditorialAdapterTests {
         }
     }
 
-    @Test func feedbackReachesOnlyTheWriterAndATieKeepsTheOriginal() async throws {
-        let original = FoundingCommission.catalogue[0]
-        let review = TopicReview.ranked(0, .eligible, reason: "Specify the duration of the breakdown.")
+    @Test(arguments: [
+        (FoundingCommission.catalogue[0], "Specify the duration of the breakdown.",
+         "Does a stationary escalator become a staircase after one working day?"),
+        (Topic(ballotQuestion: "Is the present still current when announced?"), "Specify when the present expires.",
+         "Does the present expire before the Ministry finishes announcing it?")
+    ])
+    func feedbackReachesOnlyTheWriterAndATieKeepsTheOriginal(
+        original: Topic, feedback: String, revision: String
+    ) async throws {
+        let review = TopicReview.ranked(0, .eligible, reason: feedback)
         let entry = NationalReserve.Entry(day: 1, id: 0, topic: original, screening: .unsearched,
                                           support: 0, review: review)
         var brief = try #require(ReserveRefinement(entry))
         let writer = try desk(action: "rewrite", arguments: """
-        {"items":["Does a stationary escalator become a staircase after one working day?"]}
+        {"items":["\(revision)"]}
         """) { request in
             let body = try await Self.body(request)
             let messages = try #require(body["messages"] as? [[String: String]])
+            #expect(try Self.instructions(body).contains("keeping its premise"))
             #expect(messages.last?["content"]?.contains(review.reason) == true)
         }
         let draft = try await writer.rewrite(brief)
         #expect(brief.permits(draft, history: []))
+        #expect(draft.question == revision)
+        #expect(draft.foundingReference == original.foundingReference)
         let reader = try desk(action: "compare", arguments: """
         {"items":[{"preferred":"second","reason":"A precise deadline."}]}
         """) { request in
             let body = try await Self.body(request)
             let messages = try #require(body["messages"] as? [[String: String]])
+            #expect(try Self.instructions(body).contains("same premise"))
             #expect(messages.last?["content"]?.contains(review.reason) == false)
         }
         let pair = try await reader.compare(original, draft, precedents: [])

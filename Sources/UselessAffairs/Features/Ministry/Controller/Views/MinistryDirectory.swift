@@ -65,7 +65,7 @@ struct MinistryDirectory: Encodable, Sendable {
         .init(
             title: "Office of Preliminary Affairs",
             designation: .swift("Topic selection", "TopicSelection/Application/SelectDailyTopics.swift"),
-            duty: "Reads each question as it would appear on the ballot. Precedence is given to matters on which the public urgently wishes to know something it has no need to know."
+            duty: "Keeps up to \(UnseenStock.capacity) unheard matters on file. Before inventing a new problem, the Office must establish that it has run short of existing ones."
         ),
         .init(
             title: "Office of Rejected Affairs Appeals",
@@ -80,7 +80,7 @@ struct MinistryDirectory: Encodable, Sendable {
         .init(
             title: "Office of Institutional Deterioration",
             designation: .swift("Blind review", "TopicSelection/Application/RefineReserve.swift"),
-            duty: "Examines matters held in reserve for signs of practical use. Where necessary, the Office amends the question so that even a correct answer will be of no use to anyone."
+            duty: "Examines promising alternates, then matters held in reserve, for signs of practical use. Where necessary, the Office amends the question so that even a correct answer will be of no use to anyone."
         ),
         .init(
             title: "Office of Electoral Integrity",

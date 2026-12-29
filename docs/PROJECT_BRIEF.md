@@ -6,7 +6,7 @@ The Ministry of Useless Affairs is a fictional institution that investigates abs
 
 ## The daily dispute
 
-The Ministry invites citizens to choose between absurd matters drawn from different walks of life. Each proposed question must stand on its own. After the vote, the agent investigates the winner and presents both sides in the decree. A fictional filing, where present, is explicitly marked and kept apart from evidence.
+The Ministry invites citizens to choose between absurd questions about anything from everyday life to language, mathematics and philosophy. Each proposed question must stand on its own. After the vote, the agent investigates the winner and presents both sides in the decree. A fictional filing, where present, is explicitly marked and kept apart from evidence.
 
 Consider a hypothetical petition to count the time spent waiting for a lift as part of the journey.
 

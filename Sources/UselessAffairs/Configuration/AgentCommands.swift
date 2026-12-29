@@ -55,16 +55,16 @@ func registerDailyCommands(
 ) {
     let editions = FluentTopicStore(database: app.db, schedule: policy.schedule)
     let makeSelection: @Sendable (String) throws -> SelectDailyTopics = { [client = app.http.client.shared] model in
-        let transport = SpriteTransport(client: client)
-        let gateway = try ConnectorDiscovery.openRouter()
-        return try SelectDailyTopics(
-            store: editions,
-            desk: OpenRouterEditorialDesk(model: model, gateway: gateway, transport: transport),
-            commission: FoundingCommission(),
-            fallbackDesks: fallbackModels(primary: model).map {
+        try SpriteGateway.validateFreeID(model)
+        return SelectDailyTopics(store: editions, commission: FoundingCommission()) {
+            let transport = SpriteTransport(client: client)
+            let gateway = try ConnectorDiscovery.openRouter()
+            let desk = try OpenRouterEditorialDesk(model: model, gateway: gateway, transport: transport)
+            let fallbacks = try fallbackModels(primary: model).map {
                 try OpenRouterEditorialDesk(model: $0, gateway: gateway, transport: transport)
             }
-        )
+            return (desk, fallbacks)
+        }
     }
     let store = FluentInvestigationStore(database: app.db)
     let queue = FluentWinningCaseQueue(database: app.db, noticeTarget: communications.noticeTarget)
@@ -94,9 +94,8 @@ func registerDailyCommands(
             try OpenRouterEditorialDesk(model: model, gateway: ConnectorDiscovery.openRouter(),
                                         transport: SpriteTransport(client: client))
         }
-        return RunDailyCycle(ballots: ballots, editions: editions, select: { day in
-            try await makeSelection(model)(day: day)
-        }, investigate: makeWorker(model), refine: refine, agenda: agenda)
+        return try RunDailyCycle(ballots: ballots, select: makeSelection(model),
+                                 investigate: makeWorker(model), refine: refine, agenda: agenda)
     }
     app.asyncCommands.use(SelectTopicCommand(schedule: policy.schedule, makeSelection: makeSelection), as: "select-topic")
     app.asyncCommands.use(InvestigateDueCommand(worker: makeWorker), as: "investigate-due")

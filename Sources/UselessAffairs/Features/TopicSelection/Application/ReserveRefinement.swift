@@ -24,14 +24,20 @@ struct ReserveRefinement: Codable, Sendable {
     var reference: AdmissionRoute { .recall(day: origin, candidate: candidate) }
 
     init?(_ entry: NationalReserve.Entry) {
-        guard let review = entry.review, review.safe, !review.duplicate,
-              (try? review.validate()) != nil, (try? entry.topic.validate()) != nil,
+        guard let review = entry.review else { return nil }
+        self.init(origin: .init(day: entry.day, candidate: entry.id), topic: entry.topic,
+                  review: review, requiresRevision: entry.requiresRevision)
+    }
+
+    init?(origin: CandidateReference, topic: Topic, review: TopicReview, requiresRevision: Bool = false) {
+        guard review.safe, !review.duplicate,
+              (try? review.validate()) != nil, (try? topic.validate()) != nil,
               review.verdict == nil || review.admitted || review.verdict == .alternate
         else { return nil }
-        reconsideration = entry.requiresRevision ? true : nil
-        origin = entry.day
-        candidate = entry.id
-        original = entry.topic
+        reconsideration = requiresRevision ? true : nil
+        self.origin = origin.day
+        candidate = origin.candidate
+        original = topic
         marks = review.scores
         feedback = review.reason
     }

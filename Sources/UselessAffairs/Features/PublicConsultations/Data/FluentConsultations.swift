@@ -81,6 +81,10 @@ struct FluentConsultations: ConsultationReader, BallotWriter, DailyBallots {
             if let previous, previous.closes > timestamp || previous.day >= day {
                 throw ConsultationError.overlapping
             }
+            if edition.stockOrigins != nil {
+                let recent = try await FluentTopicStore.recentPolls(before: day, on: db)
+                guard edition.canOpenStockDraw(after: recent) else { throw ConsultationError.invalidSlate }
+            }
             let options = try ids.map { id in
                 guard edition.topics.indices.contains(id) else { throw ConsultationError.invalidSlate }
                 let topic = edition.topics[id]

@@ -18,7 +18,7 @@ struct WinningCase: Sendable {
               edition.topics.indices.contains(winner.id),
               edition.pendingSearch == nil,
               (0...TopicEdition.legacySearchLimit).contains(edition.searchesUsed),
-              (1...TopicEdition.modelLimit).contains(edition.attempts),
+              (1...TopicEdition.modelLimit).contains(edition.attempts) || (edition.attempts == 0 && edition.isStockBallot),
               edition.admissions?[winner.id]?.route == winner.admission,
               let screening = edition.screening(for: winner.id) else {
             throw ConsultationError.invalidSlate

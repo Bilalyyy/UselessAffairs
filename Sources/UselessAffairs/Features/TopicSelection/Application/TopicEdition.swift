@@ -16,6 +16,8 @@ struct TopicEdition: Codable, Sendable {
     let day: Int
     // Frozen at the first reservation. Absent in pre-commission journals.
     var foundingSeats: Int?
+    // A reused prefix has already been reviewed in its origin edition.
+    var stockOrigins: [CandidateReference]?
     var topics: [Topic] = []
     var reviews: [TopicReview] = []
     // Historical dossiers carried scores and paid screening receipts.
@@ -75,12 +77,24 @@ struct TopicEdition: Codable, Sendable {
 
     enum Stage: Equatable { case propose, review, finalize }
 
+    var hasFreshProposals: Bool { topics.count > stockCount }
+    var hasFreshReviews: Bool { reviews.count > stockCount }
+
+    // A new batch must leave room for its independent reading.
+    var callsNeeded: Int {
+        switch next {
+        case .propose: 2
+        case .review: 1
+        case .finalize: 0
+        }
+    }
+
     var next: Stage {
         let calls = Self.modelLimit - attempts
         guard calls > 0, skippedSupplement != true else { return .finalize }
-        if topics.isEmpty { return calls >= 2 ? .propose : .finalize }
+        if !hasFreshProposals { return calls >= 2 ? .propose : .finalize }
         if reviews.count < topics.count { return .review }
-        if calls >= 2, supplementStarted != true, topics.count <= Self.batchSize,
+        if calls >= 2, supplementStarted != true, topics.count - stockCount <= Self.batchSize,
            ordinarySlate.count < Self.ballotSize { return .propose }
         return .finalize
     }
@@ -90,6 +104,7 @@ struct TopicEdition: Codable, Sendable {
     var slateForArchive: [Topic] {
         guard let shortlist, shortlist.count == Self.ballotSize else { return [] }
         return shortlist.compactMap { id in
+            if stockOrigin(for: id) != nil { return nil }
             if case .recall = admissions?[id]?.route { return nil }
             return topics[id]
         }

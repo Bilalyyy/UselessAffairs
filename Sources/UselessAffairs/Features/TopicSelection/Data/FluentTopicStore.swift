@@ -63,18 +63,26 @@ struct FluentTopicStore: TopicStore {
         }
     }
 
+    private func validateSlot(_ day: Int, at timestamp: TimeInterval, on db: any Database) async throws {
+        guard try schedule.window(at: timestamp).day == day else { throw EditorialError.staleEdition }
+        if schedule == .sessions {
+            let next = Sitting(at: timestamp).next
+            guard next.start - timestamp >= Sitting.minimumVotingTime,
+                  try await !FluentSessionAgenda.reserved(for: next, on: db) else {
+                throw EditorialError.staleEdition
+            }
+        }
+    }
+
     // Reservations outlive the bounded HTTP call. A revision fences stale workers
     // after a crash, without keeping SQLite transactions open across the network.
     func reserve(_ edition: TopicEdition) async throws -> TopicEdition {
         try await sqliteTransaction(on: database) { db in
             let timestamp = now()
-            guard try schedule.window(at: timestamp).day == edition.day else { throw EditorialError.staleEdition }
-            if schedule == .sessions {
-                let next = Sitting(at: timestamp).next
-                guard next.start - timestamp >= Sitting.minimumVotingTime,
-                      try await !FluentSessionAgenda.reserved(for: next, on: db) else {
-                    throw EditorialError.staleEdition
-                }
+            try await validateSlot(edition.day, at: timestamp, on: db)
+            if schedule == .sessions, edition.callsNeeded > 1 {
+                let agenda = FluentSessionAgenda(database: db, now: { timestamp })
+                guard try await agenda.availableCalls() >= edition.callsNeeded else { throw InvestigationError.modelBudgetExceeded }
             }
             let row = try await TopicRecord.find(edition.day, on: db) ?? TopicRecord()
             if row.id != nil {
@@ -99,18 +107,28 @@ struct FluentTopicStore: TopicStore {
 
     func save(_ edition: TopicEdition) async throws -> TopicEdition {
         try await sqliteTransaction(on: database) { db in
-            guard let row = try await TopicRecord.find(edition.day, on: db),
-                  row.edition.revision == edition.revision, row.edition.shortlist == nil else {
-                throw EditorialError.staleEdition
+            let row: TopicRecord
+            if edition.revision == 0 {
+                guard edition.attempts == 0, edition.isStockBallot else { throw EditorialError.staleEdition }
+                try await validateSlot(edition.day, at: now(), on: db)
+                guard try await TopicRecord.find(edition.day, on: db) == nil else { throw EditorialError.busy }
+                row = TopicRecord()
+                row.id = edition.day
+            } else {
+                guard let existing = try await TopicRecord.find(edition.day, on: db),
+                      existing.edition.revision == edition.revision, existing.edition.shortlist == nil else {
+                    throw EditorialError.staleEdition
+                }
+                row = existing
             }
             var next = edition
             next.revision += 1
             row.edition = next
-            // A provisional recall must not consume the final candidacy if the
+            // A provisional recall or stock draw must not consume a candidacy if the
             // edition never opens. Opening freezes the full archive atomically.
             row.slate = next.slateForArchive
             row.busyUntil = 0
-            try await row.update(on: db)
+            try await row.save(on: db)
             return next
         }
     }

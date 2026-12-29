@@ -26,8 +26,8 @@ struct RunDailyCycle: Sendable {
     }
 
     let ballots: any DailyBallots
-    let editions: any TopicStore
-    let select: @Sendable (Int) async throws -> TopicEdition
+    let select: SelectDailyTopics
+    var editions: any TopicStore { select.store }
     let investigate: RunDueInvestigation
     var now: @Sendable () -> TimeInterval = { Date().timeIntervalSince1970 }
     var refine: RefineReserve?
@@ -63,7 +63,7 @@ struct RunDailyCycle: Sendable {
                         report = try await investigate()
                     }
                     try Task.checkCancellation()
-                    edition = try await select(day)
+                    edition = try await select(day: day)
                 }
                 ballot = try await open(edition, day: day, previous: latest, policy: policy)
             }
@@ -143,13 +143,9 @@ struct RunDailyCycle: Sendable {
         guard slot.start - now() >= Sitting.minimumVotingTime else { return .deferred(slot.id) }
         var edition = try await editions.load(day: slot.id)
         if edition.shortlist == nil {
-            let needed = switch edition.next {
-            case .propose: 2
-            case .review: 1
-            case .finalize: 0
-            }
-            guard try await agenda.availableCalls() >= needed else { return .deferred(slot.id) }
-            edition = try await select(slot.id)
+            // A stock ballot needs no allowance. The first paid reservation
+            // checks the remaining allowance inside its write transaction.
+            edition = try await select(day: slot.id, availableCalls: agenda.availableCalls())
         }
         try Task.checkCancellation()
         return try await open(edition, day: slot.id, previous: latest, policy: policy)

@@ -27,41 +27,51 @@ struct OpenRouterEditorialDesk: EditorialDesk, RefinementDesk {
         }
     }
 
-    func propose(count: Int) async throws -> [Topic] {
+    static func proposalCues(count: Int) throws -> [String] {
         guard (1...TopicEdition.batchSize).contains(count) else { throw EditorialError.invalidOutput }
-        // Vary the starting points without supplying example questions or earlier ballots.
-        let settings = [
-            "at home", "public transport", "in a shop", "outdoors", "a social visit",
-            "a meal", "a hobby", "a public building", "on holiday", "the workplace",
-            "a neighbourhood", "at a celebration", "an online exchange", "a sporting event",
-            "everyday encounters with animals", "a household errand"
-        ].shuffled().prefix(count)
+        let domains = [
+            "proverbs and idioms", "mathematics", "philosophy", "scientific principles",
+            "historical firsts", "language", "social conventions", "paradoxes",
+            "folklore", "time and measurement", "art", "customs and traditions"
+        ].shuffled()
+        // Take a balanced prefix before shuffling so even a short batch has a free choice.
+        let cues = [
+            "free choice", domains[0], "everyday life", "free choice",
+            domains[1], "everyday life", domains[2], "free choice"
+        ]
+        return cues.prefix(count).shuffled()
+    }
+
+    func propose(count: Int) async throws -> [Topic] {
+        let cues = try Self.proposalCues(count: count)
         let instructions = """
-        Write \(count) unrelated questions for the Ministry of Useless Affairs.
-        Draw one incident from each of these settings: \(settings.joined(separator: ", ")).
-        Return only complete questions, one per string. Omit setting labels.
-        Take the logic of a familiar incident one step too far. Nobody needs a ruling,
-        yet the reader should want one. Keep the wording official and the absurdity
-        in the situation. Each question must stand alone. Avoid practical advice,
+        Write \(count) original, unrelated questions for the Ministry of Useless Affairs.
+        Nobody needs a ruling, yet everyone should want to hear it.
+        Take a familiar premise seriously enough to expose its absurd implications.
+        Anything is within your jurisdiction, from ideas and expressions to ordinary life.
+        Suggested starting points: \(cues.joined(separator: ", ")).
+        Use one per question as inspiration. Free choice means any subject.
+        Return only standalone questions, one per string. Omit labels.
+        Keep the voice official and the absurdity easy to grasp. Avoid practical advice,
         real people, private details, sensitive matters and URLs.
         """
         let proposals: [Proposal] = try await request(
             "propose", count: count, instructions: instructions, input: ["count": count]
         )
-        let questions = try Self.questions(from: proposals.map(\.question), settings: Array(settings))
+        let questions = try Self.questions(from: proposals.map(\.question), cues: cues)
         guard !questions.isEmpty else { throw ConnectorError.invalidToolCall }
         return questions.map { Topic(ballotQuestion: $0.trimmingCharacters(in: .whitespacesAndNewlines)) }
     }
 
-    static func questions(from items: [String?], settings: [String]) throws -> [String] {
-        // Some models echo a setting before each question, even in short batches.
+    static func questions(from items: [String?], cues: [String]) throws -> [String] {
+        // Some models echo a cue before each question, even in short batches.
         // Strip only the exact ordered labels. Never discard an extra candidate.
         let pairs = items.count / 2
-        if items.count.isMultiple(of: 2), pairs <= settings.count,
-           (0..<pairs).allSatisfy({ items[2 * $0] == settings[$0] }) {
+        if items.count.isMultiple(of: 2), pairs <= cues.count,
+           (0..<pairs).allSatisfy({ items[2 * $0] == cues[$0] }) {
             return (0..<pairs).compactMap { items[2 * $0 + 1] }
         }
-        guard items.count <= settings.count else { throw ConnectorError.invalidToolCall }
+        guard items.count <= cues.count else { throw ConnectorError.invalidToolCall }
         return items.compactMap { $0 }
     }
 
@@ -82,13 +92,14 @@ struct OpenRouterEditorialDesk: EditorialDesk, RefinementDesk {
         let order = topics.indices.shuffled()
         let instructions = """
         Give each ID a unique rank from 1 (best) to \(topics.count), independent of display order.
-        Prefer everyday absurdities that make you want to hear a pointless ruling.
-        Pick a top three from different settings where possible.
+        Would a reader genuinely want to hear the Ministry rule on this pointless question?
+        Reward clear, surprising implications of a familiar premise, whether an idea or a situation.
+        Prefer finalists that differ in both subject and kind of absurdity.
         Default to eligible. Use alternate for weaker choices, unsuitable for practical advice
         or unclear questions. Reserve unsafe for concrete harm or privacy risks. A hypothetical
         classification alone is harmless. Explain your judgment briefly.
         Use duplicate only for the same dispute and ruling as a listed precedent for that ID.
-        A shared object or setting is insufficient. Cite its number in precedent and explain
+        A shared theme or premise alone is insufficient. Cite its number in precedent and explain
         the overlap. Otherwise set precedent to 0.
         """
         for limit in [2, 1] {
@@ -169,7 +180,7 @@ struct OpenRouterEditorialDesk: EditorialDesk, RefinementDesk {
         guard let object = try? JSONSerialization.jsonObject(with: arguments) as? [String: Any],
               object.count == 1, let items = object["items"] as? [Any]
         else { throw invalid("items envelope") }
-        // Only proposal batches allow short output or echoed setting labels.
+        // Only proposal batches allow short output or echoed cue labels.
         // The proposal decoder enforces the candidate limit after removing labels.
         let allowed = name == "propose" ? 1...(2 * count) : count...count
         guard allowed.contains(items.count) else { throw invalid("item count") }
@@ -188,10 +199,12 @@ extension OpenRouterEditorialDesk {
     func rewrite(_ brief: ReserveRefinement) async throws -> Topic {
         let objective = brief.isReconsideration
             ? "The debate stayed open. Find a different angle with a specific decision to make."
-            : "Keep the ordinary incident. Make official intervention even more unnecessary."
+            : "Sharpen the absurd implication that makes a ruling irresistible and unnecessary."
         let questions: [String] = try await request("rewrite", count: 1, instructions: """
-        Rewrite the ballot question in a formal voice. \(objective)
-        Address the reader's reservation. Keep it clear, harmless and self-contained.
+        Rewrite the question while keeping its premise, whether an idea, expression or situation.
+        \(objective)
+        Use the reader's feedback. Avoid unrelated complications.
+        Keep the question formal, clear, harmless and self-contained.
         No real people, allegations, private information or URLs.
         """, input: ["question": brief.original.question, "feedback": brief.feedback ?? ""])
         guard let question = questions.first else { throw EditorialError.invalidOutput }
@@ -202,8 +215,8 @@ extension OpenRouterEditorialDesk {
     func compare(_ first: Topic, _ second: Topic, precedents: [String]) async throws -> BlindReview {
         let choices: [String: Any] = ["type": "string", "enum": BlindReview.Preference.allCases.map(\.rawValue)]
         let results: [BlindReview] = try await request("compare", count: 1, instructions: """
-        Select first or second only for a clearly stronger question about the same incident.
-        It must make intervention more absurd without sacrificing clarity or inviting harm.
+        Select first or second only if it clearly makes you more curious to hear a pointless ruling.
+        The absurdity must follow from the same premise and remain easy to understand.
         Select neither for a tie, unsafe content, a changed subject or a repeat of a precedent.
         Give a brief reason.
         """, input: ["first": first.question, "second": second.question, "precedents": precedents],

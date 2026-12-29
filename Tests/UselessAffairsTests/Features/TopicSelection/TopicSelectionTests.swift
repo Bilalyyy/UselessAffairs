@@ -319,7 +319,8 @@ struct TopicSelectionTests {
             let ledger = try #require(try await ResearchBudgetRecord.query(on: app.db).first())
             ledger.ledger.modelCallsToday = ResearchBudget.dailyModelCalls
             try await ledger.update(on: app.db)
-            let result = try await select(day: day)
+            let resumed = SelectDailyTopics(store: select.store) { throw ConnectorError.connectorUnavailable }
+            let result = try await resumed(day: day, availableCalls: 0)
             #expect(result.shortlist == [0, 1, 2])
             #expect(result.admissions == nil)
             #expect(result.attempts == reviewed.attempts)
@@ -352,6 +353,11 @@ struct TopicSelectionTests {
             #expect(result.shortlist == [0, 1, 2])
             let replay = try await select(day: day)
             #expect(replay.revision == result.revision)
+            // Private assessments survive the cut without turning unseen questions into precedents.
+            #expect(replay.topics.count == 8)
+            #expect(replay.reviews.map(\.id).sorted() == Array(replay.topics.indices))
+            let history = try await store.history(before: day + 1)
+            #expect(history.map(\.topic) == result.slate)
             let ledger = try await ResearchBudgetRecord.query(on: app.db).first()
             #expect(ledger?.ledger.modelCallsToday == 2)
             #expect(ledger?.ledger.searchesToday == 0)

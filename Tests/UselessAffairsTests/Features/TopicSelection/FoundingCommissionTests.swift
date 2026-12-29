@@ -73,17 +73,21 @@ struct FoundingCommissionTests {
                 let select = SelectDailyTopics(store: store, desk: desk, commission: FoundingCommission())
                 let first = try await select(day: day, oneStep: true)
                 #expect(first.foundingSeats == seats)
-                #expect(first.attempts == 1)
+                #expect(first.attempts == (seats == 0 ? 0 : 1))
                 if seats == 1 || seats == 2 {
                     let questions = first.topics.map(\.question)
                     #expect(questions == questions.sorted())
                 }
-                #expect(first.reviews.count == (offset == 0 ? 8 : 0))
+                if seats == 0 {
+                    #expect(first.isStockBallot)
+                } else {
+                    #expect(first.reviews.count == (offset == 0 ? 8 : 0))
+                }
                 let resumed = SelectDailyTopics(store: store, desk: desk, commission: FoundingCommission())
                 let edition = try await resumed(day: day)
                 #expect(edition.topics == first.topics)
                 #expect(edition.slate.count == 3)
-                #expect(edition.attempts == (offset == 0 ? 1 : 2))
+                #expect(edition.attempts == [1, 2, 2, 0, 0][offset])
                 #expect(edition.searchesUsed == 0)
                 #expect(try await resumed(day: day).revision == edition.revision)
                 #expect(try await store.foundingSeats(before: day + 1) == seats)
@@ -100,7 +104,10 @@ struct FoundingCommissionTests {
                 let winner = try WinningCase(poll: poll, edition: edition, now: poll.closes)
                 #expect(winner.seed.question == edition.slate.first?.question)
                 let ledger = try #require(try await ResearchBudgetRecord.query(on: app.db).sort(\.$id, .descending).first())
-                #expect(ledger.ledger.modelCallsToday == edition.attempts)
+                var budget = ledger.ledger
+                try budget.start(BudgetPeriod(Date(timeIntervalSince1970: time)))
+                let spent = budget.modelCallsToday
+                #expect(spent == edition.attempts)
                 #expect(ledger.ledger.searchesToday == 0)
             }
         }
