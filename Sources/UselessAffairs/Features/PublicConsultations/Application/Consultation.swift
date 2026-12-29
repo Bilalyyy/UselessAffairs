@@ -29,6 +29,10 @@ struct ConsultationPolicy: Sendable {
         guard enabled else { return time }
         switch schedule {
         case .paris: return try schedule.window(at: time).end
+        case .sessions:
+            let end = try schedule.window(at: time).end
+            guard end - time >= Sitting.minimumVotingTime else { throw EditorialError.staleEdition }
+            return end
         case .duration: return time + Double(first ? firstDuration : duration)
         }
     }

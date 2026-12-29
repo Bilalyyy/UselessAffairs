@@ -19,14 +19,30 @@ struct Investigation: Codable, Equatable, Sendable {
     // A delayed wake can handle an older edition. Apply the interval in both
     // directions using the stable consultation key, independent of execution time.
     static let abstentionInterval = 30
-    var neighbouringConsultations: [String] {
+    static func sessionID(_ id: String) -> Int? {
+        guard let day = consultationID(id), Sitting.isSession(day) else { return nil }
+        return day
+    }
+
+    private static func consultationID(_ id: String) -> Int? {
         let prefix = "consultation-"
-        guard id.hasPrefix(prefix), let day = Int(id.dropFirst(prefix.count)),
-              id == Self.id(forConsultation: day) else { return [] }
+        guard id.hasPrefix(prefix), let day = Int(id.dropFirst(prefix.count)), day >= 0,
+              id == Self.id(forConsultation: day) else { return nil }
+        return day
+    }
+
+    var consultationDay: Int? { Self.consultationID(id).map(Sitting.day(of:)) }
+
+    // Only daily editions lack a calendar index. Include the actual day of
+    // cutover in case its original ballot also left a question open.
+    var neighbouringConsultations: [String] {
+        guard let day = consultationDay else { return [] }
         let radius = Self.abstentionInterval - 1
         return (-radius...radius).compactMap { offset in
             let (other, overflow) = day.addingReportingOverflow(offset)
-            return offset == 0 || overflow ? nil : Self.id(forConsultation: other)
+            guard !overflow else { return nil }
+            let neighbour = Self.id(forConsultation: other)
+            return neighbour == id ? nil : neighbour
         }
     }
 

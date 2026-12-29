@@ -33,7 +33,7 @@ struct FluentRefinementStore: RefinementStore {
     var now: @Sendable () -> TimeInterval = { Date().timeIntervalSince1970 }
 
     func availability(on day: Int) async throws -> RefinementAvailability {
-        if let record = try await RefinementRecord.find(day, on: database) {
+        if let record = try await RefinementRecord.find(Sitting.day(of: day), on: database) {
             // An in-flight provider call may already have spent its credit.
             // Only a committed draft can safely resume at the second call.
             // A pending draft from the previous office has incompatible
@@ -47,7 +47,7 @@ struct FluentRefinementStore: RefinementStore {
     }
 
     private func hasCapacity(day: Int, calls: Int, at time: TimeInterval, on db: any Database) async throws -> Bool {
-        guard Int(time / 86_400) == day,
+        guard Int(time / 86_400) == Sitting.day(of: day),
               let row = try await ConsultationRecord.query(on: db).field(\.$poll)
                 .filter(\.$id == day).first(),
               try await ConsultationSchedule.query(on: db).field(\.$id).filter(\.$id < day).first() == nil
@@ -55,6 +55,7 @@ struct FluentRefinementStore: RefinementStore {
         let period = BudgetPeriod(Date(timeIntervalSince1970: time))
         var budget = try await ResearchBudgetRecord.find(period.month, on: db)?.ledger ?? ResearchBudget()
         try budget.start(period)
+        if Sitting.isSession(day), budget.availableCalls(in: period) < calls + 2 { return false }
         return budget.canRefine(during: row.poll, at: time, calls: calls)
     }
 
@@ -62,13 +63,14 @@ struct FluentRefinementStore: RefinementStore {
         try await sqliteTransaction(on: database) { db in
             let timestamp = now()
             // A Sprite may have slept through midnight while a provider was replying.
-            guard Int(timestamp / 86_400) == day else { return false }
-            let existing = try await RefinementRecord.find(day, on: db)
+            let workDay = Sitting.day(of: day)
+            guard Int(timestamp / 86_400) == workDay else { return false }
+            let existing = try await RefinementRecord.find(workDay, on: db)
             let record: RefinementRecord
             if stage == .drafting {
                 guard existing == nil else { return false }
                 record = RefinementRecord()
-                record.id = day
+                record.id = workDay
                 record.origin = job.origin
                 record.candidate = job.candidate
             } else {
@@ -79,7 +81,7 @@ struct FluentRefinementStore: RefinementStore {
             if stage == .drafting || stage == .comparing {
                 let calls = stage == .drafting ? 2 : 1
                 guard try await hasCapacity(day: day, calls: calls, at: timestamp, on: db) else { return false }
-                try await updateBudget(on: db, timestamp: timestamp, .refinement(day: day))
+                try await updateBudget(on: db, timestamp: timestamp, .refinement(day: workDay))
             }
             record.stage = stage
             record.job = job

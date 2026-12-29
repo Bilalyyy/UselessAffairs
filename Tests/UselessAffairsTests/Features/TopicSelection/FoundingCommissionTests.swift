@@ -170,7 +170,7 @@ extension FoundingCommissionTests {
             let day = Int(reset / 86_400)
             let budget = ResearchBudgetRecord()
             budget.id = 202612
-            budget.ledger = ResearchBudget(day: 28, available: 861, searchesToday: 25, modelCallsToday: 42)
+            budget.ledger = ResearchBudget(day: 28, available: 861, searchesToday: 25, modelCallsToday: ResearchBudget.dailyModelCalls - 3)
             try await budget.create(on: app.db)
 
             func select(at time: Double) -> SelectDailyTopics {
@@ -185,10 +185,10 @@ extension FoundingCommissionTests {
             #expect(edition.searchesUsed == 0)
             #expect(edition.slate.allSatisfy { $0.foundingReference != nil })
             let spent = try #require(try await ResearchBudgetRecord.find(202612, on: app.db)?.ledger)
-            #expect(spent.day == 28 && spent.modelCallsToday == 43 && spent.searchesToday == 25)
+            #expect(spent.day == 28 && spent.modelCallsToday == ResearchBudget.dailyModelCalls - 2 && spent.searchesToday == 25)
             let resumed = try await select(at: reset)(day: day)
             #expect(resumed.revision == edition.revision)
-            #expect(try await ResearchBudgetRecord.find(202612, on: app.db)?.ledger.modelCallsToday == 43)
+            #expect(try await ResearchBudgetRecord.find(202612, on: app.db)?.ledger.modelCallsToday == ResearchBudget.dailyModelCalls - 2)
         }
     }
 }

@@ -25,11 +25,13 @@ struct BudgetPeriod: Sendable {
     let month: Int
     let day: Int
     let daysInMonth: Int
+    let sitting: Sitting
     var daysLeft: Int { daysInMonth - day + 1 }
 
     init(_ date: Date) {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .gmt
+        sitting = Sitting(at: date.timeIntervalSince1970)
         month = calendar.component(.year, from: date) * 100 + calendar.component(.month, from: date)
         day = calendar.component(.day, from: date)
         daysInMonth = calendar.range(of: .day, in: .month, for: date)?.count ?? 31
@@ -42,7 +44,7 @@ struct ResearchBudget: Codable, Sendable {
     static let maximumCredits = 25
     // A full inquiry can require intake, one decision per search and a verdict.
     static let maximumResearchCalls = maximumCredits + 2
-    static let dailyModelCalls = 45
+    static let dailyModelCalls = 1_000
 
     var day = 0
     var available: Int?
@@ -72,6 +74,22 @@ struct ResearchBudget: Codable, Sendable {
         guard let available, remaining(period) > 0 else { throw InvestigationError.searchBudgetExceeded }
         self.available = available - 1
         searchesToday += 1
+    }
+
+    // Release cumulative shares rather than resetting the allowance on each
+    // wake. Unused capacity stays available through the final UTC quarter.
+    func availableCalls(in period: BudgetPeriod) -> Int {
+        let released = Self.dailyModelCalls * (period.sitting.indexToday + 1) / Sitting.perDay
+        return max(0, released - modelCallsToday)
+    }
+
+    func availableSearches(in period: BudgetPeriod) -> Int {
+        let remaining = remaining(period)
+        let daily = remaining + searchesToday
+        // Open the hour's share at :00, giving the ordinary case first use.
+        let hours = period.sitting.indexToday / 4 + 1
+        let released = daily * hours / 24
+        return max(0, released - searchesToday)
     }
 
     var canCallModel: Bool { modelCallsToday < Self.dailyModelCalls }

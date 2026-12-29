@@ -53,7 +53,10 @@ struct FluentInvestigationStore: InvestigationStore {
     func reconcile(_ quota: SearchQuota, in session: InvestigationSession) async throws -> Int {
         try await sqliteTransaction(on: database) { db in
             _ = try await ownedRecord(session, on: db)
-            return try await updateBudget(on: db, timestamp: now(), .reconcile(quota))
+            return try await updateBudget(
+                on: db, timestamp: now(), .reconcile(quota),
+                session: Investigation.sessionID(session.investigation.id) != nil
+            )
         }
     }
 
@@ -102,8 +105,13 @@ struct FluentInvestigationStore: InvestigationStore {
     }
 
     private func mayAbstain(in session: InvestigationSession, on db: any Database) async throws -> Bool {
+        guard let day = session.investigation.consultationDay else { return false }
+        // Session keys multiply the number of journals per day. Index only
+        // exceptional open decisions and keep reading pre-upgrade daily files.
+        let radius = Investigation.abstentionInterval - 1
+        if try await OpenDecisionDay.query(on: db)
+            .filter(\.$id >= day - radius).filter(\.$id <= day + radius).first() != nil { return false }
         let ids = session.investigation.neighbouringConsultations
-        guard !ids.isEmpty else { return false }
         // The final checkpoint precedes publication. Count it even if a worker
         // is interrupted before the public record can be written.
         let neighbours = try await InvestigationRecord.query(on: db)
@@ -119,6 +127,11 @@ struct FluentInvestigationStore: InvestigationStore {
             }
             if progress.leavesDebateOpen {
                 guard try await mayAbstain(in: session, on: db) else { throw InvestigationError.invalidCheckpoint }
+                if let edition = Investigation.sessionID(session.investigation.id) {
+                    let marker = OpenDecisionDay()
+                    marker.id = Sitting.day(of: edition)
+                    try await marker.create(on: db)
+                }
             }
             if case .requested = progress.steps.last {
                 try await updateBudget(

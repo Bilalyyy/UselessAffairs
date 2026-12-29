@@ -3,7 +3,7 @@ import Foundation
 /// The edition key follows the closing date in Paris. Quotas and Treasury
 /// entries always follow the UTC instant the work actually takes place.
 enum BallotSchedule: String, Sendable {
-    case paris, duration
+    case paris, duration, sessions
 
     struct Window: Sendable {
         let day: Int
@@ -12,6 +12,9 @@ enum BallotSchedule: String, Sendable {
 
     func window(at time: TimeInterval) throws -> Window {
         switch self {
+        case .sessions:
+            let next = Sitting(at: time).next
+            return Window(day: next.id, end: next.start)
         case .duration:
             let day = Int(time / 86_400)
             return Window(day: day, end: Double(day + 1) * 86_400)

@@ -91,7 +91,7 @@ struct ResearchBudgetTests {
     @Test func modelCallsResetDailyWithoutRefundingSettledCalls() throws {
         var ledger = ResearchBudget()
         try ledger.start(period("2027-01-01"))
-        for _ in 0..<45 { try ledger.reserveModelCall() }
+        for _ in 0..<1_000 { try ledger.reserveModelCall() }
         #expect(throws: InvestigationError.modelBudgetExceeded) { try ledger.reserveModelCall() }
         try ledger.start(period("2027-01-02"))
         try ledger.reserveModelCall()

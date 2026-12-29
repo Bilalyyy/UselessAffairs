@@ -17,7 +17,7 @@ enum RefinementStage: String, Codable, Sendable {
 
 extension ResearchBudget {
     func canRefine(during poll: Consultation, at time: Double, calls: Int) -> Bool {
-        let midnight = Double(poll.day + 1) * 86_400
+        let midnight = Double(Sitting.day(of: poll.day) + 1) * 86_400
         // Each call can take 120 seconds. Finish before a deadline or quota rollover.
         guard poll.isOpen(at: time), min(midnight, poll.closes) - time > Double(calls * 120 + 60)
         else { return false }
@@ -78,7 +78,7 @@ struct RefineReserve: Sendable {
               try await store.advance(job, on: day, to: .comparing) else { return nil }
         let precedents = EditorialMatches(for: draft, in: history).references.map(\.question)
         // The reviewer sees neither the brief nor which version is the original.
-        let draftFirst = day.isMultiple(of: 2)
+        let draftFirst = Sitting.day(of: day).isMultiple(of: 2)
         let (first, second) = draftFirst ? (draft, job.original) : (job.original, draft)
         let review = try await desk.compare(first, second, precedents: precedents)
         job.record(review, draftFirst: draftFirst)

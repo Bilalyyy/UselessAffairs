@@ -44,6 +44,15 @@ struct AppealsOfficeTests {
         #expect(reserve.available(on: 44).isEmpty)
     }
 
+    @Test func recentSessionsCannotCrowdEveryEligibleMatterOutOfTheReserve() throws {
+        let today = Sitting.firstEdition(on: 20_000)
+        let eligible = try result(day: today - 3 * Sitting.perDay, score: 80)
+        let recent = try (1...24).map { try result(day: today - $0, score: 80) }
+        let archive = NationalReserve(recent + [eligible], at: 60, forEdition: today)
+        #expect(archive.entries.count == NationalReserve.capacity)
+        #expect(archive.available(on: today).count == 2)
+    }
+
     @Test func voteShareOutranksRawVotesAndArchiveMarks() throws {
         var (older, first) = try result(day: 1, score: 55)
         var (newer, second) = try result(day: 2, score: 99)

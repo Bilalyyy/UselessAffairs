@@ -246,7 +246,7 @@ struct EditorialPolicy {
         var score = review.merit
         for (field, days, penalty) in rules {
             if history.contains(where: {
-                day - $0.day <= days && Topic.key($0.topic[keyPath: field]) == Topic.key(topic[keyPath: field])
+                Sitting.day(of: day) - Sitting.day(of: $0.day) <= days && Topic.key($0.topic[keyPath: field]) == Topic.key(topic[keyPath: field])
             }) { score -= penalty }
         }
         return score

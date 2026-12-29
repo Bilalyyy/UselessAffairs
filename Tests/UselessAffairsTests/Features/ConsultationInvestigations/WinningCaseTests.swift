@@ -340,11 +340,11 @@ struct WinningCaseTests {
             let job = try #require(ReserveRefinement(candidate))
             #expect(job.isReconsideration)
             #expect(!job.permits(candidate.topic, history: []))
-            for day in [13, 71, 72] {
+            for day in [13, 71, 72, Sitting.firstEdition(on: 42), Sitting.firstEdition(on: 72)] {
                 let seed = Investigation(id: Investigation.id(forConsultation: day), question: report.investigation.question,
                                          source: "Fixture", observations: [], method: .question, webEnabled: true, debate: debate)
                 let session = try await store.acquire(seed)
-                #expect(try await store.mayAbstain(in: session) == (day == 72))
+                #expect(try await store.mayAbstain(in: session) == (Sitting.day(of: day) == 72))
                 if day == 71 {
                     // Another worker could have prepared its plan before the open decree committed.
                     var journal = InvestigationProgress.pending

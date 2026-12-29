@@ -31,12 +31,15 @@ extension ResearchBudget {
             resource = kind
         }
 
+        let paced = Investigation.sessionID(investigationID) != nil
         let slot: Int
         switch resource {
         case .deliberation:
+            if paced && availableCalls(in: period) == 0 { throw InvestigationError.modelBudgetExceeded }
             try reserveModelCall()
             slot = modelCallsToday
         case .search:
+            if paced && availableSearches(in: period) == 0 { throw InvestigationError.searchBudgetExceeded }
             try reserveSearch(period)
             slot = searchesToday
         }

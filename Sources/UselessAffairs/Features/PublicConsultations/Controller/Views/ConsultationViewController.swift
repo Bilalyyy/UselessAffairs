@@ -16,10 +16,11 @@ struct ConsultationViewController: RouteCollection, Sendable {
     }
 
     private func progress(_ request: Request) async throws -> Response {
+        let now = Date().timeIntervalSince1970
         guard let day = request.parameters.get("day", as: Int.self),
-              let status = try await cases.status(for: day, at: Date().timeIntervalSince1970)
+              let status = try await cases.status(for: day, at: now)
         else { throw Abort(.notFound) }
-        let fragment = Fragment(proceedings: CaseProgressViewModel(status, day: day))
+        let fragment = Fragment(proceedings: CaseProgressViewModel(status, day: day, now: now))
         let response = try await request.renderPage("PublicConsultations/progress", fragment)
         response.headers.replaceOrAdd(name: .cacheControl, value: "no-store")
         // Only the complete consultation report belongs in search results.

@@ -31,16 +31,16 @@ struct ReserveRefinementTests {
         let short = try Consultation(day: 0, options: options, now: 0, duration: 43_200)
         let full = try Consultation(day: 0, options: options, now: 1, duration: 86_400)
         var budget = ResearchBudget()
-        budget.modelCallsToday = 16
+        budget.modelCallsToday = ResearchBudget.dailyModelCalls - 29
         #expect(budget.canRefine(during: short, at: 10, calls: 2))
         #expect(!budget.canRefine(during: short, at: 43_000, calls: 2))
-        budget.modelCallsToday = 17
+        budget.modelCallsToday = ResearchBudget.dailyModelCalls - 28
         #expect(!budget.canRefine(during: short, at: 10, calls: 2))
         #expect(budget.canRefine(during: short, at: 10, calls: 1))
-        budget.modelCallsToday = 43
+        budget.modelCallsToday = ResearchBudget.dailyModelCalls - 2
         #expect(budget.canRefine(during: full, at: 10, calls: 2))
         #expect(!budget.canRefine(during: full, at: 86_200, calls: 2))
-        budget.modelCallsToday = 44
+        budget.modelCallsToday = ResearchBudget.dailyModelCalls - 1
         #expect(!budget.canRefine(during: full, at: 10, calls: 2))
     }
 }

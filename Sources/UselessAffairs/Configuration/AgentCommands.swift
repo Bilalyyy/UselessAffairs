@@ -87,6 +87,7 @@ func registerDailyCommands(
         }
     }
     let refinements = FluentRefinementStore(database: app.db)
+    let agenda = FluentSessionAgenda(database: app.db)
     let cycle = DailyCycleCommand(policy: policy) { [client = app.http.client.shared] model in
         try SpriteGateway.validateFreeID(model)
         let refine = RefineReserve(editions: editions, store: refinements) {
@@ -95,7 +96,7 @@ func registerDailyCommands(
         }
         return RunDailyCycle(ballots: ballots, editions: editions, select: { day in
             try await makeSelection(model)(day: day)
-        }, investigate: makeWorker(model), refine: refine)
+        }, investigate: makeWorker(model), refine: refine, agenda: agenda)
     }
     app.asyncCommands.use(SelectTopicCommand(schedule: policy.schedule, makeSelection: makeSelection), as: "select-topic")
     app.asyncCommands.use(InvestigateDueCommand(worker: makeWorker), as: "investigate-due")

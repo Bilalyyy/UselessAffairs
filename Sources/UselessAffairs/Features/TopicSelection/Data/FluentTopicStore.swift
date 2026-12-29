@@ -69,6 +69,13 @@ struct FluentTopicStore: TopicStore {
         try await sqliteTransaction(on: database) { db in
             let timestamp = now()
             guard try schedule.window(at: timestamp).day == edition.day else { throw EditorialError.staleEdition }
+            if schedule == .sessions {
+                let next = Sitting(at: timestamp).next
+                guard next.start - timestamp >= Sitting.minimumVotingTime,
+                      try await !FluentSessionAgenda.reserved(for: next, on: db) else {
+                    throw EditorialError.staleEdition
+                }
+            }
             let row = try await TopicRecord.find(edition.day, on: db) ?? TopicRecord()
             if row.id != nil {
                 guard row.busyUntil <= timestamp, row.edition.revision == edition.revision,

@@ -26,8 +26,9 @@ extension TopicEdition {
         if topics[id].ballotOnly == true {
             let readings = reviews.filter { $0.id == id }
             switch admissions?[id]?.route {
-            case .recall:
-                guard readings.isEmpty, case .unsearched = admissions?[id]?.screening else { return nil }
+            case .recall(let origin, let candidate):
+                guard candidate >= 0, NationalReserve.eligible(origin, on: day), readings.isEmpty,
+                      case .unsearched = admissions?[id]?.screening else { return nil }
             case .appeal:
                 guard readings.count == 1, let reading = readings.first, reading.verdict == .alternate,
                       (try? reading.validate()) != nil, case .unsearched = admissions?[id]?.screening else { return nil }
@@ -40,8 +41,7 @@ extension TopicEdition {
             case (.appeal, .verified):
                 return nil
             case (.recall(let origin, let candidate), _):
-                guard candidate >= 0, origin >= day - NationalReserve.retentionDays,
-                      origin <= day - NationalReserve.coolingDays else { return nil }
+                guard candidate >= 0, NationalReserve.eligible(origin, on: day) else { return nil }
                 if case .verified(let receipt) = admission.screening {
                     guard !receipt.sources.isEmpty,
                           InvestigationProgress.pending.acceptsWebEvidence(.received(receipt)) else { return nil }
@@ -94,7 +94,7 @@ struct NationalReserve: Sendable {
 
     init(_ records: [(poll: Consultation, edition: TopicEdition)], at time: Double,
          firstDay: Int? = nil, openDebates: [Int: String] = [:],
-         refinements: [AdmissionRoute: Refinement] = [:]) {
+         refinements: [AdmissionRoute: Refinement] = [:], forEdition: Int? = nil) {
         // Only the original two-choice launch ballot missed the appeals procedure.
         // These submissions never stood for election and occupy no reserve seats.
         inauguralEdition = records.first { poll, edition in
@@ -111,6 +111,13 @@ struct NationalReserve: Sendable {
         }.filter { !recalled.contains(.recall(day: $0.day, candidate: $0.id)) }
 
         let ranked = candidates.sorted {
+            // A few hours of new finalists could otherwise displace every
+            // eligible runner-up before the three-day cooling period ends.
+            if let day = forEdition, Sitting.isSession(day) {
+                let left = !$0.requiresRevision && Self.eligible($0.day, on: day)
+                let right = !$1.requiresRevision && Self.eligible($1.day, on: day)
+                if left != right { return left }
+            }
             if $0.support != $1.support { return $0.support > $1.support }
             // A share of the vote and a place on the sealed slate have
             // the same meaning across every generation of editorial rules.
@@ -168,7 +175,12 @@ struct NationalReserve: Sendable {
         }
     }
 
+    static func eligible(_ origin: Int, on day: Int) -> Bool {
+        let age = Sitting.day(of: day) - Sitting.day(of: origin)
+        return (coolingDays...retentionDays).contains(age)
+    }
+
     func available(on day: Int) -> [Entry] {
-        entries.filter { !$0.requiresRevision && (Self.coolingDays...Self.retentionDays).contains(day - $0.day) }
+        entries.filter { !$0.requiresRevision && Self.eligible($0.day, on: day) }
     }
 }

@@ -6,6 +6,8 @@ protocol DailyBallots: LatestBallotReader {
 
 struct RunDailyCycle: Sendable {
     enum Ballot: Equatable, Sendable {
+        case reserved(Int)
+        case deferred(Int)
         case existing(Int)
         case waiting(Int)
         case selecting(Int)
@@ -20,6 +22,7 @@ struct RunDailyCycle: Sendable {
         let investigation: InvestigationReport?
         let refinement: RefinementStage?
         let refinementFailed: Bool
+        let appointment: Appointment?
     }
 
     let ballots: any DailyBallots
@@ -28,11 +31,15 @@ struct RunDailyCycle: Sendable {
     let investigate: RunDueInvestigation
     var now: @Sendable () -> TimeInterval = { Date().timeIntervalSince1970 }
     var refine: RefineReserve?
+    var agenda: (any SessionAgenda)?
 
     // SQLite owns the checkpoints. A single wake handles at most today's edition
     // and one due case, including a newly opened ballot with an immediate result.
     func callAsFunction(policy: ConsultationPolicy) async throws -> Result {
         try Task.checkCancellation()
+        if policy.schedule == .sessions {
+            return try await runSession(policy)
+        }
         let window = try policy.schedule.window(at: now())
         let day = window.day
         var checkedQueue = false
@@ -73,11 +80,17 @@ struct RunDailyCycle: Sendable {
         }
         try Task.checkCancellation()
         if !checkedQueue { report = try await investigate() }
+        return try await result(for: ballot, day: day, report: report)
+    }
+
+    private func result(
+        for ballot: Ballot, day: Int, report: InvestigationReport?, appointment: Appointment? = nil
+    ) async throws -> Result {
         // Use a separate idle wake. A late decision must not delay a poll or
         // turn a successful publication into a failed cycle.
         var refinement: RefinementStage?
         var failed = false
-        if ballot == .existing(day), report == nil, let refine {
+        if ballot == .existing(day), report == nil, appointment == nil, let refine {
             do {
                 refinement = try await refine(day: day)
             } catch is CancellationError {
@@ -87,7 +100,59 @@ struct RunDailyCycle: Sendable {
                 failed = true
             }
         }
-        return Result(ballot: ballot, investigation: report, refinement: refinement, refinementFailed: failed)
+        return Result(ballot: ballot, investigation: report, refinement: refinement, refinementFailed: failed,
+                      appointment: appointment)
+    }
+
+    // Always give a real winner priority. If the work crosses a boundary,
+    // recalculate the next opening instead of replaying missed elections.
+    private func runSession(_ policy: ConsultationPolicy) async throws -> Result {
+        guard let agenda else { throw ConsultationError.configuration }
+        let report: InvestigationReport?
+        do {
+            report = try await investigate()
+        } catch InvestigationError.modelBudgetExceeded {
+            // A shared quota pause is expected. A case-specific failure still
+            // needs the normal diagnostic and retry path.
+            guard try await agenda.availableCalls() == 0 else { throw InvestigationError.modelBudgetExceeded }
+            report = nil
+        }
+        try Task.checkCancellation()
+        let appointment = try await agenda.callNext()
+        let upcoming = Sitting(at: now()).next
+        let ballot: Ballot
+        do {
+            ballot = try await prepare(upcoming, policy: policy, agenda: agenda)
+        } catch EditorialError.busy {
+            ballot = .selecting(upcoming.id)
+        } catch EditorialError.staleEdition {
+            ballot = .dayChanged
+        } catch InvestigationError.modelBudgetExceeded {
+            ballot = .deferred(upcoming.id)
+        }
+        return try await result(for: ballot, day: upcoming.id, report: report, appointment: appointment)
+    }
+
+    private func prepare(_ slot: Sitting, policy: ConsultationPolicy, agenda: any SessionAgenda) async throws -> Ballot {
+        let latest = try await ballots.latestPoll()
+        if let latest {
+            if latest.day >= slot.id { return .existing(latest.day) }
+            if latest.closes > now() { return .waiting(latest.day) }
+        }
+        if try await agenda.reserved(for: slot) { return .reserved(slot.id) }
+        guard slot.start - now() >= Sitting.minimumVotingTime else { return .deferred(slot.id) }
+        var edition = try await editions.load(day: slot.id)
+        if edition.shortlist == nil {
+            let needed = switch edition.next {
+            case .propose: 2
+            case .review: 1
+            case .finalize: 0
+            }
+            guard try await agenda.availableCalls() >= needed else { return .deferred(slot.id) }
+            edition = try await select(slot.id)
+        }
+        try Task.checkCancellation()
+        return try await open(edition, day: slot.id, previous: latest, policy: policy)
     }
 
     private func open(

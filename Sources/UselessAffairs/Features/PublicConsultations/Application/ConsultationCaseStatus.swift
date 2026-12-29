@@ -7,7 +7,7 @@ enum ConsultationCaseStatus: Sendable, Equatable {
 
     // Only public categories cross the boundary. A retry is not necessarily a budget issue.
     enum Pause: Sendable, Equatable {
-        case nextSitting, dailyAllowance, rateLimit, duplicateSearch, proceduralReview
+        case nextSitting, sittingAllowance, dailyAllowance, rateLimit, duplicateSearch, proceduralReview
     }
 }
 

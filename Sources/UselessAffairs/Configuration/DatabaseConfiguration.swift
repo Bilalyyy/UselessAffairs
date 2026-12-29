@@ -41,4 +41,6 @@ func registerMigrations(_ app: Application) {
     app.migrations.add(CreateInvestigationIncidents())
     app.migrations.add(CreatePublicCommunications())
     app.migrations.add(AddCommunicationDelivery())
+    app.migrations.add(CreateSessionAppointments())
+    app.migrations.add(CreateOpenDecisionDays())
 }

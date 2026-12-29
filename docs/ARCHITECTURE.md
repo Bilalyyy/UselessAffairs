@@ -63,7 +63,7 @@ FROM investigation_incidents ORDER BY id DESC LIMIT 20;
 
 ## Daily cycle
 
-Each scheduled invocation of `daily-cycle` advances the current edition and handles one due investigation. The application reuses the existing edition, ballot, queue and investigation journals. No additional scheduler table or resident process is required.
+Each scheduled invocation of `daily-cycle` advances the current edition and handles one due investigation. The application reuses the existing edition, ballot, queue and investigation journals. Daily scheduling uses the existing tables. Quarter-hour scheduling adds an appointment register. Both modes exit after each wake.
 
 1. Read the latest ballot without its signing key. Reuse the ballot for the current edition. Skip selection if an earlier vote occupies the entire window.
 2. If the edition needs provider calls, check for an overdue investigation first so the winner has priority on the shared budget. Resume the current edition, or reuse its frozen shortlist. An empty final slate remains empty. A previous vote may continue during selection.
@@ -71,6 +71,25 @@ Each scheduled invocation of `daily-cycle` advances the current edition and hand
 4. If no earlier job was attempted, check the queue after opening. This also handles direct selections with no voting period. The existing case lease, source checks and publication transaction apply. A selection failure still allows the queue to advance before the command reports failure.
 
 The launcher resolves paths relative to the installed release. Connector discovery is validated only when provider access is needed. The application can open a prepared ballot or publish an already completed case without remote calls.
+
+### Quarter-hour schedule
+
+With `PUBLIC_CONSULTATION_SCHEDULE=sessions`, the next UTC quarter hour is the next ordinary closing time. The edition key is 1,000,000 plus the number of elapsed 900-second intervals since the Unix epoch. Existing daily keys, votes and investigation IDs retain their meaning. Use the closing date for the three-day cooling period and 30-day retention period. The reserve office still gets at most one job per UTC date.
+
+| UTC minute | Preferred proceeding | Assignment |
+| --- | --- | --- |
+| 00 | Ordinary | Ballot winner |
+| 15 | Appeal | Oldest citizen filing |
+| 30 | Clarification | Oldest citizen filing |
+| 45 | Ex officio | Oldest ministerial referral |
+
+Citizen appointments share both seats regardless of type. A filing carries a stable ticket, a typed procedure and a published decree ID. Reusing a ticket for the same request returns the same booking. The next booking accounts for pending requests, including missed appointments, and skips an ordinary selection already in progress. The first editorial reservation also checks for appointments in the same SQLite transaction. Vacancies revert to ordinary proceedings.
+
+Only the current sitting can call a filing. After an outage the oldest pending request keeps its original appointment and receives a separate actual sitting. Each actual sitting is unique. A second wake reads the same assignment. An assignment records a handoff for future procedure handlers and never certifies a ruling. There is no public filing endpoint.
+
+Each wake checks one overdue investigation before considering a new ballot. The worker recalculates the next deadline after that work. A five-minute delay leaves ten minutes until the next boundary. Less than 60 seconds of voting time defers the opening. Missed empty windows expire without generating a backlog. The case card displays a delay once a full sitting has elapsed since closure.
+
+`CreateSessionAppointments` stores bookings and assignments. `CreateOpenDecisionDays` indexes exceptional open decisions at the final investigation checkpoint to preserve the 30-day interval without loading thousands of journals. Older daily journals still participate in this check. Both migrations are additive. Reverting them removes the new records. Restore a matching backup and schedule before reverting a trial.
 
 ## Daily topic selection
 
@@ -94,7 +113,7 @@ The additive `CreateTopicEditions` migration leaves existing cases intact. Back 
 
 The Appeals Office first considers ordinary nominations, then eligible recalls and finally the reader's alternates. Unsafe, unsuitable and duplicate verdicts are final. It checks combinations of three to avoid vacancies caused by an incompatible leading pair. An incomplete slate cannot open a public vote. Historical assessments remain readable under their original rules.
 
-The reserve is reconstructed from the preceding 30 edition dates in one SQLite snapshot. Runners-up are ordered by their share of accepted votes, original place on the sealed slate, then recency. A poll without votes contributes zero support. The list keeps up to 20 distinct questions. After three days a question can return once. A second appearance consumes the recall, even if the vote is still open. A provisional nomination only consumes it when the poll opens. Winners can return only following a published ministerial abstention and an approved new formulation.
+The reserve is reconstructed from the preceding 30 edition dates in one SQLite snapshot. In session mode, eligible runners-up take priority over entries still cooling down or awaiting revision. Within each group, ranking follows share of accepted votes, original place on the sealed slate, then recency. A poll without votes contributes zero support. The list keeps up to 20 distinct questions. After three days a question can return once. A second appearance consumes the recall, even if the vote is still open. A provisional nomination only consumes it when the poll opens. Winners can return only following a published ministerial abstention and an approved new formulation.
 
 The frozen edition records each exceptional admission and any reusable receipt separately from the current day's paid checks. The ballot carries the admission route and original candidate reference only. Existing ballots and investigation journals decode unchanged. No new migration, scheduler or provider is required.
 
@@ -186,7 +205,7 @@ The Treasury reports three divisions in whole Ministerial Dollars (M$). The shar
 
 Each reservation appends a timestamped row in the same SQLite transaction as the quota counter and the editorial or investigation checkpoint. The UTC month, day, resource and daily counter identify a single quota slot. A second unique index orders journal entries within a case. An attempt remains committed even when a provider fails. A fallback consumes its own slot. Replaying evidence or a completed case creates no entry. Stored amounts preserve the tariff in force at posting.
 
-An edition uses the eventual case identifier `consultation-<day>` from its first editorial reservation. The winning case inherits the entire preliminary assessment, including rejected candidates. If no candidate qualifies, the preliminary commitments stay with the edition. Manual investigations retain their independent identifiers. A monthly statement follows posting dates in UTC. A case statement spans all months. Current monthly authority assumes 45 deliberations per calendar day and up to 900 searches after reserves. Unused daily slots expire.
+An edition uses the eventual case identifier `consultation-<day>` from its first editorial reservation. The winning case inherits the entire preliminary assessment, including rejected candidates. If no candidate qualifies, the preliminary commitments stay with the edition. Manual investigations retain their independent identifiers. A monthly statement follows posting dates in UTC. A case statement spans all months. Current monthly authority assumes 1,000 deliberations per calendar day and up to 900 searches after reserves. Unused daily slots expire.
 
 Each civic service posts in the transaction that first performs it. The unique case and service pair protects against duplicate charges across retries and month boundaries. Civic charges have no provider slot. A statement reads both tables in a single transaction and sums the stored amounts. Division subtotals and case breakdowns are projections of the same postings.
 
@@ -196,7 +215,7 @@ The public statement exposes monthly aggregates. The register selects only the i
 
 - `treasury <investigation>` reads a private case journal grouped by research reservations and civic services, in posting order within each group.
 
-- `daily-cycle` advances the daily ballot and processes one due case on each wake.
+- `daily-cycle` advances the scheduled ballot and processes one due case on each wake.
 - `select-topic` prepares an ordered shortlist for the current edition.
 - `consult` opens the selected edition or reads its existing result.
 
@@ -256,11 +275,13 @@ The [Tavily usage endpoint](https://docs.tavily.com/documentation/api-reference/
 
 The UTC monthly ledger uses the lower of the plan limit and 1,000 credits. Deduct a 10% reserve rounded up and reported usage. Apply any tighter key balance. Reconcile by taking the lower of that result and the remaining local balance. A delayed provider reading cannot restore an already reserved credit. This assumes one shared database and one stable provider account. The ledger cannot coordinate with external consumers.
 
-The shared daily remainder is `max(0, floor((balance + spentToday) / daysLeftIncludingToday) - spentToday)`. For a fresh 1,000-credit plan in a 31-day month this gives 29 shared credits on day one. One investigation may use up to 25. Unspent capacity remains in the balance. A new search requires sufficient case tokens for the current decision and a subsequent evidence review. The planner sees the minimum of case, daily, tool and step capacity. If the daily budget is depleted, an empty case pauses. A case with evidence can still conclude or abstain.
+The shared daily remainder is `max(0, floor((balance + spentToday) / daysLeftIncludingToday) - spentToday)`. For a fresh 1,000-credit plan in a 31-day month this gives 29 shared credits on day one. One investigation may use up to 25. Unspent capacity remains in the balance. A new search requires sufficient case tokens for the current decision and a subsequent evidence review. The planner sees the minimum of case, daily, tool and step capacity. A factual inquiry without evidence pauses if the daily budget is depleted. A ministerial debate can rule on the arguments alone.
 
 The SQLite transaction that appends a query also rechecks and debits the shared ledger. Concurrent workers may observe the same estimate, but only one can reserve the last credit. No network call runs inside a transaction. The migration adds `research_budgets` without changing prior cases. Back up the database before upgrading. A rollback drops this table, so restore the matching ledger before resuming research in the same month.
 
-All metered planner attempts share a local ceiling of 45 per UTC day. This leaves headroom under the [OpenRouter free model limit](https://openrouter.ai/docs/api_reference/limits). Upstream rate limits still apply. Only web-enabled cases allow 27 full reservations of 16,384 tokens each (442,368 total). Actual token usage settles after successful calls. Web requests are bounded to 14,080 bytes and 1,536 output tokens.
+Session editions release model capacity cumulatively in 96 shares per UTC day and search capacity in 24 hourly shares. The ledger subtracts actual reservations from the released total. The first quarter releases 10 model calls, the first half hour 20 in total and the final quarter the full 1,000. A search is offered only while at least two model attempts remain available. Other commands share the same daily counters. Unused model capacity expires at midnight UTC.
+
+All metered planner attempts share a local ceiling of 1,000 per UTC day. Check the applicable [OpenRouter free model limit](https://openrouter.ai/docs/api_reference/limits) before enabling the worker. Upstream rate limits still apply. Only web-enabled cases allow 27 full reservations of 16,384 tokens each (442,368 total). Actual token usage settles after successful calls. Web requests are bounded to 14,080 bytes and 1,536 output tokens.
 
 Whenever search is offered, the planner sees every query checked by the duplicate guard, including any inconclusive screening query. The adapter preserves all source IDs and finds the largest common excerpt limit that fits the encoded request, cutting only at Unicode scalar boundaries. If the history still cannot fit, it prepares a final review locally using only already eligible decisions. It validates the response against that narrower set of tools. This requires no additional provider call.
 

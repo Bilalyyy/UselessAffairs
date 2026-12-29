@@ -176,6 +176,14 @@ VAPOR_ENV=production Scripts/daily-cycle "$MUA_MODEL"
 
 The first wake prepares the ballot for the next 09:00 in Europe/Paris. The closing date identifies the edition. A delayed opening shortens the voting window without moving the deadline. The clock follows Paris daylight saving time. Quotas still reset at midnight UTC. Voting opens only after the previous ballot closes. Each invocation processes at most one due case, including on days with no new candidates. An overdue winner has priority over new selection expenses. An already prepared ballot can open immediately. Missed publication jobs remain queued. Missed editions are skipped. Repeated wakes preserve the deadline, votes, research checkpoints and published decrees.
 
+### Quarter-hour sittings
+
+Set `PUBLIC_CONSULTATION_SCHEDULE=sessions` on the worker with voting enabled. Use the same `daily-cycle` command and an external wake every five minutes. Each sitting begins on a UTC quarter hour. An ordinary ballot closes when its sitting begins. An earlier ballot always retains its original deadline. The worker skips missed voting windows and preserves unfinished investigations. It requires at least one minute of voting time.
+
+The hour opens with an ordinary case. The next two sittings share a first-in, first-out queue for appeals and clarifications. The final sitting is reserved for a ministerial initiative. An empty seat goes to an ordinary ballot. The register currently handles internal appointments only. Public filing and adjudication of the new procedures are separate features.
+
+Use a separate database for a trial and leave Buffer disconnected. Every ordinary ballot and decree creates a notice. Back up the database before switching schedules. Session identifiers sort after historical daily identifiers. To reverse a trial, restore the matching pre-trial database and configuration together.
+
 ### Schedule on a Sprite
 
 Use one [Fly Automation](https://docs.fly.io/sprites/sprites-2/automations) for the entire cycle. Set the target organization, Sprite and free model in the operator shell. The example reuses the previous automation name, `investigate-due`, to replace its worker-only schedule. Check the target before running. Avoid scheduling both commands.
@@ -251,7 +259,7 @@ The command uses the current edition by default. Pass `--day 21000` to use the d
 | Setting | Default | Effect at opening |
 | --- | --- | --- |
 | `PUBLIC_CONSULTATION_ENABLED` | `true` | Set to `false` to select the ministry's first choice immediately. |
-| `PUBLIC_CONSULTATION_SCHEDULE` | `paris` | Close at 09:00 Paris time. Set `duration` for a relative voting window. A regular duration other than 86400 selects duration mode unless explicitly overridden. |
+| `PUBLIC_CONSULTATION_SCHEDULE` | `paris` | Close at 09:00 Paris time. Use `sessions` for fixed UTC quarter hours or `duration` for a relative voting window. A regular duration other than 86400 selects duration mode unless explicitly overridden. |
 | `PUBLIC_CONSULTATION_DURATION_SECONDS` | `86400` | Voting period from actual opening in duration mode, in seconds (1–604800). |
 | `PUBLIC_CONSULTATION_FIRST_DURATION_SECONDS` | Same as the regular duration | Override the first consultation in duration mode, for example with `60` for a demo. |
 

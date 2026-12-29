@@ -21,27 +21,33 @@ struct CaseProgressViewModel: Encodable {
     let decreeLink: String?
     let decreeReference: String?
 
-    init(_ state: ConsultationCaseStatus, day: Int, alternate: Bool = Bool.random()) {
+    init(_ state: ConsultationCaseStatus, day: Int, alternate: Bool = Bool.random(), now: Double? = nil) {
         self.day = day
         let milestone: Milestone
+        let message: String?
         switch state {
         case .awaitingReferral:
             milestone = .selection
             status = "Awaiting referral to the Directorate of Investigations"
-            note = alternate ? "The file is waiting for a file number."
+            message = alternate ? "The file is waiting for a file number."
                              : "The matter has been placed at the head of the appropriate queue."
         case .referred(let activity, let pause):
             milestone = activity == nil ? .referral : .inquiry
             status = pause == nil ? "Under examination by the Directorate of Investigations"
                                   : "Examination adjourned pending the next sitting"
-            note = Self.minute(activity, pause: pause, alternate: alternate)
+            message = Self.minute(activity, pause: pause, alternate: alternate)
         case .published:
             milestone = .decree
             status = "Decree published"
-            note = nil
+            message = nil
         }
         steps = Milestone.allCases.map { Step(label: $0.rawValue, current: $0 == milestone) }
         pending = milestone != .decree
+        if pending, let now, Sitting.isOverdue(day, at: now) {
+            note = "The sitting has overrun. The delay has been entered in the minutes." + (message.map { " " + $0 } ?? "")
+        } else {
+            note = message
+        }
         if case .published(let id) = state {
             decreeLink = PublicRecordPath.decree(id)
             decreeReference = PublishedDecree.reference(for: day)
@@ -54,6 +60,8 @@ struct CaseProgressViewModel: Encodable {
     private static func minute(_ activity: TreasuryResource?, pause: ConsultationCaseStatus.Pause?,
                                alternate: Bool) -> String {
         switch pause {
+        case .sittingAllowance:
+            "The Treasury will release the next instalment on the quarter hour. The file has been instructed to wait."
         case .dailyAllowance:
             alternate ? "Today’s appropriation is exhausted. The next convoy of funds is due at midnight UTC."
                       : "The Treasury has closed the purse until midnight UTC. Deliberations on credit are prohibited."

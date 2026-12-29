@@ -6,7 +6,7 @@ struct DailyCycleCommand: AsyncCommand {
         var model: String?
     }
 
-    let help = "Advance today's ballot and process one due investigation."
+    let help = "Advance the scheduled ballot and process one due investigation."
     let policy: ConsultationPolicy
     let makeCycle: @Sendable (String) throws -> RunDailyCycle
 
@@ -14,7 +14,12 @@ struct DailyCycleCommand: AsyncCommand {
         guard let model = signature.model else { throw ConnectorError.freeModelRequired }
         let cycle = try makeCycle(model)
         let result = try await cycle(policy: policy)
+        if let item = result.appointment {
+            context.console.print("Sitting \(item.calledIn ?? item.bookedFor) · \(item.procedure.rawValue) for decree \(item.publicationID).")
+        }
         switch result.ballot {
+        case .reserved(let slot): context.console.print("Sitting \(slot) reserved for a pending matter.")
+        case .deferred(let slot): context.console.print("Sitting \(slot) deferred pending time or funds.")
         case .existing(let day): context.console.print("Consultation \(day) already recorded.")
         case .waiting(let day): context.console.print("Waiting for consultation \(day) to close.")
         case .selecting(let day): context.console.print("Selection \(day) is in progress.")

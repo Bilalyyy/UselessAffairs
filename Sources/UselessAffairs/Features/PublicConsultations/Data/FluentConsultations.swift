@@ -66,7 +66,10 @@ struct FluentConsultations: ConsultationReader, BallotWriter, DailyBallots {
     private func open(day: Int, policy: ConsultationPolicy, requireToday: Bool) async throws -> Consultation {
         try await sqliteTransaction(on: database) { db in
             let timestamp = now()
-            if requireToday, try policy.schedule.window(at: timestamp).day != day { throw EditorialError.staleEdition }
+            if requireToday || policy.schedule == .sessions,
+               try policy.schedule.window(at: timestamp).day != day {
+                throw EditorialError.staleEdition
+            }
             if let existing = try await ConsultationRecord.query(on: db).field(\.$poll)
                 .filter(\.$id == day).first() { return existing.poll }
             guard let record = try await TopicRecord.find(day, on: db) else { throw ConsultationError.unavailable }

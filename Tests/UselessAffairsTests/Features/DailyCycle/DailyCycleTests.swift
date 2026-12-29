@@ -43,11 +43,21 @@ struct DailyCycleTests {
     private struct Planner: InvestigationPlanner {
         let maximumUsagePerCall = ModelUsage(tokens: 16_384, microUSD: 0)
         var failAfterSearch = false
+        var allowNoSearch = false
 
         func nextAction(for plan: InvestigationPlan, budget: InvestigationBudget) async throws -> PlannerDecision {
             let usage = ModelUsage(tokens: 100, microUSD: 0)
             #expect(plan.isDebate && plan.debate == nil)
             #expect(plan.facts["screeningSourceCount"] == 0)
+            if allowNoSearch, plan.sources.isEmpty, plan.choices == [.citeSources] {
+                #expect(budget.searchCredits == 0)
+                return PlannerDecision(finding: WebFinding(
+                    summary: "The extra hour is refused.", citations: [],
+                    reason: "Time cannot be put on the payroll.", position: .antithesis,
+                    reply: "The clock may rest between ticks.",
+                    thesis: "Timekeeping deserves compensation.", antithesis: "Rest would compromise punctuality."
+                ), usage: usage)
+            }
             if plan.sources.isEmpty {
                 #expect(plan.choices == [.searchWeb])
                 #expect(plan.queries.isEmpty)
@@ -81,7 +91,7 @@ struct DailyCycleTests {
         let queue = FluentWinningCaseQueue(database: app.db, noticeTarget: noticeTarget, now: clock)
         let cases = FluentInvestigationStore(database: app.db, now: clock)
         let worker = RunDueInvestigation(queue: queue) { item in
-            let planner = Planner(failAfterSearch: failAfterSearch)
+            let planner = Planner(failAfterSearch: failAfterSearch, allowNoSearch: schedule == .sessions)
             let limits = try item.limits(modelAllowance: OpenRouterPlanner.researchAllowance,
                                         perCall: planner.maximumUsagePerCall)
             return RunInvestigation(planner: planner, store: cases, limits: limits, webSearch: Search())
@@ -90,7 +100,7 @@ struct DailyCycleTests {
             if failSelection { throw ConnectorError.connectorUnavailable }
             let desk = Desk(day: day, qualifying: qualifying, ordinaryIDs: ordinaryIDs)
             return try await SelectDailyTopics(store: store, desk: desk)(day: day)
-        }, investigate: worker, now: clock)
+        }, investigate: worker, now: clock, agenda: FluentSessionAgenda(database: app.db, now: clock))
     }
 
     private struct RepeatingPlanner: InvestigationPlanner {
@@ -802,6 +812,107 @@ extension DailyCycleTests {
                 try await ballots.openToday(day: expired.day, policy: .init(schedule: .paris))
             }
             #expect(try await ResearchBudgetRecord.query(on: app.db).count() == 0)
+        }
+    }
+}
+
+extension DailyCycleTests {
+    @Test func quarterlyWakesPreserveVotesAndSkipMissedEmptyWindows() async throws {
+        try await withApp(configure: prepare) { app in
+            let policy = try ConsultationPolicy(schedule: .sessions)
+            let id = Sitting(at: start).next.id
+            let first = try await cycle(app, at: start + 300, schedule: .sessions)(policy: policy)
+            #expect(first.ballot == .opened(id))
+            let polls = FluentConsultations(database: app.db, now: { start + 500 })
+            let poll = try #require(try await polls.latestPoll())
+            #expect(poll.closes == start + 900)
+            #expect(try await polls.vote(day: id, candidate: poll.options[1].id, marker: "local") == .accepted)
+            let late = start + 7200 + 300
+            let wake = cycle(app, at: late, schedule: .sessions)
+            let result = try await wake(policy: policy)
+            #expect(result.investigation?.investigation.question == poll.options[1].question)
+            #expect(result.ballot == .opened(id + 8))
+            #expect(try await polls.latestPoll()?.closes == start + 8100)
+            #expect(try await ParticipationRecord.query(on: app.db).count() == 0)
+            #expect(try await wake(policy: policy).ballot == .existing(id + 8))
+            #expect(try await ConsultationRecord.query(on: app.db).count() == 2)
+            #expect(try await PublishedDecreeRecord.query(on: app.db).count() == 1)
+            let agenda = FluentSessionAgenda(database: app.db, now: { late })
+            let ticket = try await agenda.book(ticket: UUID(), publicationID: 1, procedure: .appeal)
+            #expect(ticket.bookedFor == id + 9)
+            let reserved = try await cycle(app, at: start + 8100, schedule: .sessions)(policy: policy)
+            #expect(reserved.ballot == .reserved(id + 9))
+            #expect(try await TopicRecord.find(ticket.bookedFor, on: app.db) == nil)
+            let called = try await cycle(app, at: start + 9000, schedule: .sessions)(policy: policy)
+            #expect(called.appointment?.ticket == ticket.ticket)
+            #expect(called.ballot == .opened(id + 10))
+        }
+    }
+
+    @Test func deferralDoesNotSpendOrReplayMissedSelections() async throws {
+        try await withApp(configure: prepare) { app in
+            let policy = try ConsultationPolicy(schedule: .sessions)
+            let midnight = start - 3600
+            let id = Sitting(at: midnight).next.id
+            let ledger = ResearchBudgetRecord()
+            let period = BudgetPeriod(Date(timeIntervalSince1970: midnight))
+            ledger.id = period.month
+            ledger.ledger = ResearchBudget(day: period.day, modelCallsToday: 9)
+            try await ledger.create(on: app.db)
+            let early = try await cycle(app, at: midnight, failSelection: true, schedule: .sessions)(policy: policy)
+            #expect(early.ballot == .deferred(id))
+            let short = try await cycle(app, at: midnight + 1770, failSelection: true, schedule: .sessions)(policy: policy)
+            #expect(short.ballot == .deferred(id + 1))
+            #expect(try await TopicRecord.query(on: app.db).count() == 0)
+            let later = try await cycle(app, at: midnight + 1800, schedule: .sessions)(policy: policy)
+            #expect(later.ballot == .opened(id + 2))
+            #expect(try await ResearchBudgetRecord.find(period.month, on: app.db)?.ledger.modelCallsToday == 11)
+        }
+    }
+}
+
+extension DailyCycleTests {
+    @Test func aFullUTCDayOfSittingsUsesTheSharedLedgerAcrossIndependentWakes() async throws {
+        try await withApp(configure: prepare) { app in
+            let midnight = try Date("2027-04-01T00:00:00Z", strategy: .iso8601).timeIntervalSince1970
+            let policy = try ConsultationPolicy(schedule: .sessions)
+            let first = Sitting(at: midnight).id
+            _ = try await cycle(app, at: midnight - 900, schedule: .sessions)(policy: policy)
+            for quarter in 0..<96 {
+                let time = midnight + Double(quarter * 900)
+                let result = try await cycle(app, at: time, schedule: .sessions)(policy: policy)
+                #expect(result.ballot == .opened(first + quarter + 1))
+                #expect(result.investigation?.investigation.id == Investigation.id(forConsultation: first + quarter))
+            }
+            let budget = try #require(try await ResearchBudgetRecord.find(202704, on: app.db)?.ledger)
+            #expect(budget.modelCallsToday == 96 * 3 + 30)
+            #expect(budget.searchesToday == 30)
+            #expect(try await PublishedDecreeRecord.query(on: app.db).count() == 96)
+            #expect(try await ConsultationSchedule.query(on: app.db).count() == 1)
+        }
+    }
+}
+
+extension DailyCycleTests {
+    @Test func sessionsRespectAnExistingDailyPollAndItsWinningCase() async throws {
+        try await withApp(configure: prepare) { app in
+            _ = try await cycle(app, at: start)(policy: .init(duration: "3600"))
+            let policy = try ConsultationPolicy(schedule: .sessions)
+            let early = try await cycle(app, at: start + 1200, failSelection: true, schedule: .sessions)(policy: policy)
+            #expect(early.ballot == .waiting(day))
+            let polls = FluentConsultations(database: app.db, now: { start + 2550 })
+            let previous = try #require(try await polls.latestPoll())
+            #expect(previous.closes == start + 3600)
+            #expect(try await polls.vote(day: day, candidate: previous.options[2].id, marker: "vote") == .accepted)
+            let time = start + 3600
+            let next = try await cycle(app, at: time, schedule: .sessions)(policy: policy)
+            #expect(next.investigation?.investigation.question == previous.options[2].question)
+            #expect(next.ballot == .opened(Sitting(at: time).next.id))
+            let reserve = try await FluentTopicStore(database: app.db, now: { time }, schedule: .sessions)
+                .nationalReserve(before: Sitting(at: time).next.id)
+            #expect(reserve.entries.count == 2)
+            #expect(reserve.available(on: Sitting.firstEdition(on: day + 2)).isEmpty)
+            #expect(reserve.available(on: Sitting.firstEdition(on: day + 3)).count == 2)
         }
     }
 }

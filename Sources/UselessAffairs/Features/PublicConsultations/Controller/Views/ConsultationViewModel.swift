@@ -93,7 +93,7 @@ struct ConsultationViewModel: Encodable {
             recommendation = nil
         }
         if let status, let caseDay = report == nil ? featured?.day : day {
-            proceedings = CaseProgressViewModel(status, day: caseDay)
+            proceedings = CaseProgressViewModel(status, day: caseDay, now: now)
         } else {
             proceedings = nil
         }

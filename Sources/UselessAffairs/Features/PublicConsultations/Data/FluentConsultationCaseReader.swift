@@ -58,8 +58,10 @@ struct FluentConsultationCaseReader: ConsultationCaseReader {
             // A case limit does not replenish overnight. Verify today's shared ledger.
             let period = BudgetPeriod(Date(timeIntervalSince1970: time))
             guard let ledger = try await ResearchBudgetRecord.find(period.month, on: db)?.ledger,
-                  ledger.day == period.day, !ledger.canCallModel else { return .nextSitting }
-            return .dailyAllowance
+                  ledger.day == period.day else { return .nextSitting }
+            if !ledger.canCallModel { return .dailyAllowance }
+            if Sitting.isSession(day), ledger.availableCalls(in: period) == 0 { return .sittingAllowance }
+            return .nextSitting
         default: return .nextSitting
         }
     }

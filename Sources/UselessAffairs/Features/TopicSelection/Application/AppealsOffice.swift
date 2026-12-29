@@ -18,7 +18,7 @@ struct AppealsOffice {
         // conflict with two other candidates and manufacture a vacancy.
         if selected.count < TopicEdition.ballotSize,
            let first = reserve.inauguralEdition, first.day < edition.day,
-           edition.day - first.day <= NationalReserve.retentionDays {
+           Sitting.day(of: edition.day) - Sitting.day(of: first.day) <= NationalReserve.retentionDays {
             let extended = candidates + appeals(in: first)
             selected = fill(TopicEdition.ballotSize, after: [], using: extended[...])
         }

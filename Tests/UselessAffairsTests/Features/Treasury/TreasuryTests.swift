@@ -15,11 +15,11 @@ struct TreasuryTests {
         let zero = ServiceTotal(units: 0, amount: 0)
         let spent = ServiceExpenditure(publications: zero, openings: zero, ballots: zero, deliberations: zero, searches: zero)
         let statement = MonthlyStatement(period: BudgetPeriod(date), expenditure: spent)
-        #expect(statement.deliberationCeiling == 29 * 45 * 1_000)
+        #expect(statement.deliberationCeiling == 29 * 1_000 * 1_000)
         #expect(statement.researchCeiling == 900 * 2_500)
-        #expect(statement.authorizedResearch == 3_555_000)
+        #expect(statement.authorizedResearch == 31_250_000)
         #expect(TreasuryViewModel(statement).month == "February 2028")
-        #expect(TreasuryViewModel(statement).divisions.compactMap(\.authorized) == ["M$ 3,555,000"])
+        #expect(TreasuryViewModel(statement).divisions.compactMap(\.authorized) == ["M$ 31,250,000"])
     }
 
     @Test func monthFollowsTheReservationWhileTheJournalFollowsTheCase() async throws {
