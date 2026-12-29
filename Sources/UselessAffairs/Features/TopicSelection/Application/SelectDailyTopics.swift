@@ -1,7 +1,7 @@
 protocol EditorialDesk: Sendable {
     // Keep the generator blind to nominations, earlier batches and the archive.
     func propose(count: Int) async throws -> [Topic]
-    func review(_ topics: [Topic], precedents: [[String]]) async throws -> [TopicReview]
+    func review(_ topics: [Topic], precedents: [[EditorialPrecedent]]) async throws -> [TopicReview]
 }
 
 protocol TopicStore: Sendable {
@@ -141,15 +141,15 @@ struct SelectDailyTopics: Sendable {
     }
 
     private func review(_ edition: inout TopicEdition, policy: EditorialPolicy, active: inout Int) async throws {
-        let day = edition.day
-        let history = policy.history
         let offset = edition.reviews.count
         let batch = Array(edition.topics.dropFirst(offset))
-        let archive = EditorialPolicy(day: day, history: history + edition.topics.prefix(offset).map {
-            ArchivedTopic(day: day, topic: $0)
-        })
+        let archive = policy.history + edition.topics.prefix(offset).map {
+            ArchivedTopic(day: edition.day, topic: $0)
+        }
+        let matches = batch.map { EditorialMatches(for: $0, in: archive) }
+        let precedents = matches.map(\.references)
         let reviews = try await request(edition: &edition, active: &active) { current in
-            let results = try await current.review(batch, precedents: batch.map(archive.closest))
+            let results = try await current.review(batch, precedents: precedents)
             guard results.map(\.id).sorted() == Array(batch.indices) else { throw EditorialError.invalidOutput }
             // Preserve one journal entry per candidate so a resumed review keeps its IDs.
             // An unusable assessment cannot admit a topic or discard its valid peers.
@@ -164,10 +164,8 @@ struct SelectDailyTopics: Sendable {
             }
         }
         for review in reviews {
-            let id = offset + review.id
-            let duplicate = archive.history.contains { batch[review.id].isNearDuplicate(of: $0.topic) }
-            guard let verdict = review.verdict else { throw EditorialError.invalidOutput }
-            edition.reviews.append(.ranked(id, duplicate ? .duplicate : verdict, reason: review.reason))
+            let resolved = try matches[review.id].resolve(review, id: offset + review.id)
+            edition.reviews.append(resolved)
         }
     }
 }

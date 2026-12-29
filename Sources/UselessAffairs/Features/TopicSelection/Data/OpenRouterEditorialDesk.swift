@@ -45,35 +45,57 @@ struct OpenRouterEditorialDesk: EditorialDesk, RefinementDesk {
 
     private struct Reading: Decodable {
         let id: Int
+        let rank: Int
         let verdict: EditorialVerdict
+        let precedent: Int
         let reason: String
     }
 
-    func review(_ topics: [Topic], precedents: [[String]]) async throws -> [TopicReview] {
-        guard topics.count == precedents.count else { throw EditorialError.invalidOutput }
+    func review(_ topics: [Topic], precedents: [[EditorialPrecedent]]) async throws -> [TopicReview] {
+        guard (1...TopicEdition.batchSize).contains(topics.count), topics.count == precedents.count
+        else { throw EditorialError.invalidOutput }
+
+        // Only the adapter knows the draw. Never expose stable IDs, authorship
+        // or the generator's order to the reader.
+        let order = topics.indices.shuffled()
         let instructions = """
-        Rank every ID once, best first. Favour variety among the leaders. Prefer familiar
-        situations where a ruling is pointless yet you want to hear the verdict.
-        Give a short reason with one concrete improvement.
-        Use eligible for strong choices, alternate for weaker but publishable ones,
-        unsafe for sensitive or harmful content, unsuitable for practical or unclear questions.
-        Mark a dispute duplicate if a precedent or a stronger candidate raises
-        the same issue, even when the wording or details differ.
+        Give each ID a unique rank from 1 (best) to \(topics.count), independent of display order.
+        Prefer varied everyday absurdities that make you want to hear a pointless ruling.
+        Default to eligible. Use alternate for weaker choices, unsuitable for practical advice
+        or unclear questions. Reserve unsafe for concrete harm or privacy risks. A hypothetical
+        classification alone is harmless. Explain your judgment briefly.
+        Use duplicate only for the same dispute and ruling as a listed precedent for that ID.
+        A shared object or setting is insufficient. Cite its number in precedent and explain
+        the overlap. Otherwise set precedent to 0.
         """
-        // Keep the nearest precedent even when the request must shrink.
         for limit in [2, 1] {
-            let rows = topics.enumerated().map { id, topic in
-                ["id": id, "question": topic.question,
-                 "precedents": Array(precedents[id].prefix(limit))] as [String: Any]
+            let shown = precedents.map { $0.prefix(limit) }
+            let rows = order.enumerated().map { id, index in
+                let references = shown[index].enumerated().map { offset, entry in
+                    ["number": offset + 1, "question": entry.question] as [String: Any]
+                }
+                return ["id": id, "question": topics[index].question, "precedents": references] as [String: Any]
             }
             do {
                 let readings: [Reading] = try await request(
                     "rank", count: topics.count, instructions: instructions, input: ["candidates": rows],
                     fields: ["id": ["type": "integer", "minimum": 0, "maximum": topics.count - 1] as [String: Any],
+                             "rank": ["type": "integer", "minimum": 1, "maximum": topics.count] as [String: Any],
                              "verdict": ["type": "string", "enum": EditorialVerdict.allCases.map(\.rawValue)] as [String: Any],
+                             "precedent": ["type": "integer", "minimum": 0, "maximum": limit] as [String: Any],
                              "reason": Self.reason]
                 )
-                return readings.map { .ranked($0.id, $0.verdict, reason: $0.reason) }
+                guard readings.map(\.id).sorted() == Array(order.indices),
+                      readings.map(\.rank).sorted() == Array(1...topics.count)
+                else { throw EditorialError.invalidOutput }
+                return readings.sorted { $0.rank < $1.rank }.map { reading in
+                    let index = order[reading.id]
+                    let references = shown[index]
+                    let number = reading.precedent
+                    let reference = reading.verdict == .duplicate && number > 0 && number <= references.count
+                        ? references[number - 1] : nil
+                    return .ranked(index, reading.verdict, reason: reading.reason, precedent: reference)
+                }
             } catch ConnectorError.requestTooLarge { continue }
         }
         throw ConnectorError.requestTooLarge

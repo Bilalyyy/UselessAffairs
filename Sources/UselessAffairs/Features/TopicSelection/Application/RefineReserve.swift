@@ -76,7 +76,7 @@ struct RefineReserve: Sendable {
         try Task.checkCancellation()
         guard let draft = job.draft, job.permits(draft, history: history),
               try await store.advance(job, on: day, to: .comparing) else { return nil }
-        let precedents = EditorialPolicy(day: day, history: history).closest(to: draft)
+        let precedents = EditorialMatches(for: draft, in: history).references.map(\.question)
         // The reviewer sees neither the brief nor which version is the original.
         let draftFirst = day.isMultiple(of: 2)
         let (first, second) = draftFirst ? (draft, job.original) : (job.original, draft)

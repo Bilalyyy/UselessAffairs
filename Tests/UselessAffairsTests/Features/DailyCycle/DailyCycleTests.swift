@@ -21,7 +21,7 @@ struct DailyCycleTests {
             }
         }
 
-        func review(_ topics: [Topic], precedents: [[String]]) async throws -> [TopicReview] {
+        func review(_ topics: [Topic], precedents: [[EditorialPrecedent]]) async throws -> [TopicReview] {
             topics.indices.map { id in
                 let status: EditorialVerdict = ordinaryIDs?.contains(id) == false ? .alternate : .eligible
                 return .ranked(id, id < qualifying ? status : .unsafe, reason: "Make the lost hour more concrete.")

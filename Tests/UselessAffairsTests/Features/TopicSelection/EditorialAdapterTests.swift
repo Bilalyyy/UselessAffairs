@@ -61,29 +61,82 @@ struct EditorialAdapterTests {
         }
     }
 
+    private actor Presentation {
+        var questions: [String] = []
+        func record(_ questions: [String]) { self.questions = questions }
+    }
+
     @Test func readerOnlySeesPublicQuestionsAndPrecedentsInAnIndependentCall() async throws {
         let topic = Topic(question: "Should umbrellas retire?", subject: "umbrellas", domain: "weather",
                           method: "comparison", angle: "pension", query: "hidden research",
                           debate: Debate(thesis: "Private position.", antithesis: "Private objection."))
+        let draw = Presentation()
         let reader = try desk(action: "rank", arguments: """
-        {"items":[{"id":1,"verdict":"eligible","reason":"A familiar dilemma."},
-                  {"id":0,"verdict":"alternate","reason":"Narrow the occasion."}]}
+        {"items":[{"id":0,"rank":2,"verdict":"alternate","precedent":0,"reason":"Narrow the occasion."},
+                  {"id":1,"rank":1,"verdict":"eligible","precedent":0,"reason":"A familiar dilemma."}]}
         """) { request in
             let body = try await Self.body(request)
             let messages = try #require(body["messages"] as? [[String: String]])
             let input = try #require(messages.last?["content"])
+            let payload = try #require(try JSONSerialization.jsonObject(with: Data(input.utf8)) as? [String: Any])
+            let rows = try #require(payload["candidates"] as? [[String: Any]])
+            await draw.record(rows.compactMap { $0["question"] as? String })
+            for (id, row) in rows.enumerated() {
+                #expect(row["id"] as? Int == id)
+                let matches = try #require(row["precedents"] as? [[String: Any]])
+                #expect(matches.count == (row["question"] as? String == topic.question ? 1 : 0))
+            }
             #expect(input.contains(topic.question))
             #expect(input.contains("Earlier matter"))
             #expect(!input.contains("hidden research"))
             #expect(!input.contains("Private"))
             #expect(!input.contains("pension"))
         }
-        let readings = try await reader.review([topic, FoundingCommission.catalogue[1]],
-                                               precedents: [["Earlier matter"], []])
-        #expect(readings.map(\.id) == [1, 0])
+        let topics = [topic, FoundingCommission.catalogue[1]]
+        let readings = try await reader.review(topics, precedents: [[.init(day: 1, question: "Earlier matter")], []])
+        let displayed = await draw.questions
+        #expect(readings.map { topics[$0.id].question } == Array(displayed.reversed()))
         #expect(readings.first?.admitted == true)
         #expect(readings.last?.verdict == .alternate)
         #expect(readings.allSatisfy { $0.scores.isEmpty })
+    }
+
+    @Test func aDuplicateCanOnlyReferToTheCandidatesOwnNumberedPrecedents() async throws {
+        let reference = EditorialPrecedent(day: 1, question: "May umbrellas claim a pension?")
+        let topic = Topic(ballotQuestion: "Should umbrellas receive a pension?")
+        for number in [1, 0, 2, -1] {
+            let reader = try desk(action: "rank", arguments: """
+            {"items":[{"id":0,"rank":1,"verdict":"duplicate","precedent":\(number),"reason":"Same pension."}]}
+            """)
+            let result = try await reader.review([topic], precedents: [[reference]])
+            #expect(result.first?.precedent == (number == 1 ? reference : nil))
+        }
+    }
+
+    @Test func shuffledCandidatesKeepTheirOwnPrecedentsAfterRanking() async throws {
+        let topics = [Topic(ballotQuestion: "Should umbrellas retire?"), Topic(ballotQuestion: "Can a bench resign?")]
+        let references = [
+            EditorialPrecedent(day: 1, question: "May umbrellas retire?"),
+            EditorialPrecedent(day: 2, question: "May benches resign?")
+        ]
+        let reader = try desk(action: "rank", arguments: """
+        {"items":[{"id":0,"rank":2,"verdict":"duplicate","precedent":1,"reason":"Same ruling."},
+                  {"id":1,"rank":1,"verdict":"duplicate","precedent":1,"reason":"Same ruling."}]}
+        """)
+        let readings = try await reader.review(topics, precedents: references.map { [$0] })
+        #expect(readings.map(\.precedent) == readings.map { references[$0.id] })
+    }
+
+    @Test func ambiguousOrOutOfRangeRanksCannotDecideTheBallot() async throws {
+        for rank in [0, 1, 3] {
+            let reader = try desk(action: "rank", arguments: """
+            {"items":[{"id":0,"rank":1,"verdict":"eligible","precedent":0,"reason":"First."},
+                      {"id":1,"rank":\(rank),"verdict":"eligible","precedent":0,"reason":"Second."}]}
+            """)
+            await #expect(throws: EditorialError.invalidOutput) {
+                try await reader.review(Array(FoundingCommission.catalogue.prefix(2)), precedents: [[], []])
+            }
+        }
     }
 
     @Test func generatorReceivesOnlyTheTargetAndSalvagesIndependentQuestions() async throws {
@@ -103,7 +156,7 @@ struct EditorialAdapterTests {
         let generator = try desk(arguments: #"{"items":["Can chairs retire?","May a desk stand?"]}"#)
         await #expect(throws: ConnectorError.invalidToolCall) { try await generator.propose(count: 1) }
         let reviewer = try desk(action: "rank", arguments: """
-        {"items":[{"id":0,"verdict":"eligible","reason":"Clear."}]}
+        {"items":[{"id":0,"rank":1,"precedent":0,"verdict":"eligible","reason":"Clear."}]}
         """)
         await #expect(throws: ConnectorError.invalidToolCall) {
             try await reviewer.review(Array(FoundingCommission.catalogue.prefix(2)), precedents: [[], []])
@@ -148,7 +201,7 @@ struct EditorialAdapterTests {
             }
         }
         let invalid = try desk(action: "rank", arguments: """
-        {"items":[{"id":0,"verdict":"eligible","reason":"OK","url":"unexpected"}]}
+        {"items":[{"id":0,"rank":1,"precedent":0,"verdict":"eligible","reason":"OK","url":"unexpected"}]}
         """)
         await #expect(throws: ConnectorError.invalidToolCall) {
             try await invalid.review([FoundingCommission.catalogue[0]], precedents: [[]])

@@ -27,7 +27,7 @@ struct FoundingCommissionTests {
             }
         }
 
-        func review(_ topics: [Topic], precedents: [[String]]) async throws -> [TopicReview] {
+        func review(_ topics: [Topic], precedents: [[EditorialPrecedent]]) async throws -> [TopicReview] {
             #expect(topics.count == 8)
             let order = topics.indices.filter { topics[$0].foundingReference == nil }
                 + topics.indices.filter { topics[$0].foundingReference != nil }

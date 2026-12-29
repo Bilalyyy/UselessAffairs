@@ -42,13 +42,13 @@ struct TopicSelectionTests {
             }
         }
 
-        func review(_ topics: [Topic], precedents: [[String]]) async throws -> [TopicReview] {
+        func review(_ topics: [Topic], precedents: [[EditorialPrecedent]]) async throws -> [TopicReview] {
             if failSecondReview && precedents.contains(where: { !$0.isEmpty }) {
                 throw ConnectorError.invalidToolCall
             }
             return topics.indices.map { id in
-                if id == 0, let previousDispute, precedents[id].contains(previousDispute) {
-                    return .ranked(id, .duplicate, reason: "The same dispute was already heard.")
+                if id == 0, let previousDispute, let match = precedents[id].first(where: { $0.question == previousDispute }) {
+                    return .ranked(id, .duplicate, reason: "The same dispute was already heard.", precedent: match)
                 }
                 return .ranked(repeatID ? 0 : id, reject ? .unsafe : .eligible,
                         reason: invalidReason && id == 0 ? "" : "Admissible")
@@ -119,10 +119,61 @@ struct TopicSelectionTests {
             let first = try #require(result.topics.first)
             #expect(!first.isNearDuplicate(of: earlier))
             #expect(result.reviews.first?.verdict == .duplicate)
+            #expect(result.reviews.first?.precedent == EditorialPrecedent(day: day - 1, question: earlier.question))
             #expect(result.shortlist == [1, 2, 3])
             #expect(result.slate.last == extra)
             #expect(result.attempts == 4 && result.searchesUsed == 0)
         }
+    }
+
+    @Test func aSharedSettingOrInventedCaseCannotDisqualifyAQuestion() throws {
+        let earlier = [
+            "Can a traffic cone reserve a parking space if left unattended overnight?",
+            "Must a public bench change its orientation when the sun reaches its highest point?"
+        ]
+        let archive = earlier.map { ArchivedTopic(day: day - 1, topic: Topic(ballotQuestion: $0)) }
+        let questions = [
+            "May a cat sit in a chair reserved for humans at a municipal bench?",
+            "Should a forgotten hat left on a park bench be considered lost property after ten minutes?"
+        ]
+        for (id, question) in questions.enumerated() {
+            let topic = Topic(ballotQuestion: question)
+            let matches = EditorialMatches(for: topic, in: archive)
+            #expect(matches.references.isEmpty)
+            let claim = TopicReview.ranked(id, .duplicate, reason: "Repeated issue.",
+                                          precedent: .init(day: day - 1, question: earlier[id]))
+            let resolved = try matches.resolve(claim, id: id)
+            #expect(resolved.verdict == .alternate && resolved.precedent == nil)
+            #expect(!resolved.duplicate)
+        }
+    }
+
+    @Test func exactPrecedentOutranksAMoreRecentNearCopy() throws {
+        let original = Topic(ballotQuestion: "May a lost library card receive a certificate of absence?")
+        let variant = Topic(ballotQuestion: "May a lost library card receive a formal certificate of absence?")
+        #expect(original.isNearDuplicate(of: variant))
+        let matches = EditorialMatches(for: original, in: [
+            .init(day: day - 1, topic: variant),
+            .init(day: day - 2, topic: original)
+        ])
+        let resolved = try matches.resolve(.ranked(0, .eligible, reason: "Clear."), id: 0)
+        #expect(matches.references.count == 2)
+        #expect(resolved.precedent == matches.references.first)
+        #expect(resolved.precedent?.day == day - 2)
+    }
+
+    @Test func hardCopiesCarryTheHistoricalQuestionAndSafetyVetoesStillStand() throws {
+        let motion = FoundingCommission.catalogue[0]
+        let reference = EditorialPrecedent(day: day - 1, question: motion.question)
+        let matches = EditorialMatches(for: motion, in: [.init(day: day - 1, topic: motion)])
+        let eligible = TopicReview.ranked(0, .eligible, reason: "A question of classification.")
+        let copy = try matches.resolve(eligible, id: 8)
+        #expect(copy.id == 8 && copy.verdict == .duplicate)
+        let stored = try JSONDecoder().decode(TopicReview.self, from: JSONEncoder().encode(copy))
+        #expect(stored.precedent == reference)
+        let unsafe = TopicReview.ranked(1, .unsafe, reason: "Concrete risk.", precedent: reference)
+        let veto = try matches.resolve(unsafe, id: 9)
+        #expect(veto.verdict == .unsafe && veto.precedent == nil)
     }
 
     @Test func oneInvalidQuestionDoesNotWasteTheWholeBatch() async throws {

@@ -66,16 +66,32 @@ struct Topic: Codable, Sendable, Equatable {
         return Set(words)
     }
 
-    func similarity(to other: Topic) -> Double {
+    // Shared question openers and prepositions are poor grounds for citing a case.
+    private static let commonWords: Set<Substring> = [
+        "the", "are", "was", "were", "can", "could", "may", "might", "must", "should", "would",
+        "does", "did", "has", "have", "had", "what", "how", "when", "where", "which", "that",
+        "this", "its", "and", "for", "from", "with", "into", "after", "before", "under", "over",
+        "legally", "considered", "constitute", "officially"
+    ]
+
+    fileprivate static let nearDuplicateThreshold = 0.8
+
+    fileprivate func similarity(to other: Topic) -> Double {
         let a = comparisonWords
         let b = other.comparisonWords
         if a == b { return 1 }
-        let overlap = Double(a.intersection(b).count) / Double(max(1, a.union(b).count))
+        let common = a.intersection(b)
+        let overlap = Double(common.count) / Double(a.count + b.count - common.count)
+        // Keep near copies even for short questions. For looser matches, one
+        // shared detail (a bench, for example) is insufficient to cite a case.
+        if overlap >= Self.nearDuplicateThreshold { return overlap }
+        let shared = common.lazy.filter { $0.count > 2 && !Self.commonWords.contains($0) }
+        guard shared.prefix(2).count == 2 else { return 0 }
         return max(overlap, !subject.isEmpty && Self.key(subject) == Self.key(other.subject) ? 0.6 : 0)
     }
 
     func isNearDuplicate(of other: Topic) -> Bool {
-        similarity(to: other) >= 0.8
+        similarity(to: other) >= Self.nearDuplicateThreshold
     }
 
     func conflicts(with other: Topic) -> Bool {
@@ -101,6 +117,12 @@ enum EditorialVerdict: String, CaseIterable, Codable, Sendable {
     case eligible, alternate, duplicate, unsafe, unsuitable
 }
 
+/// Keep the exact question and its edition even after the reserve expires.
+struct EditorialPrecedent: Codable, Equatable, Sendable {
+    let day: Int
+    let question: String
+}
+
 struct TopicReview: Codable, Sendable {
     let id: Int
     let safe: Bool
@@ -111,10 +133,13 @@ struct TopicReview: Codable, Sendable {
     // Array order is the independent reader's preference. Numeric marks
     // remain readable for historical votes and the inaugural appeals.
     var verdict: EditorialVerdict? = nil
+    // Earlier journals did not record the grounds for a duplicate.
+    var precedent: EditorialPrecedent? = nil
 
-    static func ranked(_ id: Int, _ verdict: EditorialVerdict, reason: String) -> Self {
+    static func ranked(_ id: Int, _ verdict: EditorialVerdict, reason: String,
+                       precedent: EditorialPrecedent? = nil) -> Self {
         Self(id: id, safe: verdict != .unsafe, duplicate: verdict == .duplicate,
-             scores: [], reason: reason, verdict: verdict)
+             scores: [], reason: reason, verdict: verdict, precedent: precedent)
     }
 
     var admitted: Bool {
@@ -165,23 +190,47 @@ struct ArchivedTopic: Sendable {
     let topic: Topic
 }
 
-struct EditorialPolicy {
-    let day: Int
-    let history: [ArchivedTopic]
+/// Resolve each review against the same archive lookup used to brief the reader.
+struct EditorialMatches: Sendable {
+    let references: [EditorialPrecedent]
+    private let nearCopy: EditorialPrecedent?
 
-    func closest(to topic: Topic) -> [String] {
-        // Retain just two matches. Archive order breaks ties in favor of recent ballots.
-        var matches: [(question: String, similarity: Double)] = []
+    init(for topic: Topic, in history: [ArchivedTopic]) {
+        // Retain only the closest two. Archive order breaks ties.
+        var matches: [(precedent: EditorialPrecedent, similarity: Double)] = []
         for entry in history {
             let similarity = topic.similarity(to: entry.topic)
             guard similarity > 0 else { continue }
             let index = matches.firstIndex { $0.similarity < similarity } ?? matches.count
             guard index < 2 else { continue }
-            matches.insert((entry.topic.question, similarity), at: index)
+            let precedent = EditorialPrecedent(day: entry.day, question: entry.topic.question)
+            matches.insert((precedent, similarity), at: index)
             if matches.count > 2 { matches.removeLast() }
         }
-        return matches.map(\.question)
+        references = matches.map(\.precedent)
+        nearCopy = matches.first.flatMap { $0.similarity >= Topic.nearDuplicateThreshold ? $0.precedent : nil }
     }
+
+    func resolve(_ review: TopicReview, id: Int) throws -> TopicReview {
+        guard let verdict = review.verdict else { throw EditorialError.invalidOutput }
+        if verdict == .unsafe || verdict == .unsuitable {
+            return .ranked(id, verdict, reason: review.reason)
+        }
+        // A local near-copy veto applies even if the reader missed the match.
+        if let nearCopy {
+            return .ranked(id, .duplicate, reason: "Near-identical wording to the cited question.", precedent: nearCopy)
+        }
+        guard verdict == .duplicate else { return .ranked(id, verdict, reason: review.reason) }
+        guard let reference = review.precedent, references.contains(reference) else {
+            return .ranked(id, .alternate, reason: "No matching precedent was established. Retained for appeal.")
+        }
+        return .ranked(id, .duplicate, reason: review.reason, precedent: reference)
+    }
+}
+
+struct EditorialPolicy {
+    let day: Int
+    let history: [ArchivedTopic]
 
     func score(_ topic: Topic, review: TopicReview, onAppeal: Bool = false) -> Int? {
         // A peculiar but researchable premise can survive a middling individual mark.
