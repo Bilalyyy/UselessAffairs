@@ -462,6 +462,8 @@ extension OpenRouterPlannerTests {
         let messages = try #require(payload["messages"] as? [[String: String]])
         let instructions = try #require(messages.first?["content"])
         #expect(instructions.contains("640 characters"))
+        #expect(instructions.contains("Treat the absurd premise as a serious matter of state"))
+        #expect(instructions.contains("Make it decisive in the order itself"))
         #expect(instructions.contains("concise, enforceable order"))
         #expect(instructions.contains("special provision only if"))
         #expect(instructions.contains("draw on real laws, principles and institutions"))

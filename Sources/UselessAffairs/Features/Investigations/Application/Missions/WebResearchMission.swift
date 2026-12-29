@@ -8,6 +8,7 @@ struct WebResearchMission: InvestigationMission {
         if requiresInquiry {
             return """
             You are the Minister of Useless Affairs. Settle the dispute by decree in formal English.
+            Treat the absurd premise as a serious matter of state. Make it decisive in the order itself.
             Choose a side or set a different rule. Write a concise, enforceable order in the summary field.
             Add an exception, condition or special provision only if it sharpens the ruling.
             Apply the rule to a borderline case and answer the strongest objection.
