@@ -48,6 +48,7 @@ struct DecreeViewModel: Encodable, Sendable {
         let fictionalExhibit: String?
         let sourceHeading: String
         let sources: [Link]
+        let sourceNote: String?
 
         init(_ decree: Decree) {
             consultation = PublicRecordPath.consultation(decree.day)
@@ -61,6 +62,9 @@ struct DecreeViewModel: Encodable, Sendable {
             fictionalExhibit = decree.fictionalExhibit
             sourceHeading = decree.outcome == .ruling ? "Sources cited" : "Sources examined"
             sources = decree.sources.compactMap(Link.init)
+            sourceNote = sources.isEmpty && decree.debate != nil && decree.outcome == .ruling
+                ? "No external authority is cited. The Ministry accepts full responsibility."
+                : nil
         }
     }
 
@@ -82,6 +86,7 @@ extension Decree {
         case .thesis: "Motion adopted"
         case .antithesis: "Opposition upheld"
         case .alternative: "Alternative ruling"
+        case .open: "Ministerial abstention · Debate left open"
         case nil: outcome == .withheld ? "Determination withheld" : "Decree issued"
         }
     }

@@ -24,11 +24,24 @@ struct InstitutionalAssessmentTests {
         #expect(InstitutionalAssessment(ratings: [0, 0, 0, 0, 10, -1, 10]) == nil)
     }
 
+    @Test func lowOriginalityAffectsRankWithoutVetoingAnOtherwiseQualifiedMotion() throws {
+        let assessment = try #require(InstitutionalAssessment(ratings: [2, 1, 1, 1, 5, 8, 2]))
+        let candidate = review(assessment.points)
+        let topic = FoundingCommission.catalogue[0]
+        let policy = EditorialPolicy(day: 20, history: [])
+        #expect(policy.score(topic, review: candidate) == 71)
+        #expect(policy.score(topic, review: candidate, onAppeal: true) == 71)
+        let stronger = try #require(InstitutionalAssessment(ratings: [2, 1, 1, 1, 5, 8, 8]))
+        #expect(stronger.merit > assessment.merit)
+        let repeated = EditorialPolicy(day: 20, history: [.init(day: 19, topic: topic)])
+        #expect(repeated.score(topic, review: candidate, onAppeal: true) == nil)
+    }
+
     @Test func appealsCannotWaiveQualityOrThePublicInterestCeiling() throws {
         let policy = EditorialPolicy(day: 20, history: [])
         let topic = FoundingCommission.catalogue[0]
         for points in [[20, 10, 1, 0, 15, 10, 15], [0, 0, 0, 0, 7, 10, 15],
-                       [0, 0, 0, 0, 15, 4, 15], [0, 0, 0, 0, 15, 10, 5],
+                       [0, 0, 0, 0, 15, 4, 15],
                        [0, 0, 0, 0, 16, 10, 15], [20, 10, 0, 0, 8, 5, 6]] {
             #expect(policy.score(topic, review: review(points), onAppeal: true) == nil)
         }
@@ -38,35 +51,19 @@ struct InstitutionalAssessmentTests {
         #expect(policy.score(topic, review: review([20, 10, 0, 0, 12, 6, 12])) == 60)
     }
 
-    @Test func degradationPreservesAuthorshipAndIncreasesReserveMeritOnlyOnce() throws {
-        let original = FoundingCommission.catalogue[0]
-        let marks = review([12, 4, 2, 1, 12, 8, 12])
-        let entry = NationalReserve.Entry(day: 1, id: 0, topic: original, screening: .unsearched,
-                                          score: marks.merit, support: 0, review: marks)
-        var job = try #require(ReserveRefinement(entry))
-        var draft = Topic(question: "Does a stationary escalator qualify for a staircase licence?",
-                          subject: original.subject, domain: original.domain, method: original.method,
-                          angle: "licensing", query: original.query, debate: original.debate)
-        #expect(!job.permits(draft, history: []))
-        draft.foundingReference = original.foundingReference
-        #expect(job.permits(draft, history: []))
-        let comparison = [marks, review([8, 4, 2, 1, 12, 8, 12], id: 1)]
-        #expect(job.accepts(comparison))
-        job.draft = draft
-        job.comparison = comparison
-        let replay = try JSONDecoder().decode(ReserveRefinement.self, from: JSONEncoder().encode(job))
-        #expect(replay.adoptedGain == 4)
-        #expect(replay.draft?.foundingReference == 1)
-        #expect(replay.original == original)
-    }
-
     @Test func archivedDecisionsRetainTheirOriginalScale() throws {
         let marks = review([20, 10, 18, 12, 8, 6])
         let entry = NationalReserve.Entry(day: 0, id: 3, topic: FoundingCommission.catalogue[0],
-                                          screening: .unsearched, score: 74, support: 0, review: marks)
+                                          screening: .unsearched, support: 0, review: marks)
         var job = try #require(ReserveRefinement(entry))
         #expect(marks.merit == 74)
         job.comparison = [marks, review([20, 12, 18, 12, 8, 7], id: 1)]
-        #expect(job.adoptedGain == 3)
+        // A real pre-ranking record has marks and targets but no feedback.
+        let json = try JSONEncoder().encode(job)
+        var fields = try #require(JSONSerialization.jsonObject(with: json) as? [String: Any])
+        fields.removeValue(forKey: "feedback")
+        fields["targets"] = ["publicBenefit"]
+        let archived = try JSONDecoder().decode(ReserveRefinement.self, from: JSONSerialization.data(withJSONObject: fields))
+        #expect(archived.approved)
     }
 }

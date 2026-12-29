@@ -65,7 +65,7 @@ struct FluentTopicStore: TopicStore {
 
     // Reservations outlive the bounded HTTP call. A revision fences stale workers
     // after a crash, without keeping SQLite transactions open across the network.
-    func reserve(_ edition: TopicEdition, search: Int?, quota: SearchQuota?) async throws -> TopicEdition {
+    func reserve(_ edition: TopicEdition) async throws -> TopicEdition {
         try await sqliteTransaction(on: database) { db in
             let timestamp = now()
             guard try schedule.window(at: timestamp).day == edition.day else { throw EditorialError.staleEdition }
@@ -79,15 +79,9 @@ struct FluentTopicStore: TopicStore {
                 row.slate = []
             }
             var next = edition
-            if let search {
-                guard next.searchesUsed < TopicEdition.searchLimit, let quota else { throw InvestigationError.invalidQuota }
-                try await updateBudget(on: db, timestamp: timestamp, .editorialSearch(day: edition.day, quota: quota))
-                next.pendingSearch = search
-            } else {
-                guard next.attempts < TopicEdition.modelLimit else { throw EditorialError.exhausted }
-                try await updateBudget(on: db, timestamp: timestamp, .editorialCall(day: edition.day))
-                next.attempts += 1
-            }
+            guard next.attempts < TopicEdition.modelLimit else { throw EditorialError.exhausted }
+            try await updateBudget(on: db, timestamp: timestamp, .editorialCall(day: edition.day))
+            next.attempts += 1
             next.revision += 1
             row.edition = next
             row.busyUntil = timestamp + 150

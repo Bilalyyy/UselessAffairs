@@ -39,7 +39,7 @@ struct FluentRefinementStore: RefinementStore {
             // A pending draft from the previous office has incompatible
             // objectives. Keep it on file without spending a comparison call.
             guard record.stage == .drafted,
-                  record.job.targets == ReserveRefinement.focus(record.job.marks),
+                  record.job.feedback != nil,
                   try await hasCapacity(day: day, calls: 1, at: now(), on: database) else { return .unavailable }
             return .resume(record.job)
         }

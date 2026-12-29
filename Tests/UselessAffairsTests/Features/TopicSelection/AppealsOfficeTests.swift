@@ -33,21 +33,31 @@ struct AppealsOfficeTests {
         let previous = try (1...12).map { try result(day: $0, score: 90 - $0) }
         var reserve = NationalReserve(previous, at: 60)
         #expect(reserve.entries.count == 20)
-        #expect(reserve.entries.allSatisfy { $0.day <= 10 && $0.id != 0 && $0.support == 0 })
+        #expect(reserve.entries.allSatisfy { $0.id != 0 && $0.support == 0 })
         let latest = try result(day: 13, score: 100)
         reserve = NationalReserve(previous + [latest, latest], at: 60)
         #expect(reserve.entries.count == 20)
-        #expect(reserve.entries.prefix(2).map(\.id) == [1, 2])
+        #expect(reserve.entries.prefix(2).map(\.day) == [13, 12])
         #expect(reserve.entries.count { $0.day == 13 } == 2)
-        #expect(reserve.entries.last?.day == 9)
+        #expect(reserve.entries.last?.day == 7)
         #expect(reserve.available(on: 20).first?.day == 13)
         #expect(reserve.available(on: 44).isEmpty)
+    }
+
+    @Test func voteShareOutranksRawVotesAndArchiveMarks() throws {
+        var (older, first) = try result(day: 1, score: 55)
+        var (newer, second) = try result(day: 2, score: 99)
+        older.counts = [0: 6, 2: 4]
+        newer.counts = [0: 15, 1: 5]
+        let reserve = NationalReserve([(newer, second), (older, first)], at: 60)
+        #expect(reserve.entries.map(\.day) == [1, 2, 1, 2])
+        #expect(reserve.entries.map(\.id) == [2, 1, 1, 2])
     }
 
     @Test func recallsPromoteTheNextBestRunnersUpRegardlessOfReadOrder() throws {
         let previous = try (1...11).map { try result(day: $0, score: 90 - $0) }
         let reserve = NationalReserve(previous, at: 60)
-        #expect(reserve.entries.last?.day == 10)
+        #expect(reserve.entries.last?.day == 3)
         // One verified newcomer leaves exactly two vacancies for the reserve.
         var (_, next) = try result(day: 12, score: 95)
         next.shortlist = nil
@@ -61,8 +71,8 @@ struct AppealsOfficeTests {
         for records in [previous + [(open, next)], [(open, next)] + previous] {
             let updated = NationalReserve(records, at: 110)
             #expect(updated.entries.count == 20)
-            #expect(updated.entries.first?.day == 2)
-            #expect(updated.entries.last?.day == 11)
+            #expect(updated.entries.first?.day == 11)
+            #expect(updated.entries.last?.day == 1)
         }
     }
 
@@ -172,6 +182,36 @@ struct AppealsOfficeTests {
 
         let ordinary = try result(day: 1, score: 78)
         #expect(NationalReserve([ordinary], at: 60, firstDay: 1).inauguralEdition == nil)
+    }
+
+    @Test func reconsiderationNeedsAnAdoptedNewDisputeAndStillObservesTheWaitingPeriod() throws {
+        let (poll, original) = try result(day: 10, score: 71)
+        var edition = original
+        let marks = [4, 2, 1, 1, 8, 8, 3]
+        edition.reviews[0] = review(0, scores: marks)
+        edition.topics[0].debate = Debate(thesis: "Time crosses borders.", antithesis: "A clock stays home.")
+        let motion = edition.topics[0]
+        func reserve(_ jobs: [AdmissionRoute: NationalReserve.Refinement] = [:]) -> NationalReserve {
+            NationalReserve([(poll, edition)], at: 70, openDebates: [10: motion.question], refinements: jobs)
+        }
+        let entry = try #require(reserve().entries.first { $0.id == 0 })
+        #expect(!reserve().available(on: 13).contains { $0.id == 0 })
+        var job = try #require(ReserveRefinement(entry))
+        #expect(job.feedback == "Reviewed")
+        #expect(job.isReconsideration)
+        #expect(!reserve([job.reference: .unchanged]).entries.contains { $0.id == 0 })
+        let draft = Topic(ballotQuestion: "Does a clock gain seniority each time the hour is repeated?")
+        #expect(job.permits(draft, history: []))
+        #expect(!job.permits(draft, history: [.init(day: 11, topic: draft)]))
+        job.draft = draft
+        job.record(.init(preferred: .second, reason: "A new angle."), draftFirst: false)
+        #expect(job.approved)
+        let revised = reserve([job.reference: .adopted(job)])
+        #expect(revised.available(on: 12).isEmpty)
+        let returned = try #require(revised.available(on: 13).first { $0.id == 0 })
+        #expect(returned.topic == draft)
+        #expect(ReserveRefinement(returned) == nil)
+        #expect(poll.options.first?.question == motion.question)
     }
 
     @Test func previousTwoCandidateBallotRemainsValidButCannotBeCreatedAgain() throws {

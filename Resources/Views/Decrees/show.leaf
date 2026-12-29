@@ -45,11 +45,15 @@
           <p>#(content.reply)</p>
         #endif
         <h2>#(content.sourceHeading)</h2>
-        <ol>
-          #for(source in content.sources):
-            <li><a href="#(source.url)" rel="noreferrer nofollow">#(source.host)</a></li>
-          #endfor
-        </ol>
+        #if(content.sourceNote):
+          <p>#(content.sourceNote)</p>
+        #else:
+          <ol>
+            #for(source in content.sources):
+              <li><a href="#(source.url)" rel="noreferrer nofollow">#(source.host)</a></li>
+            #endfor
+          </ol>
+        #endif
         #if(statement):
           <h2>Recorded commitments · Ministerial Dollars</h2>
           <p>

@@ -17,7 +17,7 @@ struct WinningCase: Sendable {
         guard poll.day == edition.day, edition.shortlist == poll.options.map(\.id),
               edition.topics.indices.contains(winner.id),
               edition.pendingSearch == nil,
-              (0...TopicEdition.searchLimit).contains(edition.searchesUsed),
+              (0...TopicEdition.legacySearchLimit).contains(edition.searchesUsed),
               (1...TopicEdition.modelLimit).contains(edition.attempts),
               edition.admissions?[winner.id]?.route == winner.admission,
               let screening = edition.screening(for: winner.id) else {
@@ -38,7 +38,7 @@ struct WinningCase: Sendable {
         seed = Investigation(
             id: Investigation.id(forConsultation: day), question: winner.question,
             source: "MUA-\(day)-\(winner.id) — \(report.reason)",
-            observations: [], method: .question, webEnabled: true, debate: topic.debate
+            observations: [], method: .question, webEnabled: true, debate: topic.debate, ballotOnly: topic.ballotOnly
         )
         // Replay only validated journal transitions. Importing an existing
         // receipt must never call the search provider or debit the ledger.
@@ -71,11 +71,11 @@ struct WinningCase: Sendable {
         initial = progress
     }
 
-    /// Close research only when the Directorate has obtained evidence of its own.
-    /// Keep the spent reservations and leave one step for a ruling or a reasoned abstention.
+    /// A completed search, even an empty one, allows a debate to proceed to decree.
+    /// Factual cases still need fresh evidence before duplicate recovery closes research.
     mutating func handleBlockedDuplicate(at progress: InvestigationProgress) {
         guard case .received = progress.steps.last,
-              progress.sources.count > initial.sources.count else { return }
+              seed.isDebate || progress.sources.count > initial.sources.count else { return }
         let spent = progress.queries.count - initial.queries.count
         guard spent > 0 else { return }
         researchLimit = min(researchLimit, spent)

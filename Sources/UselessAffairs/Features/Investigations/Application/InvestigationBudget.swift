@@ -34,10 +34,7 @@ struct InvestigationLimits: Sendable {
 /// Refresh immediately before each decision. Model adapters must include
 /// the policy and current allowances in their request and enforce the call cap.
 struct InvestigationBudget: Sendable {
-    let policy = """
-    Limits are ceilings, never targets. Stop once evidence suffices. Prefer low-cost
-    reliable checks. Avoid redundant work or calls that cannot finish in time.
-    """
+    let policy = "Limits are ceilings, never targets. Avoid redundant work and finish within budget."
 
     let limits: InvestigationLimits
     let remainingExecutionDuration: Duration

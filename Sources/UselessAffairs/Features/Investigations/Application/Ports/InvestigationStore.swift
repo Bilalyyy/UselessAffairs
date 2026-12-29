@@ -8,6 +8,8 @@ struct InvestigationSession: Sendable {
 protocol InvestigationStore: Sendable {
     var heartbeatInterval: Duration { get }
     func reconcile(_ quota: SearchQuota, in session: InvestigationSession) async throws -> Int
+    /// Recheck this advisory decision atomically when saving an open decree.
+    func mayAbstain(in session: InvestigationSession) async throws -> Bool
     func renew(_ session: InvestigationSession) async throws
     func updateUsage(from expected: ModelUsage, to usage: ModelUsage, in session: InvestigationSession) async throws
 

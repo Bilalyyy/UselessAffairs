@@ -10,6 +10,7 @@ enum ConnectorError: Error, Equatable {
     case gatewayStatus(Int)
     case invalidResponse
     case invalidToolCall
+    case outputLimitReached
 }
 
 struct SpriteGateway: Sendable {
@@ -143,7 +144,7 @@ extension ConnectorError: ModelRequestFailure {
     var permitsFallback: Bool {
         switch self {
         case .gatewayStatus(404), .gatewayStatus(408), .gatewayStatus(429), .gatewayStatus(500...599),
-             .transportFailure, .invalidResponse, .invalidToolCall:
+             .transportFailure, .invalidResponse, .invalidToolCall, .outputLimitReached:
             true
         default: false
         }

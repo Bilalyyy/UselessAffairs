@@ -185,6 +185,45 @@ struct OpenRouterPlannerTests {
         #expect(text.contains("ceilings, never targets"))
     }
 
+    @Test(arguments: [
+        "nvidia/nemotron-3.5-lightning:free", "nvidia/nemotron-3.5-super-vl:free",
+        "example/nemotron-3.5-lightning:free", "nvidia/other:free"
+    ])
+    func reasoningControlIsScopedToSupportedModels(model: String) throws {
+        let adapter = try planner(model: model)
+        let body = try adapter.makeRequest(plan: plan(), budget: budget())
+        let payload = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        if model == "nvidia/other:free" || model.hasPrefix("example/") {
+            #expect(payload["reasoning"] == nil)
+            #expect(payload["top_p"] == nil)
+            #expect(payload["temperature"] == nil)
+        } else {
+            #expect(payload["reasoning"] as? [String: Bool] == ["enabled": false])
+            #expect(payload["temperature"] as? Double == 1.0)
+            #expect(payload["top_p"] as? Double == 0.95)
+        }
+        #expect(payload["max_tokens"] as? Int == 256)
+    }
+
+    @Test func truncatedDecisionsNeverExecuteAndCannotBypassBudgetChecks() throws {
+        func read(_ message: String, cost: Int = 0, tokens: Int = 123) throws -> PlannerDecision {
+            let data = Data("""
+            {"choices":[{"finish_reason":"length","message":\(message)}],
+             "usage":{"cost":\(cost),"total_tokens":\(tokens)}}
+            """.utf8)
+            return try OpenRouterResponse.decision(from: data, plan: plan(), allowance: budget().remainingModelUsage)
+        }
+        for message in [
+            #"{"content":null}"#, #"{"tool_calls":[{"type":"function"}]}"#,
+            #"{"tool_calls":[{"type":"function","function":{"name":"countHyphens","arguments":"{}"}}]}"#
+        ] {
+            #expect(throws: ConnectorError.outputLimitReached) { try read(message) }
+        }
+        #expect(canSwitchModel(after: ConnectorError.outputLimitReached))
+        #expect(throws: InvestigationError.modelBudgetExceeded) { try read("{}", cost: 1) }
+        #expect(throws: InvestigationError.modelBudgetExceeded) { try read("{}", tokens: 4097) }
+    }
+
     @Test func refusesPaidRoutesOversizePromptsAndInsufficientAllowance() async throws {
         for name in ["owner/paid", "openrouter/auto", "a/b:free:other", "a/b:free,other/model:free"] {
             #expect(throws: ConnectorError.freeModelRequired) { try planner(model: name) }
@@ -382,7 +421,158 @@ struct OpenRouterPlannerTests {
 }
 
 extension OpenRouterPlannerTests {
-    @Test func debateRequiresNewEvidenceAndAllowsEitherSideToPrevail() throws {
+    @Test func aNewElectionDevelopsBothArgumentsOnlyInTheWinningCase() throws {
+        var seed = try QuestionSnapshot.make(question: "May clocks retire?", observations: [])
+        seed.webEnabled = true
+        seed.ballotOnly = true
+        let assessment = QuestionAssessment(verdict: .admit, reason: "Filed.", tools: [.searchWeb],
+                                            evidenceGap: .unsearched)
+        let progress = InvestigationProgress(steps: [.assessed(assessment, hasObservations: false)])
+        let capacity = InvestigationBudget(
+            limits: .init(), remainingExecutionDuration: .seconds(60), remainingSteps: 1,
+            remainingToolCalls: 0, remainingModelUsage: OpenRouterPlanner.researchAllowance
+        )
+        let plan = InvestigationPlan(seed, progress: progress, budget: capacity, abstentionAvailable: true)
+        #expect(plan.isDebate && plan.debate == nil)
+        let withheld = InvestigationProgress(steps: progress.steps + [.inconclusive("No evidence.")])
+        #expect(!progress.canAdvance(to: withheld, for: seed))
+        var legacy = seed
+        legacy.ballotOnly = nil
+        legacy.debate = Debate(thesis: "Retirement is due.", antithesis: "Time never rests.")
+        #expect(progress.canAdvance(to: withheld, for: legacy))
+        #expect(!plan.allowsAbstention && plan.choices == [.citeSources])
+        let adapter = try OpenRouterPlanner(
+            model: Self.model, connector: SpriteGateway(discovery: Self.discovery()),
+            transport: SpriteTransport { _, _ in throw ConnectorError.transportFailure }, research: true
+        )
+        let body = try adapter.makeRequest(plan: plan, budget: capacity)
+        let payload = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        let tools = try #require(payload["tools"] as? [[String: Any]])
+        let fn = try #require(tools.first?["function"] as? [String: Any])
+        #expect(fn["name"] as? String == "issueDecree")
+        let schema = try #require(fn["parameters"] as? [String: Any])
+        let required = try #require(schema["required"] as? [String])
+        #expect(required.contains("thesis") && required.contains("antithesis"))
+        let arguments = """
+        {"summary":"Retirement is granted.","reason":"A duty can end.","reply":"Time may continue alone.",
+         "position":"thesis","citations":[],"thesis":"The hours are long.","antithesis":"Time never rests."}
+        """
+        let output = try Self.response(action: "issueDecree", arguments: arguments)
+        let decision = try OpenRouterResponse.decision(from: output, plan: plan, allowance: adapter.maximumUsagePerCall)
+        var finding = try #require(decision.finding)
+        func valid(_ finding: WebFinding) -> Bool {
+            progress.canAdvance(to: InvestigationProgress(steps: progress.steps + [.cited(finding)]), for: seed)
+        }
+        #expect(valid(finding))
+        finding.thesis = finding.antithesis
+        #expect(!valid(finding))
+        finding.thesis = "TIME never rests!"
+        #expect(!valid(finding))
+        finding.thesis = "May clocks retire."
+        #expect(!valid(finding))
+        finding.thesis = "See https://example.org"
+        #expect(!valid(finding))
+        finding.thesis = nil
+        #expect(!valid(finding))
+        let incomplete = arguments.replacingOccurrences(of: #","thesis":"The hours are long.""#, with: "")
+        let bad = try Self.response(action: "issueDecree", arguments: incomplete)
+        #expect(throws: ConnectorError.invalidToolCall) {
+            try OpenRouterResponse.decision(from: bad, plan: plan, allowance: adapter.maximumUsagePerCall)
+        }
+    }
+
+    @Test func anUncitedDecreeIsAvailableWithoutOfferingAbstentionOrInventingSourceIDs() throws {
+        var seed = try QuestionSnapshot.make(question: "May clocks retire?", observations: [])
+        seed.webEnabled = true
+        seed.debate = Debate(thesis: "The hours are long.", antithesis: "Time never rests.")
+        let assessment = QuestionAssessment(verdict: .admit, reason: "Filed.", tools: [.searchWeb],
+                                            evidenceGap: .unsearched)
+        let progress = InvestigationProgress(steps: [
+            .assessed(assessment, hasObservations: false), .requested("clock mechanism"), .received(nil)
+        ])
+        let capacity = InvestigationBudget(
+            limits: .init(), remainingExecutionDuration: .seconds(60), remainingSteps: 1,
+            remainingToolCalls: 0, remainingModelUsage: OpenRouterPlanner.researchAllowance
+        )
+        let plan = InvestigationPlan(seed, progress: progress, budget: capacity, abstentionAvailable: true)
+        #expect(!plan.allowsAbstention)
+        let adapter = try OpenRouterPlanner(
+            model: Self.model, connector: SpriteGateway(discovery: Self.discovery()),
+            transport: SpriteTransport { _, _ in throw ConnectorError.transportFailure }, research: true
+        )
+        let body = try adapter.makeRequest(plan: plan, budget: capacity)
+        let payload = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        let tools = try #require(payload["tools"] as? [[String: Any]])
+        #expect(tools.count == 1)
+        let function = try #require(tools.first?["function"] as? [String: Any])
+        #expect(function["name"] as? String == "issueDecree")
+        let schema = try #require(function["parameters"] as? [String: Any])
+        let fields = try #require(schema["properties"] as? [String: [String: Any]])
+        #expect(fields["citations"]?["maxItems"] as? Int == 0)
+        #expect(fields["position"]?["enum"] as? [String] == ["thesis", "antithesis", "alternative"])
+        let arguments = """
+        {"summary":"Retirement is granted.","reason":"A duty can end.","reply":"Time may continue alone.",
+         "position":"thesis","citations":[]}
+        """
+        let output = try Self.response(action: "issueDecree", arguments: arguments)
+        let decision = try OpenRouterResponse.decision(from: output, plan: plan, allowance: adapter.maximumUsagePerCall)
+        let finding = try #require(decision.finding)
+        #expect(progress.acceptsWebEvidence(.cited(finding), requiresInquiry: true))
+        let withheld = try Self.response(action: "withhold", arguments: #"{"reason":"No sources."}"#)
+        #expect(throws: ConnectorError.invalidToolCall) {
+            try OpenRouterResponse.decision(from: withheld, plan: plan, allowance: adapter.maximumUsagePerCall)
+        }
+    }
+
+    @Test func aSingleIndirectLeadCanSupportADiscretionaryRuling() async throws {
+        var seed = try QuestionSnapshot.make(question: "Does an idle clock owe its owner lost time?", observations: [])
+        seed.webEnabled = true
+        seed.debate = Debate(thesis: "The owner is owed every minute.", antithesis: "Time passed regardless.")
+        let assessment = QuestionAssessment(verdict: .admit, reason: "Ceremonial.", tools: [.searchWeb],
+                                            evidenceGap: .unsearched)
+        let receipt = SearchEvidence(retrievedAt: Date(), sources: [
+            .init(url: "https://example.org/dials", excerpt: "Clock hands indicate the time.")
+        ])
+        let progress = InvestigationProgress(steps: [
+            .assessed(assessment, hasObservations: false), .requested("clock hands"), .received(receipt)
+        ])
+        let capacity = InvestigationBudget(
+            limits: .init(maximumSteps: 4), remainingExecutionDuration: .seconds(60),
+            remainingSteps: 1, remainingToolCalls: 0, remainingModelUsage: OpenRouterPlanner.researchAllowance
+        )
+        let context = InvestigationPlan(seed, progress: progress, budget: capacity)
+        #expect(context.choices == [.citeSources])
+        let adapter = try OpenRouterPlanner(
+            model: "nvidia/nemotron-3.5-lightning:free", connector: SpriteGateway(discovery: Self.discovery()),
+            transport: SpriteTransport { _, _ in
+                let arguments = """
+                {"summary":"No minutes shall be reimbursed.","position":"antithesis","citations":[1],
+                 "reason":"The hands indicate time. We hold that indication confers no custody.",
+                 "reply":"Even a clock stopped at noon cannot detain the afternoon."}
+                """
+                return (200, try Self.response(action: "issueDecree", arguments: arguments))
+            }, research: true
+        )
+        let body = try adapter.makeRequest(plan: context, budget: capacity)
+        let payload = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        #expect(payload["reasoning"] as? [String: Bool] == ["enabled": false])
+        #expect(payload["max_tokens"] as? Int == 1536)
+        let messages = try #require(payload["messages"] as? [[String: String]])
+        let instructions = try #require(messages.first?["content"])
+        #expect(instructions.contains("on the arguments alone"))
+        #expect(instructions.contains("Never invent evidence"))
+        let decision = try await adapter.nextAction(for: context, budget: capacity)
+        let ruling = try #require(decision.finding)
+        #expect(progress.acceptsWebEvidence(.cited(ruling), requiresInquiry: true))
+        #expect(ruling.citations == [1])
+
+        seed.debate = nil
+        let factual = InvestigationPlan(seed, progress: progress, budget: capacity)
+        #expect(factual.guidance.contains("Withhold if facts are insufficient"))
+        #expect(!factual.guidance.contains("Minister of Useless Affairs"))
+    }
+
+    @Test func debatePursuesOneLeadWhenAffordableAndAllowsEitherSideToPrevail() throws {
         var seed = try QuestionSnapshot.make(question: "Do clouds wear hats?", observations: [])
         seed.webEnabled = true
         seed.debate = Debate(thesis: "Clouds warrant formal attire.", antithesis: "Clouds must travel light.")
@@ -400,9 +590,9 @@ extension OpenRouterPlannerTests {
         #expect(!initial.acceptsWebEvidence(.requested("CLOUDS?"), requiresInquiry: true))
         #expect(initial.acceptsWebEvidence(.requested("CLOUDS?")))
         capacity.searchCredits = 0
-        #expect(InvestigationPlan(seed, progress: initial, budget: capacity).choices == [.withhold])
+        #expect(InvestigationPlan(seed, progress: initial, budget: capacity).choices == [.citeSources])
         let repeated = InvestigationProgress(steps: initial.steps + [.requested("headwear"), .received(first)])
-        #expect(!seed.allowedActions(in: repeated).contains(.citeSources))
+        #expect(seed.allowedActions(in: repeated).contains(.citeSources))
         let progress = InvestigationProgress(steps: initial.steps + [.requested("headwear"), .received(second)])
         let context = InvestigationPlan(seed, progress: progress, budget: capacity)
         let adapter = try OpenRouterPlanner(
@@ -414,7 +604,7 @@ extension OpenRouterPlannerTests {
         #expect(text.contains("Clouds must travel light."))
         #expect(text.contains("position"))
         #expect(text.contains("reply"))
-        #expect(text.contains("two independent sources"))
+        #expect(text.contains("issueDecree"))
         #expect(text.contains("\"maxLength\":\(WebFinding.reasonLimit)"))
         let longReason = String(repeating: "Ground stations found no loss of altitude. ", count: 7)
         let evidence = try JSONSerialization.data(withJSONObject: [
@@ -422,7 +612,7 @@ extension OpenRouterPlannerTests {
             "reason": "  \(longReason)\n\tA brim was observed. ",
             "reply": "Heaviness is conceded.\r\nIt is not a ground for dismissal."
         ] as [String: Any])
-        let response = try Self.response(action: "citeSources", arguments: String(decoding: evidence, as: UTF8.self))
+        let response = try Self.response(action: "issueDecree", arguments: String(decoding: evidence, as: UTF8.self))
         let decision = try OpenRouterResponse.decision(from: response, plan: context, allowance: adapter.maximumUsagePerCall)
         let normalized = try #require(decision.finding)
         #expect(normalized.reason == longReason + "A brim was observed.")
@@ -430,7 +620,7 @@ extension OpenRouterPlannerTests {
         #expect(normalized.citations == [2, 1])
         #expect(progress.acceptsWebEvidence(.cited(normalized), requiresInquiry: true))
         let incomplete = try Self.response(
-            action: "citeSources",
+            action: "issueDecree",
             arguments: #"{"summary":"Granted.","position":"thesis","citations":[2],"reason":"Hats exist."}"#
         )
         #expect(throws: ConnectorError.invalidToolCall) {
@@ -440,11 +630,23 @@ extension OpenRouterPlannerTests {
             let arguments = """
             {"summary":"Ordered.","reason":"The brim prevails.","reply":"Weight is waived at altitude.","citations":[2],"position":"\(position)"}
             """
-            let response = try Self.response(action: "citeSources", arguments: arguments)
+            let response = try Self.response(action: "issueDecree", arguments: arguments)
             let parsed = try OpenRouterResponse.decision(from: response, plan: context, allowance: adapter.maximumUsagePerCall)
             return try #require(parsed.finding)
         }
-        for position in Debate.Position.allCases {
+        #expect(!context.allowsAbstention)
+        #expect(throws: ConnectorError.invalidToolCall) { try finding("open") }
+        let lastResort = InvestigationPlan(seed, progress: progress, budget: capacity, abstentionAvailable: true)
+        #expect(lastResort.positions.contains(.open))
+        var research = capacity
+        research.searchCredits = 1
+        let active = InvestigationPlan(seed, progress: progress, budget: research, abstentionAvailable: true)
+        #expect(!active.positions.contains(.open))
+        #expect(active.choices.contains(.searchWeb))
+        let unsupported = WebFinding(summary: "Debate remains open.", citations: [1], reason: "Conflict.",
+                                     position: .open, reply: "Awaiting a reply.")
+        #expect(!progress.acceptsWebEvidence(.cited(unsupported), requiresInquiry: true))
+        for position in context.positions {
             let result = try finding(position.rawValue)
             #expect(result.position == position)
             #expect(result.reply == "Weight is waived at altitude.")
@@ -453,7 +655,7 @@ extension OpenRouterPlannerTests {
         }
         #expect(throws: ConnectorError.invalidToolCall) { try finding("unrecognized") }
         for invalid in [
-            WebFinding(summary: "Ordered.", citations: [1], reason: "A reason.", position: .thesis),
+            WebFinding(summary: "Ordered.", citations: [3], reason: "A reason.", position: .thesis),
             WebFinding(summary: "Ordered.", citations: [2], reason: "A reason.")
         ] {
             let next = InvestigationProgress(steps: progress.steps + [.cited(invalid)])

@@ -118,9 +118,19 @@ struct RunInvestigation: Sendable {
                 let quota = try await webSearch.quota(timeout: ContinuousClock.now.duration(to: watchdog.deadline))
                 try watchdog.checkDeadline()
                 let available = try await store.reconcile(quota, in: session)
-                if available == 0 && progress.sources.isEmpty { throw InvestigationError.searchBudgetExceeded }
+                if available == 0 && progress.sources.isEmpty && !session.investigation.isDebate {
+                    throw InvestigationError.searchBudgetExceeded
+                }
                 return available
             }
+        }
+
+        // Never advertise abstention while research remains available. Missing
+        // evidence alone must lead to a discretionary rule, even at zero quota.
+        var abstentionAvailable = false
+        if searchCredits == 0, session.investigation.isDebate,
+           progress.sources.count > progress.screeningSourceCount {
+            abstentionAvailable = try await store.mayAbstain(in: session)
         }
 
         // Reserve the worst case before a request. If the process dies or usage
@@ -141,7 +151,8 @@ struct RunInvestigation: Sendable {
             searchCredits: searchCredits
         )
         guard budget.remainingExecutionDuration > .zero else { throw InvestigationError.executionTimedOut }
-        let plan = InvestigationPlan(session.investigation, progress: progress, budget: budget)
+        let plan = InvestigationPlan(session.investigation, progress: progress, budget: budget,
+                                     abstentionAvailable: abstentionAvailable)
         let unused: ModelUsage
         let step: InvestigationStep
         let finalReview = plan.usesWebResearch && !plan.choices.contains(.searchWeb)
@@ -154,7 +165,7 @@ struct RunInvestigation: Sendable {
             incident.action = decision.action
             unused = try allowance.subtracting(decision.usage)
             step = try validate(decision, for: session, progress: progress, plan: plan, budget: budget)
-            if let issue = progress.evidenceIssue(for: step, requiresInquiry: plan.debate != nil) {
+            if let issue = progress.evidenceIssue(for: step, investigation: session.investigation) {
                 incident.evidenceIssue = issue
                 throw InvestigationError.invalidPlan
             }
@@ -197,7 +208,9 @@ struct RunInvestigation: Sendable {
             guard let query = decision.query, webSearch != nil else { throw InvestigationError.invalidPlan }
             step = .requested(query)
         } else if decision.action == .citeSources {
-            guard let finding = decision.finding else { throw InvestigationError.invalidPlan }
+            guard let finding = decision.finding, finding.position != .open || plan.allowsAbstention else {
+                throw InvestigationError.invalidPlan
+            }
             step = .cited(finding)
         } else if decision.action == .withhold, progress.assessment?.usesWeb == true {
             guard let reason = decision.withholdingReason else { throw InvestigationError.invalidPlan }

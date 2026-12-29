@@ -27,13 +27,13 @@ struct Decree: Codable, Equatable, Sendable {
         }
 
         day = item.day
-        debate = item.seed.debate
         fictionalExhibit = item.fictionalExhibit
         self.issuedAt = issuedAt
         let evidence = journal.sources
         switch journal.steps.last {
         case .cited(let finding):
             guard let reason = finding.reason else { throw InvestigationError.invalidCheckpoint }
+            debate = item.seed.debate ?? finding.arguments
             outcome = .ruling
             position = finding.position
             decision = finding.summary
@@ -42,6 +42,7 @@ struct Decree: Codable, Equatable, Sendable {
             // The journal validated one-based IDs against this exact deduplicated list.
             sources = finding.citations.map { evidence[$0 - 1].url }
         case .inconclusive(let reason):
+            debate = item.seed.debate
             outcome = .withheld
             position = nil
             decision = "The Ministry withholds a determination."

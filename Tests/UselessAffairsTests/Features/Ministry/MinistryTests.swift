@@ -192,7 +192,7 @@ struct MinistryTests {
             let review = TopicReview(id: 2, safe: true, duplicate: false, scores: [20, 12, 16, 14, 9, 9],
                                      reason: "Private editorial notes")
             let entry = NationalReserve.Entry(day: today - 1, id: 2, topic: topic, screening: .unsearched,
-                                              score: 80, support: 0, review: review)
+                                              support: 0, review: review)
             let row = RefinementRecord()
             row.id = today
             row.origin = entry.day

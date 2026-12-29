@@ -50,8 +50,8 @@ struct FluentConsultationCaseReader: ConsultationCaseReader {
         switch incident.cause {
         case "repeatedQuery": return .duplicateSearch
         case "http_429": return .rateLimit
-        case "invalidToolCall", "invalidReason", "invalidSummary", "emptyReason", "reasonTooLong",
-             "reasonContainsURL", "reasonContainsControls", "repeatedSummary", "repeatedArgument":
+        case "invalidToolCall", "outputLimitReached", "invalidReason", "invalidSummary", "emptyReason", "reasonTooLong",
+             "reasonContainsURL", "reasonContainsControls", "repeatedSummary", "repeatedArgument", "invalidArguments":
             return .proceduralReview
         case "modelBudgetExceeded":
             // A case limit does not replenish overnight. Verify today's shared ledger.

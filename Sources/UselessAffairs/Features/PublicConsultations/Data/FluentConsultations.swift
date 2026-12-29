@@ -81,6 +81,11 @@ struct FluentConsultations: ConsultationReader, BallotWriter, DailyBallots {
             let options = try ids.map { id in
                 guard edition.topics.indices.contains(id) else { throw ConsultationError.invalidSlate }
                 let topic = edition.topics[id]
+                if topic.ballotOnly == true {
+                    guard (try? topic.validate()) != nil, edition.screening(for: id) != nil else {
+                        throw ConsultationError.invalidSlate
+                    }
+                }
                 return BallotOption(id: id, question: topic.question, fictionalExhibit: topic.fictionalExhibit,
                                     admission: edition.admissions?[id]?.route, foundingReference: topic.foundingReference)
             }

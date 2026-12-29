@@ -34,7 +34,7 @@ Set `PUBLIC_SITE_ORIGIN` to the public HTTPS origin, for example `https://minist
 
 [The Ministry](http://127.0.0.1:8080/) describes the appointments, rules of procedure and standing services. Hover over an office or select it with a pointer, touch or keyboard to inspect its technical designation. Model appointments illustrate a possible configuration. The page does not attribute a decree to a particular model.
 
-The latest published case links to its decree and electoral report. The figures come from the same case, even when a newer ballot has opened. Before the first publication, the page shows the number of proposals per round, ballot places and the maximum research allowance per case in Ministerial Dollars. This allowance covers documentary searches during selection and investigation. Deliberations are charged separately.
+The latest published case links to its decree and electoral report. The figures come from the same case, even when a newer ballot has opened. Before the first publication, the page shows the number of proposals per round, ballot places and the maximum research allowance per case in Ministerial Dollars. New ballots reserve the entire search allowance for the winner. Deliberations are charged separately.
 
 ## Treasury
 
@@ -162,7 +162,7 @@ Run migrations before enabling research on an existing database. Each case can u
 
 Allow both `GET /usage` and `POST /search` on the Tavily gateway. SQLite tracks reservations across workers sharing one database. The application sets aside 10% of the included monthly allowance, capped at 1,000 credits before the reserve. It never budgets for pay-as-you-go. Other applications using the account can still spend independently. Disable paid overages at the provider to prevent charges. The launcher discovers both gateways on every invocation. Do not provide API keys to the process.
 
-Tavily receives model-generated queries. OpenRouter receives the four most recent queries, source hosts and short excerpts. The private journal retains the query, retrieval date, source URL and excerpt. Review the sources before relying on a finding. The application checks citation IDs but cannot establish that a source supports the model's interpretation.
+Tavily receives model-generated queries. OpenRouter receives source hosts and short excerpts. Whenever a search is offered, the planner also sees all previous queries. The private journal retains the query, retrieval date, source URL and excerpt. Review the sources before relying on a finding. The application checks citation IDs but cannot establish that a source supports the model's interpretation.
 
 ## Run the daily cycle
 
@@ -222,7 +222,7 @@ Check the private `public_communications` ledger if the process stops during del
 
 ## Prepare a ballot manually
 
-Run migrations first. On an authorized Sprite with both connectors, run the following command once per edition. It uses a free tool-calling OpenRouter model and can spend up to five included Tavily credits.
+Run migrations first. On an authorized Sprite, this command needs only a free tool-calling OpenRouter model. Selection makes no Tavily requests.
 
 ```sh
 Scripts/select-topic "$MUA_MODEL"
@@ -230,13 +230,11 @@ Scripts/select-topic "$MUA_MODEL"
 
 Append `--one-step` to commit one editorial checkpoint. Repeat the command within the same voting window to resume. After a crash, allow 150 seconds for an outstanding request reservation to expire. A finished edition returns the same ordered shortlist without new provider calls. The first topic is the ministry's recommendation. The Office of Rejected Affairs Appeals fills vacancies from the National Reserve of Unresolved Affairs, then reconsiders today's eligible submissions.
 
-The Founding Commission submits twelve authored motions. The first new edition considers up to eight of them without a generation call when the batch is full. It aims for three founding seats, then two, one and none. Each opened ballot with three independently verified ordinary nominations advances the handover. Founding motions are identified on the ballot and receive the same safety, originality and evidence checks as generated proposals. Authorship confers no advantage in a tied vote.
+The Founding Commission submits twelve authored motions. The first new edition considers up to eight of them without a generation call when the batch is full. It aims for three founding seats, then two, one and none. Each opened ballot with three ordinary nominations advances the handover. Founding motions are identified on the ballot and receive the same editorial, safety and duplicate checks as generated proposals. Authorship confers no advantage in a tied vote.
 
-The reviewer assesses the case for government intervention. Swift reverses the four public-interest criteria while preserving the rewards for feasibility, accessibility and originality. See the [scoring rules](docs/ARCHITECTURE.md#daily-topic-selection).
+An autonomous round normally takes two model calls. The first returns eight questions. A separate reader ranks the wording citizens will see, briefly explains each choice and flags weak, unsuitable, unsafe or repeated questions. Only safe alternates can appeal. See [daily topic selection](docs/ARCHITECTURE.md#daily-topic-selection).
 
-The reserve ranks up to 20 unsuccessful candidates from the preceding 30 edition dates. A matter becomes eligible for a second and final candidacy three days after its original ballot date. Winners cannot return. The [admission rules](docs/ARCHITECTURE.md#appeals-and-the-national-reserve) preserve the research budget and separate permission to stand from evidence for a decree.
-
-Each proposed dispute pairs two opposing arguments with a factual lead. The desk favors a mix of subjects and comic premises. An invented complaint may accompany a question under the explicit label “Fictional filing”. It never counts as evidence.
+The reserve ranks up to 20 matters from the preceding 30 edition dates. A matter becomes eligible for a second and final candidacy three days after its original ballot date. A winning matter may return only after a public ministerial abstention and an approved reformulation. The [admission rules](docs/ARCHITECTURE.md#appeals-and-the-national-reserve) preserve the research budget and separate permission to stand from evidence for a decree.
 
 This command only prepares a private slate. The daily cycle or the manual consultation command can open it.
 
@@ -263,17 +261,17 @@ The server accepts one vote per signed browser credential. Clearing cookies or s
 
 ## Office of Institutional Deterioration
 
-While today's vote is open, an idle `daily-cycle` wake may give one unsuccessful matter a second reading. The Office targets the strongest remaining justification for public intervention and, when close, a second justification. A separate assessment compares both formulations without seeing the brief. An adopted draft must lose at least three points of institutional relevance, reduce the primary justification and preserve all three measures of quality.
+During an idle wake, the Office uses the reader’s comment to revise one reserve question. A second reader sees the two anonymous versions in alternating order. Only a clear improvement on the same incident can replace the question in reserve. A tie leaves the original in place.
 
-Run migrations before upgrading. The Office uses up to two free model calls per UTC day and no searches. Its commitments appear under `refinement-<UTC day>` in the Treasury. The Ministry publishes annual totals once work begins. The original ballot, research lead, votes, recall date and two-candidacy limit remain intact.
+Run migrations before upgrading. The Office uses up to two free model calls per UTC day and no searches. Its commitments appear under `refinement-<UTC day>` in the Treasury. The Ministry publishes annual totals once work begins. The original ballot, votes, recall date and two-candidacy limit remain intact.
 
 ## Investigate closed ballots
 
 Opening a ballot also schedules its winner in SQLite. The deadline freezes the result even when the site has no visitors. The first worker run at or after that deadline starts the investigation. Each run handles one due ballot. It resumes interrupted work and publishes the final decree in the [register](http://127.0.0.1:8080/decrees) under reference `MUA-DEC-<day>`.
 
-For new debates the Ministry investigates beyond the initial screening and must cite fresh evidence to issue a ruling. The decree presents the motion, the opposition’s argument and the ministerial decision. The Ministry may openly side with either argument or issue its own alternative ruling.
+The winning question starts its research after voting closes. The Minister develops the motion and opposition in the decree call. Earlier cases keep their original arguments and verified research. The Ministry may issue a discretionary ruling on the arguments alone, with an explicit notice when no source is cited. The decree presents the motion, the opposition’s argument and the ministerial decision. The Ministry may openly side with either argument or issue its own alternative ruling.
 
-The decree records the question, UTC publication time, decision, statement of reasons and a link to the electoral report. A ruling lists the sources cited by the agent. If evidence is insufficient, the decree explains why the Ministry withheld judgment and lists the sources examined. Links point to external sites. The register omits search queries, snippets and internal case records. Manual `investigate` runs remain private.
+The decree records the question, UTC publication time, decision, statement of reasons and a link to the electoral report. A ruling lists the sources cited by the agent. As a last resort, the Ministry may publish a reasoned abstention with a fresh citation. This requires closed research and a gap of at least 30 edition days between abstentions. Links point to external sites. The register omits search queries, snippets and internal case records. Manual `investigate` runs remain private.
 
 Run the new database migration before upgrading the worker and HTTP service. Existing title-only entries remain readable. Previously closed cases already removed from the queue are not republished.
 

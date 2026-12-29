@@ -17,6 +17,17 @@ extension FluentTopicStore {
             let register = polls.compactMap { poll in
                 editions[poll.day].map { (poll, $0) }
             }
+            // Only an explicit public decision can return a winning matter.
+            // A pending file or historical withholding never authorizes a rewrite.
+            let decrees = try await PublishedDecreeRecord.query(on: db)
+                .field(\.$reference).field(\.$title).field(\.$content)
+                .filter(\.$reference ~~ polls.map { PublishedDecree.reference(for: $0.day) }).all()
+            var openDebates: [Int: String] = [:]
+            for row in decrees {
+                guard let decree = row.content, decree.position == .open, decree.outcome == .ruling,
+                      row.reference == PublishedDecree.reference(for: decree.day) else { continue }
+                openDebates[decree.day] = row.title
+            }
             let jobs = try await RefinementRecord.query(on: db)
                 .filter(\.$origin >= start).filter(\.$id < day).all()
             var refinements: [AdmissionRoute: NationalReserve.Refinement] = [:]
@@ -33,7 +44,8 @@ extension FluentTopicStore {
             } else {
                 firstDay = nil
             }
-            return NationalReserve(register, at: timestamp, firstDay: firstDay, refinements: refinements)
+            return NationalReserve(register, at: timestamp, firstDay: firstDay,
+                                   openDebates: openDebates, refinements: refinements)
         }
     }
 }

@@ -18,6 +18,7 @@ struct TopicEdition: Codable, Sendable {
     var foundingSeats: Int?
     var topics: [Topic] = []
     var reviews: [TopicReview] = []
+    // Historical dossiers carried scores and paid screening receipts.
     var scores: [Int: Int] = [:]
     var checks: [Int: SearchEvidence] = [:]
     var decisions: [EvidenceReview] = []
@@ -27,14 +28,14 @@ struct TopicEdition: Codable, Sendable {
     var admissions: [Int: SpecialAdmission]? = nil
     var attempts = 0
     var pendingSearch: Int?
-    // A shared quota can run out before this edition reaches its own limit.
-    var quotaExhausted = false
+    // A short first batch must never permit an unbounded series of supplements.
+    var supplementStarted: Bool?
     // Missing in editions saved before optional batch recovery.
     var skippedSupplement: Bool? = nil
     var revision = 0
 
     static let modelLimit = 6
-    static let searchLimit = 5
+    static let legacySearchLimit = 5
     static let batchSize = 8
     static let ballotSize = 3
 
@@ -42,94 +43,46 @@ struct TopicEdition: Codable, Sendable {
         checks.count + decisions.filter { checks[$0.id] == nil }.count + (pendingSearch == nil ? 0 : 1)
     }
 
-    // Carry the cost of screening all candidates into the eventual winning case.
+    // Historical screening costs still count against the winner’s allowance.
     var remainingInvestigationCredits: Int { ResearchBudget.maximumCredits - searchesUsed }
 
     var ranking: [Int] {
+        let ordered = reviews.filter(\.admitted).map(\.id)
+        if scores.isEmpty { return ordered }
+        // Older editions may already have committed weighted assessments.
         // Reviews can arrive out of order. Candidate IDs remain stable across checkpoints.
         let tieBreakers = reviews.reduce(into: [Int: Int]()) { $0[$1.id] = $1.creativeMerit }
-        return scores.keys.sorted { a, b in
+        let archived = scores.keys.sorted { a, b in
             let left = (scores[a] ?? 0, tieBreakers[a] ?? 0)
             let right = (scores[b] ?? 0, tieBreakers[b] ?? 0)
             return left == right ? a < b : left > right
         }
+        return archived + ordered.filter { scores[$0] == nil }
     }
 
-    func diverse(_ ids: [Int]) -> [Int] {
-        // Give the Commission first consideration for its allotted seats.
-        // Then prefer a different world, joke and method, in that order.
-        // A repeated label is a preference, never a reason to leave a seat empty.
-        var result: [Int] = []
-        var remaining = ids
-        var domains = Set<String>()
-        var angles = Set<String>()
-        var methods = Set<String>()
-        func novelty(_ id: Int) -> Int {
-            let topic = topics[id]
-            let founding = topic.foundingReference != nil && result.count < (foundingSeats ?? 0)
-            return (founding ? 8 : 0)
-                + (domains.contains(Topic.key(topic.domain)) ? 0 : 4)
-                + (angles.contains(Topic.key(topic.angle)) ? 0 : 2)
-                + (methods.contains(Topic.key(topic.method)) ? 0 : 1)
+    var ordinarySlate: [Int] {
+        let ids = ranking.filter { topics.indices.contains($0) && screening(for: $0) != nil }
+        // The reader ranks a diverse slate. Founding seats affect participation
+        // only. Restore reader order for ties and zero-vote recommendations.
+        let preferred = ids.filter { topics[$0].foundingReference != nil }.prefix(foundingSeats ?? 0)
+        var chosen: [Int] = []
+        for id in Array(preferred) + ids {
+            guard chosen.count < Self.ballotSize else { break }
+            if !chosen.contains(where: { topics[$0].conflicts(with: topics[id]) }) { chosen.append(id) }
         }
-        while result.count < Self.ballotSize,
-              let id = remaining.max(by: { novelty($0) < novelty($1) }) {
-            let pick = topics[id]
-            result.append(id)
-            domains.insert(Topic.key(pick.domain))
-            angles.insert(Topic.key(pick.angle))
-            methods.insert(Topic.key(pick.method))
-            remaining.removeAll { pick.conflicts(with: topics[$0]) }
-        }
-        // Nomination priority affects seats only. Abstention and tied votes
-        // are still settled by merit, independently of authorship.
-        if let foundingSeats, foundingSeats > 0 {
-            return ids.filter { result.contains($0) }
-        }
-        return result
+        return ids.filter(chosen.contains)
     }
 
-    var eligible: [Int] {
-        // Never buy the same search again if a second batch reuses its query.
-        let reviewed = Set(decisions.map { Topic.key(topics[$0.id].query) })
-        let accepted = Set(decisions.filter { $0.source > 0 }.map(\.id))
-        return diverse(ranking.filter { accepted.contains($0) || !reviewed.contains(Topic.key(topics[$0].query)) })
-    }
-
-    var verifiedSlate: [Int] {
-        diverse(ranking.filter { screening(for: $0) != nil })
-    }
-
-    enum Stage: Equatable {
-        case interrupted(Int), propose, review, search(Int), verify([Int]), finalize
-    }
+    enum Stage: Equatable { case propose, review, finalize }
 
     var next: Stage {
-        if let pendingSearch { return .interrupted(pendingSearch) }
         let calls = Self.modelLimit - attempts
-        guard calls > 0 else { return .finalize }
-        if quotaExhausted {
-            let unchecked = ranking.filter { id in
-                checks[id] != nil && !decisions.contains { $0.id == id }
-            }
-            return unchecked.isEmpty ? .finalize : .verify(unchecked)
-        }
-        if topics.isEmpty { return calls >= 3 ? .propose : .finalize }
-        if skippedSupplement != true, reviews.count < topics.count {
-            return calls >= 2 ? .review : .finalize
-        }
-
-        // Leave room to review a second batch and verify its evidence.
-        let candidates = eligible
-        if skippedSupplement != true, topics.count <= Self.batchSize, candidates.count < Self.ballotSize,
-           checks.keys.allSatisfy({ id in decisions.contains { $0.id == id } }),
-           searchesUsed < Self.searchLimit, calls >= 3 { return .propose }
-        let pending = candidates.filter { id in !decisions.contains { $0.id == id } }
-        if searchesUsed < Self.searchLimit, let id = pending.first(where: { checks[$0] == nil }) {
-            return .search(id)
-        }
-        let ids = pending.filter { checks[$0] != nil }
-        return ids.isEmpty ? .finalize : .verify(ids)
+        guard calls > 0, skippedSupplement != true else { return .finalize }
+        if topics.isEmpty { return calls >= 2 ? .propose : .finalize }
+        if reviews.count < topics.count { return .review }
+        if calls >= 2, supplementStarted != true, topics.count <= Self.batchSize,
+           ordinarySlate.count < Self.ballotSize { return .propose }
+        return .finalize
     }
 
     var slate: [Topic] { (shortlist ?? []).map { topics[$0] } }

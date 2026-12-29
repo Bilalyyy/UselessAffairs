@@ -40,6 +40,29 @@ struct WebFinding: Codable, Equatable, Sendable {
     // Older rulings predate the separate answer to the opposing argument.
     var reply: String? = nil
 
+    // Only newly elected questions need a pair of arguments in the ruling.
+    var thesis: String? = nil
+    var antithesis: String? = nil
+
+    var arguments: Debate? {
+        guard let thesis, let antithesis else { return nil }
+        return Debate(thesis: thesis, antithesis: antithesis)
+    }
+
+    func validArguments(for investigation: Investigation) -> Bool {
+        guard investigation.ballotOnly == true else { return thesis == nil && antithesis == nil }
+        guard let arguments, let reason, let reply else { return false }
+        let positions = [arguments.thesis, arguments.antithesis]
+        guard positions.allSatisfy({ Self.validSummary($0) && !$0.contains("@") }) else { return false }
+        // A punctuation change cannot turn the question into an argument,
+        // or the same argument into an opposing view.
+        let texts = positions + [investigation.question, summary, reason, reply]
+        let keys = texts.map { text in
+            text.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: " ")
+        }
+        return !keys.contains("") && Set(keys).count == keys.count
+    }
+
     static func validSummary(_ text: String) -> Bool {
         QuestionAssessment.isPlainText(text, maximumBytes: 480)
             && text.unicodeScalars.count <= summaryLimit && !text.contains("://")

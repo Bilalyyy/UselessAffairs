@@ -22,6 +22,10 @@ extension InvestigationReport {
                     lines.append("Search outcome unknown. The request was not repeated.")
                 }
             case .cited(let finding):
+                if let debate = finding.arguments {
+                    lines.append("Thesis: \(debate.thesis)")
+                    lines.append("Antithesis: \(debate.antithesis)")
+                }
                 if let position = finding.position {
                     lines.append("Conclusion (\(position.rawValue)): \(finding.summary)")
                 } else {

@@ -49,6 +49,11 @@ struct InvestigationProgress: Codable, Equatable, Sendable {
         return result
     }
 
+    var leavesDebateOpen: Bool {
+        guard case .cited(let finding) = steps.last else { return false }
+        return finding.position == .open
+    }
+
     var isComplete: Bool {
         switch steps.last {
         case .cited, .concluded, .withheld, .inconclusive: true
@@ -86,7 +91,7 @@ struct InvestigationProgress: Codable, Equatable, Sendable {
                   hasObservations == !investigation.observations.isEmpty,
                   (try? assessment.validate()) != nil else { return false }
         }
-        if let step = next.steps.last, !acceptsWebEvidence(step, requiresInquiry: investigation.debate != nil) { return false }
+        if let step = next.steps.last, evidenceIssue(for: step, investigation: investigation) != nil { return false }
         return !isComplete && investigation.allowedActions(in: self).contains(action)
     }
 

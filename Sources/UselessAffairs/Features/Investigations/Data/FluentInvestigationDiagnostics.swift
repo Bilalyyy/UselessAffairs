@@ -52,6 +52,7 @@ struct FluentInvestigationDiagnostics: Sendable {
             case .transportFailure: return "transportFailure"
             case .invalidResponse: return "invalidResponse"
             case .invalidToolCall: return "invalidToolCall"
+            case .outputLimitReached: return "outputLimitReached"
             }
         case let error as InvestigationError:
             switch error {

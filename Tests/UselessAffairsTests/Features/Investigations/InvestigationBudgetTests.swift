@@ -3,6 +3,9 @@ import Testing
 import VaporTesting
 @testable import UselessAffairs
 
+// These integration probes exercise real deadlines and SQLite heartbeats.
+// Avoid contending with other timed probes while preserving parallelism elsewhere.
+@Suite(.serialized)
 struct InvestigationBudgetTests {
     private actor Probe: InvestigationPlanner {
         let maximumUsagePerCall: ModelUsage

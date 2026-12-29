@@ -1,7 +1,6 @@
 protocol RefinementDesk: Sendable {
     func rewrite(_ brief: ReserveRefinement) async throws -> Topic
-    /// Return marks in presentation order, or no marks for a different matter.
-    func compare(_ first: Topic, _ second: Topic, precedents: [String]) async throws -> [TopicReview]
+    func compare(_ first: Topic, _ second: Topic, precedents: [String]) async throws -> BlindReview
 }
 
 enum RefinementStage: String, Codable, Sendable {
@@ -79,13 +78,11 @@ struct RefineReserve: Sendable {
               try await store.advance(job, on: day, to: .comparing) else { return nil }
         let precedents = EditorialPolicy(day: day, history: history).closest(to: draft)
         // The reviewer sees neither the brief nor which version is the original.
-        // Restore original-first order only after the two ratings have been sealed.
         let draftFirst = day.isMultiple(of: 2)
         let (first, second) = draftFirst ? (draft, job.original) : (job.original, draft)
-        var results = try await desk.compare(first, second, precedents: precedents)
-        if draftFirst { results.reverse() }
-        let outcome: RefinementStage = job.accepts(results) ? .adopted : .retained
-        job.comparison = results
+        let review = try await desk.compare(first, second, precedents: precedents)
+        job.record(review, draftFirst: draftFirst)
+        let outcome: RefinementStage = job.approved ? .adopted : .retained
         return try await store.advance(job, on: day, to: outcome) ? outcome : nil
     }
 }

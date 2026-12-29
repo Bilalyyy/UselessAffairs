@@ -6,7 +6,7 @@ The Ministry of Useless Affairs is a fictional institution that investigates abs
 
 ## The daily dispute
 
-The Ministry invites citizens to choose between absurd matters drawn from different walks of life. Each proposal has a factual starting point and two opposing arguments. A fictional filing, where present, is explicitly marked and kept apart from evidence.
+The Ministry invites citizens to choose between absurd matters drawn from different walks of life. Each proposed question must stand on its own. After the vote, the agent investigates the winner and presents both sides in the decree. A fictional filing, where present, is explicitly marked and kept apart from evidence.
 
 Consider a hypothetical petition to count the time spent waiting for a lift as part of the journey.
 
@@ -14,7 +14,7 @@ Consider a hypothetical petition to count the time spent waiting for a lift as p
 - **Antithesis.** A passenger standing still has yet to travel. The lift alone is on a journey.
 - **Conclusion.** The Ministry sides with the passenger. For the purposes of punctuality, a person waiting on the ground floor shall be deemed to be in transit.
 
-This illustration makes no claim about actual lift operation. In a live case the agent investigates the winning question, states the preference that decides the dispute and cites its factual basis. A decree may favor either side without attempting a compromise.
+This illustration makes no claim about actual lift operation. In a live case the agent investigates the winning question, states the preference that decides the dispute and cites any evidence used. The Ministry can decide on the arguments alone when the record offers no help. A decree may favor either side without attempting a compromise.
 
 ## Quantitative cases
 

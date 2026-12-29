@@ -7,7 +7,7 @@ import VaporTesting
 struct FoundingCommissionTests {
     private struct Desk: EditorialDesk {
         let expectedCount: Int
-        var verified = true
+        var ordinary = true
         var vetoFirst = false
         var imitateCommission = false
 
@@ -15,6 +15,7 @@ struct FoundingCommissionTests {
             let day = brief.day
             #expect(brief.count == expectedCount && brief.count > 0)
             #expect(brief.current.count + brief.count == TopicEdition.batchSize)
+            #expect(!(brief.current + brief.history).contains { $0.hasSuffix("?") })
             if imitateCommission {
                 // Include both a forged attribution and a verbatim copy with
                 // no attribution. Neither is an autonomous nomination.
@@ -24,36 +25,29 @@ struct FoundingCommissionTests {
             }
             return (0..<brief.count).map { id in
                 let name = "object-\(day)-\(id)"
-                return Topic(question: "Can \(name) occupy zone \(id)-\(day) indefinitely?", subject: name,
-                             domain: name, method: name, angle: name, query: "physical properties of \(name)",
-                             debate: Debate(thesis: "It is permanently present.", antithesis: "It has no address."))
+                return Topic(ballotQuestion: "Can \(name) occupy zone \(id)-\(day) indefinitely?")
             }
         }
 
         func review(_ topics: [Topic], precedents: [[String]]) async throws -> [TopicReview] {
             #expect(topics.count == 8)
-            return topics.indices.map { id in
-                // Give the autonomous candidates higher merit to test both
-                // the seat preference and the independent recommendation.
-                let benefit = topics[id].foundingReference == nil ? 0 : 8
-                return TopicReview(id: id, safe: !vetoFirst || id != 0, duplicate: false,
-                                   scores: [benefit, 4, 2, 1, 12, 8, 12], reason: "Reviewed")
+            let order = topics.indices.filter { topics[$0].foundingReference == nil }
+                + topics.indices.filter { topics[$0].foundingReference != nil }
+            return order.map { id in
+                let status: EditorialVerdict = ordinary ? .eligible : .alternate
+                return .ranked(id, vetoFirst && id == 0 ? .unsafe : status, reason: "Reviewed")
             }
-        }
-
-        func verify(_ edition: TopicEdition, ids: [Int]) async throws -> [EvidenceReview] {
-            ids.map { EvidenceReview(id: $0, source: verified ? 1 : 0, reason: "Lead checked") }
         }
     }
 
-    private struct Search: WebSearch {
-        func quota(timeout: Duration) async throws -> SearchQuota {
-            try SearchQuota(limit: 1000, used: 0, keyLimit: nil, keyUsed: 0)
-        }
-
-        func search(_ query: String, timeout: Duration) async throws -> SearchEvidence {
-            SearchEvidence(retrievedAt: Date(), sources: [.init(url: "https://example.org/a", excerpt: query)])
-        }
+    @Test func changingTenseDoesNotMakeAFoundingMotionNew() {
+        let motion = FoundingCommission.catalogue[2]
+        let paraphrase = Topic(
+            question: "Does an automatic door commit a service error if it opens for someone merely passing by?",
+            subject: "entry", domain: "access", method: "observation", angle: "error", query: "sensor activation"
+        )
+        #expect(paraphrase.isNearDuplicate(of: motion))
+        #expect(!paraphrase.isNearDuplicate(of: FoundingCommission.catalogue[1]))
     }
 
     @Test func foundingMotionsAreDistinctCompleteAndFinite() throws {
@@ -62,7 +56,7 @@ struct FoundingCommissionTests {
         #expect(Set(catalogue.map(\.question)).count == 12)
         for topic in catalogue {
             try topic.validate()
-            #expect(topic.debate != nil)
+            #expect(topic.debate == nil && topic.ballotOnly == true)
         }
         let previous = catalogue.map { ArchivedTopic(day: 1, topic: $0) }
         #expect(try FoundingCommission().nominations(seats: 3, history: previous).isEmpty)
@@ -78,7 +72,7 @@ struct FoundingCommissionTests {
                 let store = FluentTopicStore(database: app.db, now: { time })
                 let ballots = FluentConsultations(database: app.db, now: { time })
                 let desk = Desk(expectedCount: seats == 3 ? 0 : 8 - seats, vetoFirst: offset == 0)
-                let select = SelectDailyTopics(store: store, desk: desk, search: Search(), commission: FoundingCommission())
+                let select = SelectDailyTopics(store: store, desk: desk, commission: FoundingCommission())
                 let first = try await select(day: day, oneStep: true)
                 #expect(first.foundingSeats == seats)
                 #expect(first.attempts == 1)
@@ -87,12 +81,12 @@ struct FoundingCommissionTests {
                     #expect(questions == questions.sorted())
                 }
                 #expect(first.reviews.count == (offset == 0 ? 8 : 0))
-                let resumed = SelectDailyTopics(store: store, desk: desk, search: Search(), commission: FoundingCommission())
+                let resumed = SelectDailyTopics(store: store, desk: desk, commission: FoundingCommission())
                 let edition = try await resumed(day: day)
                 #expect(edition.topics == first.topics)
                 #expect(edition.slate.count == 3)
-                #expect(edition.attempts == (offset == 0 ? 2 : 3))
-                #expect(edition.searchesUsed == 3)
+                #expect(edition.attempts == (offset == 0 ? 1 : 2))
+                #expect(edition.searchesUsed == 0)
                 #expect(try await resumed(day: day).revision == edition.revision)
                 #expect(try await store.foundingSeats(before: day + 1) == seats)
                 if offset == 0 { #expect(edition.checks[0] == nil) }
@@ -109,7 +103,7 @@ struct FoundingCommissionTests {
                 #expect(winner.seed.question == edition.slate.first?.question)
                 let ledger = try #require(try await ResearchBudgetRecord.query(on: app.db).sort(\.$id, .descending).first())
                 #expect(ledger.ledger.modelCallsToday == edition.attempts)
-                #expect(ledger.ledger.searchesToday == 3)
+                #expect(ledger.ledger.searchesToday == 0)
             }
         }
     }
@@ -120,7 +114,7 @@ struct FoundingCommissionTests {
             let day = 21_000
             let store = FluentTopicStore(database: app.db, now: { Double(day * 86_400 + 60) })
             let desk = Desk(expectedCount: 8, imitateCommission: true)
-            let select = SelectDailyTopics(store: store, desk: desk, search: Search())
+            let select = SelectDailyTopics(store: store, desk: desk)
             await #expect(throws: EditorialError.invalidOutput) { try await select(day: day) }
             let saved = try await store.load(day: day)
             #expect(saved.topics.isEmpty)
@@ -136,11 +130,10 @@ struct FoundingCommissionTests {
             let time = Double(day * 86_400 + 60)
             let store = FluentTopicStore(database: app.db, now: { time })
             let ballots = FluentConsultations(database: app.db, now: { time })
-            let old = SelectDailyTopics(store: store, desk: Desk(expectedCount: 8), search: Search())
+            let old = SelectDailyTopics(store: store, desk: Desk(expectedCount: 8))
             let previous = try await old(day: day)
             let poll = try await ballots.openToday(day: day, policy: .init())
-            let current = SelectDailyTopics(store: store, desk: Desk(expectedCount: 0),
-                                            search: Search(), commission: FoundingCommission())
+            let current = SelectDailyTopics(store: store, desk: Desk(expectedCount: 0), commission: FoundingCommission())
             let frozen = try await current(day: day)
             #expect(frozen.revision == previous.revision)
             #expect(frozen.foundingSeats == nil)
@@ -157,8 +150,7 @@ struct FoundingCommissionTests {
             let day = 21_000
             let time = Double(day * 86_400 + 60)
             let store = FluentTopicStore(database: app.db, now: { time })
-            let select = SelectDailyTopics(store: store, desk: Desk(expectedCount: 0, verified: false),
-                                           search: Search(), commission: FoundingCommission())
+            let select = SelectDailyTopics(store: store, desk: Desk(expectedCount: 0, ordinary: false), commission: FoundingCommission())
             let edition = try await select(day: day)
             #expect(edition.slate.count == 3)
             #expect(edition.admissions?.count == 3)
@@ -186,19 +178,19 @@ extension FoundingCommissionTests {
             func select(at time: Double) -> SelectDailyTopics {
                 SelectDailyTopics(
                     store: FluentTopicStore(database: app.db, now: { time }, schedule: .paris),
-                    desk: Desk(expectedCount: 0), search: Search(), commission: FoundingCommission()
+                    desk: Desk(expectedCount: 0), commission: FoundingCommission()
                 )
             }
             let edition = try await select(at: start)(day: day)
             #expect(edition.slate.count == 3)
-            #expect(edition.attempts == 2)
-            #expect(edition.searchesUsed == 3)
+            #expect(edition.attempts == 1)
+            #expect(edition.searchesUsed == 0)
             #expect(edition.slate.allSatisfy { $0.foundingReference != nil })
             let spent = try #require(try await ResearchBudgetRecord.find(202612, on: app.db)?.ledger)
-            #expect(spent.day == 28 && spent.modelCallsToday == 44 && spent.searchesToday == 28)
+            #expect(spent.day == 28 && spent.modelCallsToday == 43 && spent.searchesToday == 25)
             let resumed = try await select(at: reset)(day: day)
             #expect(resumed.revision == edition.revision)
-            #expect(try await ResearchBudgetRecord.find(202612, on: app.db)?.ledger.modelCallsToday == 44)
+            #expect(try await ResearchBudgetRecord.find(202612, on: app.db)?.ledger.modelCallsToday == 43)
         }
     }
 }

@@ -2,7 +2,6 @@ enum BudgetOperation: Sendable {
     case reconcile(SearchQuota)
     case editorialCall(day: Int)
     case refinement(day: Int)
-    case editorialSearch(day: Int, quota: SearchQuota)
     case investigate(id: String, resource: TreasuryResource)
 }
 
@@ -26,13 +25,6 @@ extension ResearchBudget {
             investigationID = "refinement-\(day)"
             phase = .refinement
             resource = .deliberation
-        case .editorialSearch(let day, let quota):
-            // Screening still needs a model call to verify these sources.
-            guard canCallModel else { throw InvestigationError.modelBudgetExceeded }
-            reconcile(quota)
-            investigationID = Investigation.id(forConsultation: day)
-            phase = .selection
-            resource = .search
         case .investigate(let id, let kind):
             investigationID = id
             phase = .investigation

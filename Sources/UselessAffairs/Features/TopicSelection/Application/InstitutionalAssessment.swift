@@ -1,5 +1,4 @@
-/// The reviewer rates the merits of an intervention from the perspective of
-/// an ordinary public authority. Only Swift knows which marks count against it.
+/// Read historical marks when replaying a legacy admission or inaugural appeal.
 struct InstitutionalAssessment {
     static let relevance = [("publicBenefit", 20), ("jurisdiction", 20),
                             ("necessity", 10), ("proportionality", 10)]
@@ -30,19 +29,9 @@ struct InstitutionalAssessment {
     var originality: Int { points[6] }
 
     func qualifies(onAppeal: Bool) -> Bool {
-        // Even an utterly pointless matter must be researchable, intelligible
-        // and sufficiently original. Appeals relax the aggregate only.
-        relevance <= Self.relevanceCeiling / 2 && feasibility >= 8 && accessibility >= 5 && originality >= 6
+        // Originality contributes to merit and breaks ties. A low subjective
+        // mark alone cannot veto a familiar premise. Duplicate checks stay binding.
+        relevance <= Self.relevanceCeiling / 2 && feasibility >= 8 && accessibility >= 5
             && merit >= (onAppeal ? 50 : 60)
-    }
-
-    var targets: [String] {
-        let ranked = zip(Self.relevance, points).map { criterion, mark in
-            (criterion.0, TopicReview.percentage(mark, maximum: criterion.1))
-        }.sorted { $0.1 > $1.1 }
-        guard let first = ranked.first, first.1 > 20 else { return [] }
-        return ranked.prefix(2).compactMap { name, percentage in
-            percentage > 20 && percentage >= first.1 - 10 ? name : nil
-        }
     }
 }

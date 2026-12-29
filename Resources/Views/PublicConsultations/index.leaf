@@ -16,7 +16,6 @@
         <aside class="latest-case" aria-label="Latest selection">
           <div class="card-heading">
             <span class="card-reference">Selected matter · #(featured.reference)</span>
-            <a class="card-action" href="#(featured.path)">View report <span aria-hidden="true">→</span></a>
           </div>
           <p class="matter">#(featured.title)</p>
           #extend("PublicConsultations/progress")

@@ -60,12 +60,12 @@ struct MinistryDirectory: Encodable, Sendable {
         .init(
             title: "Founding Commission",
             designation: .swift("Founding motions", "TopicSelection/Application/FoundingCommission.swift"),
-            duty: "Submitted twelve matters of outstanding insignificance. The Commission relinquishes one place after each fully documented slate until the Ministry can dispense with its assistance."
+            duty: "Submitted twelve matters of outstanding insignificance. The Commission relinquishes one place after each slate filled without recourse to appeals or the reserve until the Ministry can dispense with its assistance."
         ),
         .init(
             title: "Office of Preliminary Affairs",
             designation: .swift("Topic selection", "TopicSelection/Application/SelectDailyTopics.swift"),
-            duty: "Examines public benefit, jurisdiction, necessity and proportionality. A strong case for intervention counts against the applicant. Every inquiry must remain intelligible, original and open to research."
+            duty: "Reads each question as it would appear on the ballot. Precedence is given to matters on which the public urgently wishes to know something it has no need to know."
         ),
         .init(
             title: "Office of Rejected Affairs Appeals",
@@ -90,12 +90,12 @@ struct MinistryDirectory: Encodable, Sendable {
         .init(
             title: "Registrar of Cases",
             designation: .swift("Case referral", "ConsultationInvestigations/Application/WinningCase.swift"),
-            duty: "Opens the winning file at the first sitting after closure. Transfers the evidence already obtained and deducts the cost of preliminary work from the available allowance."
+            duty: "Opens the winning file at the first sitting after closure. Confirms the question exactly as put to the electorate. Only then may the Ministry incur the expense of looking into it."
         ),
         .init(
             title: "Directorate of Investigations",
             designation: .swift("Investigations", "Investigations/Application/RunInvestigation.swift"),
-            duty: "Examines the motion and the objections raised by the opposition. The Minister may pursue a new lead, favour either submission, propose another ruling or withhold judgment. Each action must pass the rules of procedure."
+            duty: "Examines the motion and the objections raised by the opposition. The Minister may pursue a new lead, favour either submission, set another rule or, exceptionally, leave the debate open by decree. Each action must pass the rules of procedure."
         ),
         .init(
             title: "Office of Official Publications",
@@ -122,8 +122,8 @@ struct MinistryDirectory: Encodable, Sendable {
         ),
         .init(
             title: "Bureau of Imaginary Grievances",
-            designation: .swift("Fictional filings via OpenRouter", "TopicSelection/Data/OpenRouterEditorialDesk.swift"),
-            duty: "May attach a fictional complaint to a matter. Such a filing is marked on the record and is inadmissible as evidence."
+            designation: .swift("Archived filings", "Decrees/Application/Decree.swift"),
+            duty: "Keeps earlier fictional complaints on file. Their authors remain unavailable for questioning and their testimony remains inadmissible."
         ),
         .init(
             title: "Treasury",

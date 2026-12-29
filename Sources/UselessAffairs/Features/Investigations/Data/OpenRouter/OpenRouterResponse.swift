@@ -15,9 +15,23 @@ private struct OpenRouterChoice: Decodable {
         }
         let tool_calls: [ToolCall]
     }
+
     let error: ProviderError?
-    let finish_reason: String
-    let message: Message
+    let finishReason: String
+    let message: Message?
+
+    private enum CodingKeys: String, CodingKey {
+        case error, finish_reason, message
+    }
+
+    init(from decoder: any Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        error = try fields.decodeIfPresent(ProviderError.self, forKey: .error)
+        finishReason = try fields.decode(String.self, forKey: .finish_reason)
+        // A length stop may leave a partial tool object. Discard it so the
+        // caller can check usage and report the actual cause of the interruption.
+        message = finishReason == "tool_calls" ? try fields.decode(Message.self, forKey: .message) : nil
+    }
 }
 
 struct OpenRouterResponse: Decodable {
@@ -38,16 +52,19 @@ struct OpenRouterResponse: Decodable {
         guard response.usage.cost == 0, response.usage.total_tokens <= allowance.tokens else {
             throw InvestigationError.modelBudgetExceeded
         }
-        guard response.choices.count == 1, let choice = response.choices.first,
-              choice.finish_reason == "tool_calls",
-              choice.message.tool_calls.count == 1, let call = choice.message.tool_calls.first,
+        guard response.choices.count == 1, let choice = response.choices.first else {
+            throw ConnectorError.invalidToolCall
+        }
+        if choice.finishReason == "length" { throw ConnectorError.outputLimitReached }
+        guard let calls = choice.message?.tool_calls,
+              calls.count == 1, let call = calls.first,
               call.type == "function" else { throw ConnectorError.invalidToolCall }
         return (call.function.name, call.function.arguments, ModelUsage(tokens: response.usage.total_tokens, microUSD: 0))
     }
 
     static func decision(from data: Data, plan: InvestigationPlan, allowance: ModelUsage) throws -> PlannerDecision {
         let call = try toolCall(from: data, allowance: allowance)
-        guard let action = InvestigationAction(rawValue: call.name), plan.choices.contains(action) else {
+        guard let action = plan.choices.first(where: { $0.openRouterName(in: plan) == call.name }) else {
             throw ConnectorError.invalidToolCall
         }
         let usage = call.usage
@@ -65,15 +82,18 @@ struct OpenRouterResponse: Decodable {
             }
             if action == .citeSources {
                 var expected: Set<String> = ["summary", "citations", "reason"]
-                if plan.debate != nil { expected.formUnion(["position", "reply"]) }
+                if plan.isDebate { expected.formUnion(["position", "reply"]) }
+                if plan.isDebate, plan.debate == nil { expected.formUnion(["thesis", "antithesis"]) }
                 guard Set(fields.keys) == expected,
                       let finding = try? JSONDecoder().decode(WebFinding.self, from: data),
-                      let reason = finding.reason, (finding.position != nil) == (plan.debate != nil),
-                      (finding.reply != nil) == (plan.debate != nil)
+                      let reason = finding.reason, (finding.position != nil) == (plan.isDebate),
+                      finding.position != .open || plan.allowsAbstention,
+                      (finding.reply != nil) == (plan.isDebate)
                 else { throw ConnectorError.invalidToolCall }
                 return PlannerDecision(finding: WebFinding(
                     summary: paragraph(finding.summary), citations: finding.citations,
-                    reason: paragraph(reason), position: finding.position, reply: finding.reply.map(paragraph)
+                    reason: paragraph(reason), position: finding.position, reply: finding.reply.map(paragraph),
+                    thesis: finding.thesis.map(paragraph), antithesis: finding.antithesis.map(paragraph)
                 ), usage: usage)
             }
             throw ConnectorError.invalidToolCall

@@ -60,7 +60,6 @@ func registerDailyCommands(
         return try SelectDailyTopics(
             store: editions,
             desk: OpenRouterEditorialDesk(model: model, gateway: gateway, transport: transport),
-            search: ConnectorDiscovery.webSearch(using: transport),
             commission: FoundingCommission(),
             fallbackDesks: fallbackModels(primary: model).map {
                 try OpenRouterEditorialDesk(model: $0, gateway: gateway, transport: transport)

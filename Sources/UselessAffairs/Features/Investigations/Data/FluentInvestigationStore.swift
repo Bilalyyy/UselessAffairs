@@ -97,11 +97,28 @@ struct FluentInvestigationStore: InvestigationStore {
         return record
     }
 
+    func mayAbstain(in session: InvestigationSession) async throws -> Bool {
+        try await mayAbstain(in: session, on: database)
+    }
+
+    private func mayAbstain(in session: InvestigationSession, on db: any Database) async throws -> Bool {
+        let ids = session.investigation.neighbouringConsultations
+        guard !ids.isEmpty else { return false }
+        // The final checkpoint precedes publication. Count it even if a worker
+        // is interrupted before the public record can be written.
+        let neighbours = try await InvestigationRecord.query(on: db)
+            .field(\.$progress).filter(\.$id ~~ ids).all()
+        return !neighbours.contains { $0.progress.leavesDebateOpen }
+    }
+
     func save(_ progress: InvestigationProgress, in session: InvestigationSession) async throws {
         try await sqliteTransaction(on: database) { db in
             let record = try await ownedRecord(session, on: db, including: .progress)
             guard record.progress.canAdvance(to: progress, for: session.investigation) else {
                 throw InvestigationError.invalidCheckpoint
+            }
+            if progress.leavesDebateOpen {
+                guard try await mayAbstain(in: session, on: db) else { throw InvestigationError.invalidCheckpoint }
             }
             if case .requested = progress.steps.last {
                 try await updateBudget(

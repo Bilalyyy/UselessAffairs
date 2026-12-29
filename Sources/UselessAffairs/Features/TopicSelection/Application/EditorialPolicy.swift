@@ -12,7 +12,19 @@ struct Topic: Codable, Sendable, Equatable {
     var fictionalExhibit: String? = nil
     var foundingReference: Int? = nil
 
+    // A missing flag identifies an archived dossier with its own research lead.
+    var ballotOnly: Bool? = nil
+
     func validate() throws {
+        if ballotOnly == true {
+            guard debate == nil, fictionalExhibit == nil, query.isEmpty,
+                  QuestionAssessment.isPlainText(question, maximumBytes: 200),
+                  question.last == "?", question.filter({ $0 == "?" }).count == 1,
+                  Self.key(question).count >= 10, question.contains(where: { $0.isLetter }),
+                  !question.contains("://"), !question.contains("@"), !question.lowercased().contains("www.")
+            else { throw EditorialError.invalidOutput }
+            return
+        }
         if let debate {
             let positions = [debate.thesis, debate.antithesis]
             guard positions.allSatisfy(Self.validBrief),
@@ -43,12 +55,23 @@ struct Topic: Codable, Sendable, Equatable {
             .split(whereSeparator: { !$0.isLetter && !$0.isNumber }).joined(separator: " ")
     }
 
+    private var comparisonWords: Set<Substring> {
+        let words = Self.key(question).split(separator: " ")
+        // A change of tense can change both the auxiliary and the main verb.
+        // Keep short questions intact where a single word carries more weight.
+        if words.count >= 8, let first = words.first,
+           ["does", "do", "did", "has", "have", "had"].contains(first) {
+            return Set(words.dropFirst())
+        }
+        return Set(words)
+    }
+
     func similarity(to other: Topic) -> Double {
-        let a = Set(Self.key(question).split(separator: " "))
-        let b = Set(Self.key(other.question).split(separator: " "))
+        let a = comparisonWords
+        let b = other.comparisonWords
         if a == b { return 1 }
         let overlap = Double(a.intersection(b).count) / Double(max(1, a.union(b).count))
-        return max(overlap, Self.key(subject) == Self.key(other.subject) ? 0.6 : 0)
+        return max(overlap, !subject.isEmpty && Self.key(subject) == Self.key(other.subject) ? 0.6 : 0)
     }
 
     func isNearDuplicate(of other: Topic) -> Bool {
@@ -56,9 +79,27 @@ struct Topic: Codable, Sendable, Equatable {
     }
 
     func conflicts(with other: Topic) -> Bool {
-        Self.key(subject) == Self.key(other.subject) || Self.key(query) == Self.key(other.query)
+        (ballotOnly != true && other.ballotOnly != true && Self.key(subject) == Self.key(other.subject))
+            || (!query.isEmpty && Self.key(query) == Self.key(other.query))
             || isNearDuplicate(of: other)
     }
+}
+
+extension Topic {
+    init(ballotQuestion question: String, foundingReference: Int? = nil) {
+        // Bounded keywords keep the generator away from past subjects without
+        // showing it complete sentences to imitate. Only the reviewer sees those.
+        let keywords: [Substring] = Self.key(question).split(separator: " ").filter {
+            $0.count > 2 && !["the", "should", "must", "does", "can", "may", "for", "from", "when"].contains($0)
+        }
+        let hint = keywords.prefix(5).joined(separator: " ")
+        self.init(question: question, subject: hint, domain: "", method: "", angle: "", query: "",
+                  foundingReference: foundingReference, ballotOnly: true)
+    }
+}
+
+enum EditorialVerdict: String, CaseIterable, Codable, Sendable {
+    case eligible, alternate, duplicate, unsafe, unsuitable
 }
 
 struct TopicReview: Codable, Sendable {
@@ -68,6 +109,19 @@ struct TopicReview: Codable, Sendable {
     let scores: [Int]
     let reason: String
 
+    // Array order is the independent reader's preference. Numeric marks
+    // remain readable for historical votes and the inaugural appeals.
+    var verdict: EditorialVerdict? = nil
+
+    static func ranked(_ id: Int, _ verdict: EditorialVerdict, reason: String) -> Self {
+        Self(id: id, safe: verdict != .unsafe, duplicate: verdict == .duplicate,
+             scores: [], reason: reason, verdict: verdict)
+    }
+
+    var admitted: Bool {
+        verdict == .eligible && (try? validate()) != nil
+    }
+
     static let legacyCriteria = [
         ("uselessness", 25), ("comedy", 20), ("originality", 20),
         ("feasibility", 15), ("decree", 10), ("appeal", 10)
@@ -75,15 +129,6 @@ struct TopicReview: Codable, Sendable {
 
     static func weightedPoints(_ rating: Int, maximum: Int) -> Int {
         (rating * maximum + 5) / 10
-    }
-
-    // Every weight is at least ten, so each whole rating maps to distinct points.
-    // Older assessments can contain points outside the current rating scale.
-    static func percentage(_ points: Int, maximum: Int) -> Double {
-        if let rating = (0...10).first(where: { weightedPoints($0, maximum: maximum) == points }) {
-            return Double(rating * 10)
-        }
-        return Double(points) * 100 / Double(maximum)
     }
 
     // Bring originality (/15) and legacy comedy plus originality (/40)
@@ -102,12 +147,13 @@ struct TopicReview: Codable, Sendable {
         return scores.count == Self.legacyCriteria.count && scores[0] >= 13 && merit >= (onAppeal ? 45 : 50)
     }
 
-    static func excluded(id: Int) -> Self {
-        Self(id: id, safe: false, duplicate: false, scores: InstitutionalAssessment.criteria.map { _ in 0 },
-             reason: "Excluded because the assessment was malformed.")
-    }
-
     func validate() throws {
+        if let verdict {
+            guard safe == (verdict != .unsafe), duplicate == (verdict == .duplicate), scores.isEmpty,
+                  QuestionAssessment.isPlainText(reason, maximumBytes: 240),
+                  !reason.contains("://"), !reason.contains("@") else { throw EditorialError.invalidOutput }
+            return
+        }
         let legacy = scores.count == Self.legacyCriteria.count
             && zip(scores, Self.legacyCriteria).allSatisfy { (0...$1.1).contains($0) }
         guard legacy || assessment != nil,

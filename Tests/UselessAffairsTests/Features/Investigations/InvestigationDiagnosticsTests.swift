@@ -26,6 +26,10 @@ struct InvestigationDiagnosticsTests {
             #expect(row.day == nil && row.planner == nil)
             #expect(row.step == 4 && row.recordedAt > 0)
 
+            await log.record(.init(stage: .determination, step: 5), error: ConnectorError.outputLimitReached)
+            let truncated = try await InvestigationIncidentRecord.query(on: app.db).sort(\.$id, .descending).first()
+            #expect(truncated?.cause == "outputLimitReached")
+
             let migration = CreateInvestigationIncidents()
             try await migration.revert(on: app.db)
             await #expect(throws: ConnectorError.gatewayStatus(503)) {
@@ -47,7 +51,7 @@ struct InvestigationDiagnosticsTests {
             (.inconclusive(""), .invalidReason),
             (.cited(.init(summary: "Same", citations: [1], reason: "Same")), .repeatedSummary),
             (.cited(.init(summary: "Decision", citations: [1], reason: "Reason")), .invalidPosition),
-            (.cited(.init(summary: "Decision", citations: [1], reason: "Reason", position: .thesis)), .missingNewSource),
+            (.cited(.init(summary: "Decision", citations: [2], reason: "Reason", position: .thesis)), .unknownCitation),
             (.cited(.init(summary: "Decision", citations: [1, 1], reason: "Reason", position: .thesis)), .duplicateCitation)
         ]
         for (step, issue) in cases {

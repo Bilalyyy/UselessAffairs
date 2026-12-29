@@ -52,7 +52,7 @@ struct WinningCaseTests {
                 if finalReview {
                     #expect(budget.remainingSteps == 1)
                     #expect(plan.facts["remainingSearches"] == 0)
-                    #expect(Set(plan.choices) == [.citeSources, .withhold])
+                    #expect(plan.choices == [.citeSources])
                 }
             }
             if plan.debate != nil {
@@ -97,13 +97,20 @@ struct WinningCaseTests {
 
     @discardableResult
     private func open(
-        _ app: Application, day: Int = 42, vote: Bool = true, debate: Debate? = nil
+        _ app: Application, day: Int = 42, vote: Bool = true, debate: Debate? = nil, appeal: Bool = false
     ) async throws -> Consultation {
         let row = TopicRecord()
         row.id = day
         var value = edition(day: day)
         if let debate {
             value.topics[1].debate = debate
+            value.scores[1] = 71
+            value.reviews = [.init(id: 1, safe: true, duplicate: false, scores: [4, 2, 1, 1, 8, 8, 3], reason: "Filed.")]
+            if appeal {
+                value.admissions = [1: .init(route: .appeal, screening: .unsearched)]
+                value.checks[1] = nil
+                value.decisions.removeAll { $0.id == 1 }
+            }
             value.topics[1].fictionalExhibit = "The <script> hat has filed for altitude pay."
         }
         row.edition = value
@@ -244,6 +251,112 @@ struct WinningCaseTests {
                         #expect(html.contains(decree.reason))
                     }
                 })
+            }
+        }
+    }
+
+    private struct Exhausted: WebSearch {
+        func quota(timeout: Duration) async throws -> SearchQuota {
+            try SearchQuota(limit: 1000, used: 1000, keyLimit: nil, keyUsed: 1000)
+        }
+
+        func search(_ query: String, timeout: Duration) async throws -> SearchEvidence {
+            Issue.record("No search credit remains")
+            throw InvestigationError.searchBudgetExceeded
+        }
+    }
+
+    private struct Minister: InvestigationPlanner {
+        let position: Debate.Position
+        let maximumUsagePerCall = ModelUsage(tokens: 16_384, microUSD: 0)
+
+        func nextAction(for plan: InvestigationPlan, budget: InvestigationBudget) async throws -> PlannerDecision {
+            #expect(plan.choices == [.citeSources])
+            #expect(plan.allowsAbstention == (position == .open))
+            return PlannerDecision(finding: .init(
+                summary: position == .open ? "The debate remains open until a cloud enters a hat shop." : "Hats are optional.",
+                citations: position == .open ? [2] : [],
+                reason: "The Ministry recognises a right to shade.",
+                position: position, reply: "A cloud may already be providing shade."
+            ), usage: .init(tokens: 90, microUSD: 0))
+        }
+    }
+
+    @Test func noQuotaAndNoSourcesStillProduceAPublicRuling() async throws {
+        try await withApp(configure: prepare) { app in
+            let debate = Debate(thesis: "Hats confer dignity.", antithesis: "Hats impede travel.")
+            try await open(app, debate: debate, appeal: true)
+            let queue = FluentWinningCaseQueue(database: app.db, now: { 200 })
+            let run = RunDueInvestigation(queue: queue) { item in
+                let planner = Minister(position: .alternative)
+                return try RunInvestigation(
+                    planner: planner, store: FluentInvestigationStore(database: app.db, now: { 200 }),
+                    limits: item.limits(modelAllowance: OpenRouterPlanner.researchAllowance, perCall: planner.maximumUsagePerCall),
+                    webSearch: Exhausted()
+                )
+            }
+            let report = try #require(try await run())
+            #expect(report.progress.sources.isEmpty)
+            #expect(report.progress.isComplete)
+            let html = try await app.testing().sendRequest(.GET, "/decrees/1").body.string
+            #expect(html.contains("Alternative ruling"))
+            #expect(html.contains("The Ministry accepts full responsibility."))
+            #expect(!html.contains("Debate left open"))
+            let ledger = try #require(try await ResearchBudgetRecord.query(on: app.db).first())
+            #expect(ledger.ledger.searchesToday == 0)
+            #expect(ledger.ledger.modelCallsToday == 1)
+            let reserve = try await FluentTopicStore(database: app.db, now: { 201 }).nationalReserve(before: 43)
+            #expect(reserve.entries.isEmpty)
+        }
+    }
+
+    @Test func anOpenDecreeIsPublicAndCanOnlyReturnAfterRevision() async throws {
+        try await withApp(configure: prepare) { app in
+            let debate = Debate(thesis: "Hats confer dignity.", antithesis: "Hats impede travel.")
+            try await open(app, debate: debate)
+            _ = try await worker(app, at: 200, followUp: true)(oneStep: true)
+            let store = FluentInvestigationStore(database: app.db, now: { 501 })
+            let queue = FluentWinningCaseQueue(database: app.db, now: { 501 })
+            let finish = RunDueInvestigation(queue: queue) { item in
+                let planner = Minister(position: .open)
+                var limits = try item.limits(modelAllowance: OpenRouterPlanner.researchAllowance,
+                                             perCall: planner.maximumUsagePerCall)
+                limits.maximumToolCalls = 2
+                return RunInvestigation(planner: planner, store: store, limits: limits)
+            }
+            let report = try #require(try await finish())
+            #expect(report.progress.leavesDebateOpen)
+            #expect(try await queue.prepareNext() == nil)
+            let html = try await app.testing().sendRequest(.GET, "/decrees/1").body.string
+            #expect(html.contains("Ministerial abstention"))
+            #expect(html.contains("Debate left open"))
+            #expect(html.contains("until a cloud enters a hat shop"))
+            #expect(html.contains("https://example.org/new"))
+            let topics = FluentTopicStore(database: app.db, now: { 502 })
+            let reserve = try await topics.nationalReserve(before: 46)
+            let candidate = try #require(reserve.entries.first)
+            #expect(candidate.requiresRevision)
+            #expect(reserve.available(on: 46).isEmpty)
+            let job = try #require(ReserveRefinement(candidate))
+            #expect(job.isReconsideration)
+            #expect(!job.permits(candidate.topic, history: []))
+            for day in [13, 71, 72] {
+                let seed = Investigation(id: Investigation.id(forConsultation: day), question: report.investigation.question,
+                                         source: "Fixture", observations: [], method: .question, webEnabled: true, debate: debate)
+                let session = try await store.acquire(seed)
+                #expect(try await store.mayAbstain(in: session) == (day == 72))
+                if day == 71 {
+                    // Another worker could have prepared its plan before the open decree committed.
+                    var journal = InvestigationProgress.pending
+                    for step in report.progress.steps.dropLast() {
+                        journal = InvestigationProgress(steps: journal.steps + [step])
+                        try await store.save(journal, in: session)
+                    }
+                    await #expect(throws: InvestigationError.invalidCheckpoint) {
+                        try await store.save(report.progress, in: session)
+                    }
+                }
+                try await store.release(session)
             }
         }
     }

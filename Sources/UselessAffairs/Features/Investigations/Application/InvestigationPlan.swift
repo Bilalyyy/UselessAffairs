@@ -2,7 +2,12 @@
 struct InvestigationPlan: Sendable {
     let question: String
     let debate: Debate?
+    let isDebate: Bool
     let guidance: String
+    let allowsAbstention: Bool
+    var positions: [Debate.Position] {
+        Debate.Position.allCases.filter { $0 != .open || allowsAbstention }
+    }
     private(set) var facts: [String: Int]
     let webEnabled: Bool
     let usesWebResearch: Bool
@@ -21,24 +26,25 @@ struct InvestigationPlan: Sendable {
         return review
     }
 
-    init(_ investigation: Investigation, progress: InvestigationProgress, budget: InvestigationBudget) {
+    init(
+        _ investigation: Investigation, progress: InvestigationProgress, budget: InvestigationBudget,
+        abstentionAvailable: Bool = false
+    ) {
         let mission = investigation.mission(for: progress)
         question = investigation.question
         debate = investigation.debate
+        isDebate = investigation.isDebate
         webEnabled = investigation.webEnabled == true
         usesWebResearch = progress.assessment?.usesWeb == true
         sources = progress.sources
         queries = progress.priorQueries
-        guidance = webEnabled && progress.steps.isEmpty
-            ? mission.guidance + " Use [searchWeb] alone for public research when local data cannot answer."
-            : mission.guidance
         var summary = mission.facts(in: progress)
         summary["observations"] = investigation.observations.count
         let searches = min(budget.searchCredits, budget.remainingToolCalls, max(0, (budget.remainingSteps - 1) / 2))
         if let remaining = summary["remainingSearches"] {
             summary["remainingSearches"] = min(remaining, searches)
         }
-        if debate != nil { summary["screeningSourceCount"] = progress.screeningSourceCount }
+        if isDebate { summary["screeningSourceCount"] = progress.screeningSourceCount }
         facts = summary
         let eligible = investigation.allowedActions(in: progress)
         let affordable = mission.preferences(in: progress, budget: budget).filter {
@@ -47,5 +53,20 @@ struct InvestigationPlan: Sendable {
         // Never spend the final step on optional work when a verdict is available.
         let verdicts = affordable.filter { !$0.usesTool }
         choices = budget.remainingSteps == 1 && !verdicts.isEmpty ? verdicts : affordable
+        allowsAbstention = abstentionAvailable && isDebate && choices == [.citeSources]
+            && sources.count > progress.screeningSourceCount
+        if choices == [.searchWeb] {
+            guidance = "Consider both sides of the question. Seek ordinary facts that could change the ruling."
+        } else if allowsAbstention {
+            guidance = mission.guidance + """
+
+            Only as a last resort, choose open. Cite a source beyond screeningSourceCount,
+            explain the irreconcilable conflict and set an absurdly precise condition for reconsideration.
+            """
+        } else if webEnabled && progress.steps.isEmpty {
+            guidance = mission.guidance + " Use [searchWeb] alone for public research when local data cannot answer."
+        } else {
+            guidance = mission.guidance
+        }
     }
 }

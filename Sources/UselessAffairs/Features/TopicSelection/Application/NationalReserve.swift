@@ -20,6 +20,21 @@ enum Screening: Codable, Sendable {
 
 extension TopicEdition {
     func screening(for id: Int) -> Screening? {
+        guard topics.indices.contains(id) else { return nil }
+        // Recheck the sealed route before opening a poll, recalling a matter or
+        // starting the inquiry. New questions never inherit a research receipt.
+        if topics[id].ballotOnly == true {
+            let readings = reviews.filter { $0.id == id }
+            switch admissions?[id]?.route {
+            case .recall:
+                guard readings.isEmpty, case .unsearched = admissions?[id]?.screening else { return nil }
+            case .appeal:
+                guard readings.count == 1, let reading = readings.first, reading.verdict == .alternate,
+                      (try? reading.validate()) != nil, case .unsearched = admissions?[id]?.screening else { return nil }
+            case nil:
+                return readings.count == 1 && readings.first?.admitted == true ? .unsearched : nil
+            }
+        }
         if let admission = admissions?[id] {
             switch (admission.route, admission.screening) {
             case (.appeal, .verified):
@@ -35,6 +50,7 @@ extension TopicEdition {
             }
             return admission.screening
         }
+        if reviews.contains(where: { $0.id == id && $0.admitted }) { return .unsearched }
         guard let decision = decisions.first(where: { $0.id == id }),
               let evidence = checks[id], decision.source > 0,
               decision.source <= evidence.sources.count,
@@ -60,16 +76,12 @@ struct NationalReserve: Sendable {
         let id: Int
         let topic: Topic
         let screening: Screening
-        let score: Int
-        let support: Int
+        let support: Double
         // Only untouched matters can receive a new editorial brief.
         let review: TopicReview?
-
-        // Public support can add at most five points. Abstention costs nothing.
-        var merit: Int {
-            let documented = if case .verified = screening { 3 } else { 0 }
-            return score + support + documented
-        }
+        // A published open debate can be edited, but never recalled verbatim.
+        var requiresRevision = false
+        var ballotPlace: Int = 0
     }
 
     let entries: [Entry]
@@ -81,7 +93,7 @@ struct NationalReserve: Sendable {
     }
 
     init(_ records: [(poll: Consultation, edition: TopicEdition)], at time: Double,
-         firstDay: Int? = nil,
+         firstDay: Int? = nil, openDebates: [Int: String] = [:],
          refinements: [AdmissionRoute: Refinement] = [:]) {
         // Only the original two-choice launch ballot missed the appeals procedure.
         // These submissions never stood for election and occupy no reserve seats.
@@ -94,11 +106,15 @@ struct NationalReserve: Sendable {
         // Remove those entries before applying the cap so the next runners-up move up.
         let recalled = Set(records.flatMap { $0.poll.options.compactMap(\.admission) })
         let candidates = records.flatMap { poll, edition in
-            Self.runnersUp(poll, edition: edition, at: time, refinements: refinements)
+            Self.candidates(poll, edition: edition, at: time, openQuestion: openDebates[poll.day],
+                            refinements: refinements)
         }.filter { !recalled.contains(.recall(day: $0.day, candidate: $0.id)) }
 
         let ranked = candidates.sorted {
-            if $0.merit != $1.merit { return $0.merit > $1.merit }
+            if $0.support != $1.support { return $0.support > $1.support }
+            // A share of the vote and a place on the sealed slate have
+            // the same meaning across every generation of editorial rules.
+            if $0.ballotPlace != $1.ballotPlace { return $0.ballotPlace < $1.ballotPlace }
             if $0.day != $1.day { return $0.day > $1.day }
             return $0.id < $1.id
         }
@@ -110,14 +126,18 @@ struct NationalReserve: Sendable {
         entries = distinct
     }
 
-    private static func runnersUp(_ poll: Consultation, edition: TopicEdition, at time: Double,
-                                  refinements: [AdmissionRoute: Refinement]) -> [Entry] {
+    private static func candidates(
+        _ poll: Consultation, edition: TopicEdition, at time: Double, openQuestion: String?,
+        refinements: [AdmissionRoute: Refinement]
+    ) -> [Entry] {
         guard edition.day == poll.day, edition.shortlist == poll.options.map(\.id),
               poll.closes > poll.opens, let report = poll.report(at: time) else { return [] }
-        return poll.options.compactMap { option in
+        return poll.options.enumerated().compactMap { place, option in
             let id = option.id
             if case .recall = option.admission { return nil }
-            guard id != report.winner.id, edition.topics.indices.contains(id), let score = edition.scores[id],
+            let winner = id == report.winner.id
+            guard !winner || openQuestion == option.question,
+                  edition.topics.indices.contains(id),
                   option.admission == edition.admissions?[id]?.route,
                   let screening = edition.screening(for: id) else { return nil }
             let topic = edition.topics[id]
@@ -125,26 +145,30 @@ struct NationalReserve: Sendable {
                   topic.question == option.question, topic.fictionalExhibit == option.fictionalExhibit,
                   (try? topic.validate()) != nil else { return nil }
             let votes = poll.counts[id, default: 0]
-            let support = report.accepted == 0 ? 0 : 5 * votes / report.accepted
+            let support = report.accepted == 0 ? 0 : Double(votes) / Double(report.accepted)
             let review = edition.admissions?[id]?.inauguralReview ?? edition.reviews.first { $0.id == id }
+            guard review?.verdict != nil || edition.scores[id] != nil else { return nil }
             let decision = refinements[.recall(day: poll.day, candidate: id)]
             // A future change to the scoring rules cannot reopen a recorded decision.
-            if case .adopted(let job) = decision, job.original == topic,
+            if case .adopted(let job) = decision, job.original == topic, job.isReconsideration == winner,
                let review, job.marks == review.scores, (try? review.validate()) != nil,
-               let draft = job.draft, let pair = job.comparison,
-               pair.allSatisfy({ $0.safe && !$0.duplicate && (try? $0.validate()) != nil }),
-               let gain = job.adoptedGain, job.permits(draft, history: []) {
-                // Apply only the editorial difference. Preserve the original archive
-                // penalties, electoral support, age and documentary status.
-                return Entry(day: poll.day, id: id, topic: draft, screening: screening,
-                             score: score + gain, support: support, review: nil)
+               job.feedback == nil || job.feedback == review.reason,
+               let draft = job.draft, job.approved, job.permits(draft, history: []) {
+                return Entry(day: poll.day, id: id, topic: draft,
+                             screening: draft.ballotOnly == true ? .unsearched : screening,
+                             support: support, review: nil,
+                             ballotPlace: place)
             }
-            return Entry(day: poll.day, id: id, topic: topic, screening: screening,
-                         score: score, support: support, review: decision == nil ? review : nil)
+            let entry = Entry(day: poll.day, id: id, topic: topic, screening: screening,
+                              support: support, review: decision == nil ? review : nil,
+                              requiresRevision: winner, ballotPlace: place)
+            // A failed or ineligible reconsideration must not occupy a seat indefinitely.
+            if winner && ReserveRefinement(entry) == nil { return nil }
+            return entry
         }
     }
 
     func available(on day: Int) -> [Entry] {
-        entries.filter { (Self.coolingDays...Self.retentionDays).contains(day - $0.day) }
+        entries.filter { !$0.requiresRevision && (Self.coolingDays...Self.retentionDays).contains(day - $0.day) }
     }
 }

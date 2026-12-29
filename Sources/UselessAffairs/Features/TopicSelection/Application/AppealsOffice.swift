@@ -1,18 +1,18 @@
-/// The Office can waive the documentary requirement for standing in a poll.
-/// It cannot promote a rejected source to evidence or overturn a safety veto.
+/// Only an explicit alternate may stand on appeal. Safety and duplicate
+/// vetoes are final, including on ballots retained from earlier editions.
 struct AppealsOffice {
     let policy: EditorialPolicy
 
     func complete(_ edition: inout TopicEdition, from reserve: NationalReserve) {
         guard edition.shortlist == nil else { return }
-        let ordinary = edition.verifiedSlate
+        let ordinary = edition.ordinarySlate
         // Preserve the ordinary order whenever it permits a full slate. Include
         // alternatives in case the leading subject conflicts with every substitute.
-        let alternatives = edition.ranking.filter { !ordinary.contains($0) && edition.screening(for: $0) != nil }
-        let verified = (ordinary + alternatives).map {
-            Candidate(id: $0, topic: edition.topics[$0], score: edition.scores[$0] ?? 0, admission: nil)
+        let alternatives = edition.ranking.filter { edition.topics.indices.contains($0) && !ordinary.contains($0) && edition.screening(for: $0) != nil }
+        let direct = (ordinary + alternatives).map {
+            Candidate(id: $0, topic: edition.topics[$0], score: edition.scores[$0], admission: nil)
         }
-        let candidates = verified + recalls(from: reserve) + appeals(in: edition)
+        let candidates = direct + recalls(from: reserve) + appeals(in: edition)
         var selected = fill(TopicEdition.ballotSize, after: [], using: candidates[...])
         // Exhaust compatible current slates first. A highly rated motion can
         // conflict with two other candidates and manufacture a vacancy.
@@ -42,14 +42,27 @@ struct AppealsOffice {
                 $0.day != entry.day && entry.topic.isNearDuplicate(of: $0.topic)
             }) else { return nil }
             let route = AdmissionRoute.recall(day: entry.day, candidate: entry.id)
-            return Candidate(id: nil, topic: entry.topic, score: entry.merit,
+            return Candidate(id: nil, topic: entry.topic, score: nil,
                              admission: SpecialAdmission(route: route, screening: entry.screening))
         }
     }
 
     private func appeals(in edition: TopicEdition) -> [Candidate] {
         let deferred = edition.day != policy.day
-        return edition.reviews.compactMap { review -> Candidate? in
+        // Current reviews already arrive in preference order. Archived
+        // candidates still use the rules in force when they were reviewed.
+        let ranked = edition.reviews.compactMap { review -> Candidate? in
+            let id = review.id
+            guard !deferred, review.verdict == .alternate, (try? review.validate()) != nil,
+                  edition.topics.indices.contains(id) else { return nil }
+            let topic = edition.topics[id]
+            guard (try? topic.validate()) != nil,
+                  !policy.history.contains(where: { topic.isNearDuplicate(of: $0.topic) }) else { return nil }
+            return Candidate(id: id, topic: topic, score: nil,
+                             admission: SpecialAdmission(route: .appeal, screening: .unsearched))
+        }
+        let archived = edition.reviews.compactMap { review -> Candidate? in
+            guard review.verdict == nil else { return nil }
             let id = review.id
             guard edition.topics.indices.contains(id), edition.shortlist?.contains(id) != true,
                   edition.screening(for: id) == nil else { return nil }
@@ -62,16 +75,17 @@ struct AppealsOffice {
             return Candidate(id: deferred ? nil : id, topic: topic, score: score,
                              creativity: review.creativeMerit, admission: admission)
         }.sorted { lhs, rhs in
-            if lhs.score != rhs.score { return lhs.score > rhs.score }
+            if lhs.score != rhs.score { return (lhs.score ?? 0) > (rhs.score ?? 0) }
             if lhs.creativity != rhs.creativity { return lhs.creativity > rhs.creativity }
             return (lhs.id ?? .max) < (rhs.id ?? .max)
         }
+        return ranked + archived
     }
 
     private struct Candidate {
         let id: Int?
         let topic: Topic
-        let score: Int
+        let score: Int?
         var creativity = 0
         let admission: SpecialAdmission?
     }

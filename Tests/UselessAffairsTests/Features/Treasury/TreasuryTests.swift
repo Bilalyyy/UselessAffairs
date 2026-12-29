@@ -133,7 +133,7 @@ struct TreasuryTests {
             let store = FluentTopicStore(database: app.db, now: { moment })
             let edition = TopicEdition(day: Int(moment / 86_400))
             do {
-                _ = try await store.reserve(edition, search: nil, quota: nil)
+                _ = try await store.reserve(edition)
                 Issue.record("A previously committed slot was reused.")
             } catch {
                 #expect((error as? any DatabaseError)?.isConstraintFailure == true)

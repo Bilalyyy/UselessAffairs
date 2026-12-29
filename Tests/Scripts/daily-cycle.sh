@@ -17,6 +17,8 @@ cat > "$MUA_EXECUTABLE" <<'EOF'
 #!/bin/sh
 set -eu
 case "$1" in
+    select-topic)
+        echo "$* $MUA_SPRITE_DISCOVERY" >> "$trace" ;;
     daily-cycle)
         echo "$* $MUA_SPRITE_DISCOVERY $MUA_TAVILY_DISCOVERY" >> "$trace"
         exit "${core_status:-0}" ;;
@@ -36,6 +38,9 @@ core="find openrouter
 find tavily
 daily-cycle --openrouter model openrouter tavily"
 unset MUA_BUFFER_CHANNEL_ID core_status offline
+"$root/Scripts/select-topic" model --one-step
+[ "$(cat "$trace")" = "find openrouter
+select-topic --openrouter model --one-step openrouter" ]
 run
 [ "$(cat "$trace")" = "$core" ]
 

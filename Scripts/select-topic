@@ -6,6 +6,5 @@ model=$1
 shift
 if [ "$#" -gt 0 ]; then [ "$1" = "--one-step" ] || exit 64; fi
 MUA_SPRITE_DISCOVERY=$(sprite-env connectors find openrouter)
-MUA_TAVILY_DISCOVERY=$(sprite-env connectors find tavily)
-export MUA_SPRITE_DISCOVERY MUA_TAVILY_DISCOVERY
+export MUA_SPRITE_DISCOVERY
 exec "${MUA_EXECUTABLE:-./UselessAffairs}" select-topic --openrouter "$model" "$@"
