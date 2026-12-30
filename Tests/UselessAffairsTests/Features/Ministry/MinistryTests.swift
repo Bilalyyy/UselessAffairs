@@ -125,7 +125,7 @@ struct MinistryTests {
                          "Daily cycle · Fly Automations", "Topic selection · Swift", "Investigations · Swift",
                          "Founding Commission", "Office of Rejected Affairs Appeals", "National Reserve of Unresolved Affairs",
                          "Directorate of Investigations", "Decrees", "Treasury",
-                         "Court of Administrative Appeals", "Office of Excessive Formalities",
+                         "Court of Administrative Appeals", "Office of Further Clarification",
                          "Office of Public Communications", "Buffer", "LinkedIn"] {
                 #expect(html.contains(term), "Missing directory entry for \(term)")
             }

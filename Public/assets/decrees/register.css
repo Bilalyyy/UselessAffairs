@@ -65,6 +65,23 @@
 .citizen-motion p, .citizen-motion form, .citizen-entry { margin: .7rem 0 0; }
 .citizen-entry { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .4rem 1rem; }
 .citizen-entry strong { color: #73501e; }
+.order-reasons { margin-top: .85rem; border-top: 1px solid #cbc6b7; }
+.order-reasons summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 44px;
+  font: 600 .95rem/1.5 system-ui, sans-serif;
+  color: #174e73;
+  cursor: pointer;
+  list-style: none;
+}
+.order-reasons summary::-webkit-details-marker { display: none; }
+.order-reasons summary::after { content: "+"; font-size: 1.3rem; }
+.order-reasons[open] summary::after { content: "−"; }
+.order-reasons summary:hover { text-decoration: underline; text-underline-offset: .2em; }
+.order-reasons p { margin: .15rem 0 0; }
 .citizen-entry, .citizen-motion button { font: .95rem/1.5 system-ui, sans-serif; }
 .citizen-motion button {
   background: #172e45;

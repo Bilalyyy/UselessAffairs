@@ -78,6 +78,7 @@ struct CitizenProceedingsTests {
             #expect(filed.body.string.contains("Scheduled · "))
             #expect(!filed.body.string.contains(#"<form method="post""#))
             #expect(filed.body.string.contains("Check hearing status"))
+            #expect(!filed.body.string.contains(#"class="order-reasons""#))
             #expect(try await AppointmentRecord.query(on: app.db).count() == 2)
             #expect(try await TreasuryEntryRecord.query(on: app.db).count() == 0)
             #expect(try await ResearchBudgetRecord.query(on: app.db).count() == 0)
@@ -146,6 +147,77 @@ struct CitizenProceedingsTests {
         }
     }
 
+    @Test func clarificationCanPrecedeAnAppealWithIndependentReasons() async throws {
+        try await withApp(configure: prepare) { app in
+            let intake = FluentCitizenRegister(database: app.db, now: { hour })
+            let client = try app.testing()
+            var recorded: [CitizenMotion: Date] = [:]
+            for motion in [CitizenMotion.clarification, .appeal] {
+                let booking = try await intake.file(motion, publicationID: 1)
+                let start = Sitting.start(of: booking.bookedFor)
+                let agenda = FluentSessionAgenda(database: app.db, now: { start })
+                #expect(try await agenda.callNext()?.ticket == booking.ticket)
+                recorded[motion] = Date(timeIntervalSince1970: start + 300)
+                let docket = FluentCitizenRegister(database: app.db, now: { start + 300 })
+                let worker = HearCitizenMotion(docket: docket) { _ in Desk() }
+                #expect(try await worker() == .published)
+            }
+
+            let html = try await client.sendRequest(.GET, "/decrees/1").body.string
+            let first = try #require(html.range(of: #"id="clarification""#))
+            let second = try #require(html.range(of: #"id="appeal""#))
+            try #require(first.lowerBound < second.lowerBound)
+            let clarification = html[first.upperBound..<second.lowerBound]
+            let appeal = html[second.upperBound...]
+            #expect(clarification.contains("Office of Further Clarification"))
+            #expect(appeal.contains("Court of Administrative Appeals"))
+            let firstDate = try #require(recorded[.clarification])
+            let secondDate = try #require(recorded[.appeal])
+            #expect(clarification.contains("<time datetime=\"\(firstDate.ISO8601Format())\">Recorded · "))
+            #expect(appeal.contains("<time datetime=\"\(secondDate.ISO8601Format())\">Recorded · "))
+            for (card, decision, heading, reason) in [
+                (clarification, "A hat does not qualify as a second person.", "Reasons for the clarification",
+                 "It is incapable of arriving independently."),
+                (appeal, "The first person constitutes a queue.", "Reasons for the ruling",
+                 "Requiring a second person would leave first place vacant.")
+            ] {
+                let parts = card.components(separatedBy: #"<details class="order-reasons">"#)
+                try #require(parts.count == 2)
+                #expect(parts[0].contains(decision) && !parts[0].contains(reason))
+                let end = try #require(parts[1].range(of: "</details>"))
+                let disclosure = parts[1][..<end.lowerBound]
+                #expect(disclosure.contains("<summary>\(heading)</summary>"))
+                #expect(disclosure.contains(reason))
+            }
+            #expect(!html.contains("<form"))
+        }
+    }
+
+    @Test func registerUsesClosureTimeThenPendingSlotsThenAvailableMotions() {
+        let now = Date(timeIntervalSince1970: hour)
+        let slot = Sitting(at: hour).next.id
+        func record(_ motion: CitizenMotion, _ booked: Int, closed: Date? = nil) -> CitizenProceeding {
+            CitizenProceeding(motion: motion, bookedFor: booked, calledIn: nil, closedAt: closed, answer: nil)
+        }
+        func rows(_ records: [CitizenProceeding]) -> [CitizenProceedingViewModel] {
+            CitizenProceedingViewModel.register(records, publicationID: 1, accepting: true, now: now)
+        }
+
+        let appeal = record(.appeal, slot, closed: now.addingTimeInterval(30))
+        let clarification = record(.clarification, slot + 1, closed: now)
+        #expect(rows([appeal, clarification]).map(\.id) == ["clarification", "appeal"])
+        let tied = record(.clarification, slot + 1, closed: appeal.closedAt)
+        #expect(rows([tied, appeal]).map(\.id) == ["appeal", "clarification"])
+
+        let pending = record(.appeal, slot)
+        let earlier = record(.clarification, slot - 1)
+        #expect(rows([pending, earlier]).map(\.id) == ["clarification", "appeal"])
+        #expect(rows([pending, clarification]).map(\.id) == ["clarification", "appeal"])
+        let partial = rows([earlier])
+        #expect(partial.first?.refresh == "/decrees/1#clarification")
+        #expect(partial.last?.action == "/decrees/1/proceedings/appeal")
+    }
+
     @Test func attemptsSurviveCrashesAndLateRepliesCannotReplaceTheOrder() async throws {
         try await withApp(configure: prepare) { app in
             let intake = FluentCitizenRegister(database: app.db, now: { hour })
@@ -168,6 +240,9 @@ struct CitizenProceedingsTests {
             let record = try #require(try await intake.proceedings(for: 1).first)
             #expect(record.closedAt != nil && record.answer == nil)
             #expect(try await intake.next() == nil)
+            let html = try await app.testing().sendRequest(.GET, "/decrees/1").body.string
+            #expect(html.contains("Proceedings closed without an order."))
+            #expect(!html.contains(#"class="order-reasons""#))
             #expect(try await TreasuryEntryRecord.query(on: app.db).count() == 3)
         }
     }
@@ -318,11 +393,13 @@ extension CitizenProceedingsTests {
             case .appeal:
                 #expect(choices == ["affirmed", "varied", "reversed"])
                 #expect(Set(input.keys) == ["question", "decision", "reasons"])
+                #expect(system.contains("Sit as the Court of Administrative Appeals."))
                 #expect(system.contains("fresh objection") && system.contains("unexpected consequence"))
                 #expect(system.contains("Affirm if the objection fails"))
                 #expect(system.contains("Even an affirmation must settle something new"))
             case .clarification:
                 #expect(choices == ["clarified"])
+                #expect(system.contains("Sit as the Office of Further Clarification."))
                 #expect(input["reply"] == brief.decree.reply)
                 #expect(input["motion"] == brief.decree.debate?.thesis)
                 #expect(input["opposition"] == brief.decree.debate?.antithesis)

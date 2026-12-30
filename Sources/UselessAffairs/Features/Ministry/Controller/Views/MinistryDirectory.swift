@@ -103,14 +103,14 @@ struct MinistryDirectory: Encodable, Sendable {
             duty: "Checks the record and citation references before entering the determination, its reasons and sources in the Register. Each consultation may give rise to one decree."
         ),
         .init(
-            title: "Court of Administrative Appeals",
+            title: CitizenMotion.appeal.officeName,
             designation: .swift("Citizen proceedings", "CitizenProceedings/Application/CitizenProceeding.swift"),
             duty: "Hears objections to the Ministry’s own decisions. In the interests of independence, the Ministry is required to argue against itself."
         ),
         .init(
-            title: "Office of Excessive Formalities",
+            title: CitizenMotion.clarification.officeName,
             designation: .swift("Clarifications", "CitizenProceedings/Data/OpenRouterCitizenDesk.swift"),
-            duty: "Supplies a concrete example wherever the original decree has left an intolerable degree of clarity."
+            duty: "Provides additional clarification where the original clarification has proved insufficiently clear."
         ),
         .init(
             title: "Office of Public Communications",

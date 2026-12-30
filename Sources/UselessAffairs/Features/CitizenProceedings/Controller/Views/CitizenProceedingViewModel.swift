@@ -6,28 +6,59 @@ struct CitizenProceedingViewModel: Encodable, Sendable {
     let description: String
     let button: String
     let action: String?
+    let reasonsHeading: String
+    var dateTime: String?
     var appointment: String?
     var refresh: String?
     var status: String?
     var decision: String?
     var reason: String?
 
-    init(motion: CitizenMotion, publicationID: Int, record: CitizenProceeding?, accepting: Bool, now: Date) {
+    static func register(
+        _ records: [CitizenProceeding], publicationID: Int, accepting: Bool, now: Date
+    ) -> [Self] {
+        // A delayed hearing can close out of booking order. Keep pending hearings
+        // after the recorded decisions, then offer any motions not yet filed.
+        let ordered = records.sorted { lhs, rhs in
+            switch (lhs.closedAt, rhs.closedAt) {
+            case let (a?, b?) where a != b: return a < b
+            case (_?, nil): return true
+            case (nil, _?): return false
+            default: return lhs.bookedFor < rhs.bookedFor
+            }
+        }
+        var rows = ordered.map { Self(motion: $0.motion, publicationID: publicationID, record: $0, now: now) }
+        if accepting {
+            for motion in CitizenMotion.allCases where !records.contains(where: { $0.motion == motion }) {
+                rows.append(Self(motion: motion, publicationID: publicationID, record: nil, now: now))
+            }
+        }
+        return rows
+    }
+
+    private init(motion: CitizenMotion, publicationID: Int, record: CitizenProceeding?, now: Date) {
         id = motion.rawValue
+        office = motion.officeName
         switch motion {
         case .appeal:
-            office = "Court of Administrative Appeals"
             description = "Ask the Court to reconsider the ruling. The Court will examine what the Ministry took for granted."
             button = "File an appeal"
+            reasonsHeading = "Reasons for the ruling"
         case .clarification:
-            office = "Office of Excessive Formalities"
             description = "Request a practical example of how the original decree applies. A prior failure to understand it is not required."
             button = "Request clarification"
+            reasonsHeading = "Reasons for the clarification"
         }
-        action = record == nil && accepting ? PublicRecordPath.decree(publicationID) + "/proceedings/" + id : nil
-        guard let record else { return }
-        if let closed = record.closedAt {
-            appointment = "Recorded · " + closed.formatted(Date.VerbatimFormatStyle.utcMinute) + " (UTC)"
+        guard let record else {
+            action = PublicRecordPath.decree(publicationID) + "/proceedings/" + id
+            return
+        }
+        action = nil
+        let date = record.closedAt ?? Date(timeIntervalSince1970: Sitting.start(of: record.bookedFor))
+        let label = record.closedAt == nil ? "Scheduled" : "Recorded"
+        dateTime = date.ISO8601Format()
+        appointment = label + " · " + date.formatted(Date.VerbatimFormatStyle.utcMinute) + " (UTC)"
+        if record.closedAt != nil {
             switch record.answer?.disposition {
             case .affirmed: status = "Original ruling affirmed"
             case .varied: status = "Original ruling varied"
@@ -39,8 +70,6 @@ struct CitizenProceedingViewModel: Encodable, Sendable {
             reason = record.answer?.reason
         } else {
             refresh = PublicRecordPath.decree(publicationID) + "#" + id
-            let deadline = Date(timeIntervalSince1970: Sitting.start(of: record.bookedFor))
-            appointment = "Scheduled · " + deadline.formatted(Date.VerbatimFormatStyle.utcMinute) + " (UTC)"
             if record.calledIn != nil {
                 status = "Under deliberation"
             } else {

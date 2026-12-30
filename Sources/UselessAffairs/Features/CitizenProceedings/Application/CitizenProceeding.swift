@@ -5,6 +5,13 @@ import Foundation
 enum CitizenMotion: String, CaseIterable, Codable, Sendable {
     case appeal, clarification
 
+    var officeName: String {
+        switch self {
+        case .appeal: "Court of Administrative Appeals"
+        case .clarification: "Office of Further Clarification"
+        }
+    }
+
     var procedure: Procedure {
         switch self {
         case .appeal: .appeal

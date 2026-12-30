@@ -11,12 +11,9 @@ struct DecreeViewModel: Encodable, Sendable {
     let proceedings: [CitizenProceedingViewModel]
 
     init(_ entry: PublishedDecree, records: [CitizenProceeding] = [], accepting: Bool = false, now: Date = Date()) {
-        proceedings = CitizenMotion.allCases.compactMap { motion in
-            let record = records.first { $0.motion == motion }
-            guard entry.content != nil, accepting || record != nil else { return nil }
-            return CitizenProceedingViewModel(motion: motion, publicationID: entry.publicationID,
-                                              record: record, accepting: accepting, now: now)
-        }
+        proceedings = entry.content == nil ? [] : CitizenProceedingViewModel.register(
+            records, publicationID: entry.publicationID, accepting: accepting, now: now
+        )
         metadata = PageMetadata(
             "\(entry.title) · \(entry.reference)",
             description: entry.content?.decision ?? "Archived title and reference of \(entry.reference).",
