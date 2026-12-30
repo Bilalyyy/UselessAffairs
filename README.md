@@ -2,7 +2,7 @@
 
 *Solving problems nobody has.*
 
-A fictional institution created for satire. The Swift application serves a read-only register of published decrees at `/decrees`, newest first, five per page. Public ballots and electoral integrity reports are available at `/consultations`. A new database has no entries. The investigation CLI runs a synthetic case offline by default and supports an opt-in OpenRouter planner on Sprites 2. Only completed consultation investigations publish automatically.
+A fictional institution created for satire. The Swift application serves a register of published decrees at `/decrees`, newest first, five per page. Public ballots and electoral integrity reports are available at `/consultations`. A new database has no entries. The investigation CLI runs a synthetic case offline by default and supports an opt-in OpenRouter planner on Sprites 2. Only completed consultation investigations publish automatically.
 
 ## Local development
 
@@ -178,9 +178,13 @@ The first wake prepares the ballot for the next 09:00 in Europe/Paris. The closi
 
 ### Quarter-hour sittings
 
-Set `PUBLIC_CONSULTATION_SCHEDULE=sessions` on the worker with voting enabled. Use the same `daily-cycle` command and an external wake every five minutes. Each sitting begins on a UTC quarter hour. An ordinary ballot closes when its sitting begins. An earlier ballot always retains its original deadline. The worker skips missed voting windows and preserves unfinished investigations. It requires at least one minute of voting time.
+With voting enabled, set `PUBLIC_CONSULTATION_SCHEDULE=sessions` on both the worker and the HTTP service. On a Sprite, the two processes can instead share a single `runtime/consultation-schedule` file containing the word `sessions`. Each process reads this file at startup. An explicit environment variable takes precedence. Pause scheduled wakes and restart the HTTP service when changing schedules.
 
-The hour opens with an ordinary case. The next two sittings share a first-in, first-out queue for appeals and clarifications. The final sitting is reserved for a ministerial initiative. An empty seat goes to an ordinary ballot. The register currently handles internal appointments only. Public filing and adjudication of the new procedures are separate features.
+Use the same `daily-cycle` command and an external wake every five minutes. Each sitting begins on a UTC quarter hour. An ordinary ballot closes when its sitting begins. An earlier ballot always retains its original deadline. The worker skips missed voting windows and preserves unfinished investigations. It requires at least one minute of voting time.
+
+The hour opens with an ordinary case. The next two sittings share a first-in, first-out queue for appeals and clarifications. The final sitting is reserved for a ministerial initiative. An empty seat goes to an ordinary ballot. Each complete decree accepts one collective appeal and one request for clarification. The appointment and any subsequent order appear on the decree page.
+
+The Court of Administrative Appeals can affirm, vary or reverse the original ruling. The Office of Excessive Formalities illustrates the original wording without amending it. Both procedures preserve the original decree. Citizens submit no text or personal details. A filing books a hearing without calling a provider. At the hearing, the worker uses the published record alone and charges the original case for each reserved deliberation. [Citizen proceedings](docs/ARCHITECTURE.md#citizen-proceedings) describes retries and quota limits.
 
 Use a separate database for a trial and leave Buffer disconnected. Every ordinary ballot and decree creates a notice. Back up the database before switching schedules. Session identifiers sort after historical daily identifiers. To reverse a trial, restore the matching pre-trial database and configuration together.
 

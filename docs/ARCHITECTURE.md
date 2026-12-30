@@ -1,6 +1,6 @@
 # Target architecture
 
-The package declares Vapor, Leaf, Fluent and FluentSQLiteDriver. The read-only register and an offline investigation are implemented. SQLite checkpoints support local recovery. An optional OpenRouter adapter supports a connected Sprite. Live connector verification and scheduled execution remain pending. See the [engineering standards](ENGINEERING.md) for layers, ports, adapters and security controls.
+The package declares Vapor, Leaf, Fluent and FluentSQLiteDriver. The public site serves the decree register and accepts ballots and, in session mode, citizen motions. SQLite checkpoints support recovery across scheduled wakes. The worker uses OpenRouter through a Sprite connector. See the [engineering standards](ENGINEERING.md) for layers, ports, adapters and security controls.
 
 ## Investigation agent
 
@@ -85,11 +85,21 @@ With `PUBLIC_CONSULTATION_SCHEDULE=sessions`, the next UTC quarter hour is the n
 
 Citizen appointments share both seats regardless of type. A filing carries a stable ticket, a typed procedure and a published decree ID. Reusing a ticket for the same request returns the same booking. The next booking accounts for pending requests, including missed appointments, and skips an ordinary selection already in progress. The first editorial reservation also checks for appointments in the same SQLite transaction. Vacancies revert to ordinary proceedings.
 
-Only the current sitting can call a filing. After an outage the oldest pending request keeps its original appointment and receives a separate actual sitting. Each actual sitting is unique. A second wake reads the same assignment. An assignment records a handoff for future procedure handlers and never certifies a ruling. There is no public filing endpoint.
+Only the current sitting can call a filing. After an outage the oldest pending request keeps its original appointment and receives a separate actual sitting. Each actual sitting is unique. A second wake reads the same assignment. An assignment records the handoff. The worker must still adjudicate the filing before an order can appear.
 
 Each wake checks one overdue investigation before considering a new ballot. The worker recalculates the next deadline after that work. A five-minute delay leaves ten minutes until the next boundary. Less than 60 seconds of voting time defers the opening. Missed empty windows expire without generating a backlog. The case card displays a delay once a full sitting has elapsed since closure.
 
 `CreateSessionAppointments` stores bookings and assignments. `CreateOpenDecisionDays` indexes exceptional open decisions at the final investigation checkpoint to preserve the 30-day interval without loading thousands of journals. Older daily journals still participate in this check. Both migrations are additive. Reverting them removes the new records. Restore a matching backup and schedule before reverting a trial.
+
+## Citizen proceedings
+
+With voting enabled in session mode, the decree page offers two motions. The Court can affirm, vary or reverse a ruling. The Office can only clarify the original decree. Both work from the same immutable text, even if a previous order exists. The order appears alongside that decree and has no separate ballot or social notice. Other schedules display existing entries without accepting new ones.
+
+The POST route accepts only an empty same-origin form and an allowlisted path. With a configured public origin it checks the exact Origin header. Otherwise it requires same-origin Fetch Metadata. A process-local throttle limits bursts. These checks do not establish identity. The durable limit is one collective filing per publication and motion. The action accepts neither personal identifiers nor a suggested argument. In one SQLite transaction it verifies that the full decree exists, allocates a ticket and books the shared citizen queue. A repeated filing returns the existing appointment, including after closure.
+
+The oldest called filing takes priority on a wake without an ordinary investigation report. A reservation checks the released model allowance, journals one deliberation against the original investigation and leases the attempt for 150 seconds. The free-only connector receives the original question, decision, reasons and any fictional exhibit. The Court challenges an assumption and rules on an overlooked consequence, even when affirming the result. Only clarifications include the original debate and rebuttal, so the Court develops a fresh objection independently. It has one permitted tool and a 120-second timeout. No web search is performed. The worker validates the disposition, length and plain text before publication. Appointment identifiers and provider errors stay private.
+
+There is at most one citizen attempt per wake. A later wake can resume a called filing outside its assigned quarter hour. An expired attempt remains charged. The attempt number fences late replies. Only a transient model failure or invalid response permits another attempt, up to three reservations in total. An authentication, billing or price failure closes the entry without an order immediately. Exhausted attempts also close without an order. A local quota pause consumes no attempt. Reverting the additive migration `CreateCitizenFilings` drops the filing register. Restore a matching backup before reverting to prevent orphaned bookings.
 
 ## Daily topic selection
 
@@ -243,14 +253,14 @@ Run one Swift project on a [Sprite 2 with a durable root disk](https://docs.fly.
 - `investigate` runs an operator-selected investigation.
 - `investigate-due` starts or resumes one due consultation on each scheduled wake and exits when idle.
 
-The [frontend and backend contract](ENGINEERING.md#frontend-and-backend) separates templates and assets from Swift controllers. View controllers render Leaf using dedicated view models. Action controllers have separate routes and never render views. The only public write route is `POST /consultations/:day/vote`. Case operations remain private to the CLI.
+The [frontend and backend contract](ENGINEERING.md#frontend-and-backend) separates templates and assets from Swift controllers. View controllers render Leaf using dedicated view models. Action controllers have separate routes and never render views. The public write routes are `POST /consultations/:day/vote` and, in session mode, `POST /decrees/:publication/proceedings/:motion`. Case operations remain private to the CLI.
 
 ## Decision cycle
 
 1. Acquire an expiring case lease in a transaction. Load the current step, any appeal, source versions and remaining budget.
 2. Offer the model only the tools allowed at this step. Treat external content as untrusted data. Validate the tool name, schema, arguments, scope and limits before execution.
 3. Swift tools retrieve approved sources and run deterministic calculations. Check results and trace every figure to its inputs and rule.
-4. Record the action, validated arguments, result, provenance, timestamp, usage and new state. Reassess until the agent issues a decree, explicitly pauses or reaches a limit. An appeal opens a revision linked to the previous decree.
+4. Record the action, validated arguments, result, provenance, timestamp, usage and new state. Reassess until the agent issues a decree, explicitly pauses or reaches a limit. Citizen review appends a separate order to the original decree.
 5. Resume from the last confirmed checkpoint after interruption. Use a unique key per case, revision and step to prevent duplicates. Check lease ownership before writing. Reconcile uncertain external calls before any billable retry.
 
 Separate orchestration, model access, tools, persistence and rendering. Share services where needed. Keep interfaces small and test with a simulated model.

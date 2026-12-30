@@ -42,35 +42,40 @@ struct FluentSessionAgenda: SessionAgenda {
     var now: @Sendable () -> TimeInterval = { Date().timeIntervalSince1970 }
 
     func book(ticket: UUID, publicationID: Int, procedure: Procedure) async throws -> Appointment {
+        try await sqliteTransaction(on: database) { db in
+            try await Self.book(ticket: ticket, publicationID: publicationID, procedure: procedure, at: now(), on: db)
+        }
+    }
+
+    static func book(ticket: UUID, publicationID: Int, procedure: Procedure,
+                     at time: TimeInterval, on db: any Database) async throws -> Appointment {
         guard let queue = procedure.queue else { throw ConsultationError.configuration }
-        return try await sqliteTransaction(on: database) { db in
-            if let row = try await AppointmentRecord.find(ticket, on: db) {
-                guard row.publicationID == publicationID, row.procedure == procedure else {
-                    throw ConsultationError.invalidSlate
-                }
-                return try row.appointment()
+        if let row = try await AppointmentRecord.find(ticket, on: db) {
+            guard row.publicationID == publicationID, row.procedure == procedure else {
+                throw ConsultationError.invalidSlate
             }
-            guard try await PublishedDecreeRecord.query(on: db).field(\.$id)
-                .filter(\.$id == publicationID).first() != nil else { throw ConsultationError.unavailable }
-            let tail = try await AppointmentRecord.query(on: db)
-                .field(\.$bookedFor).filter(\.$queue == queue).sort(\.$bookedFor, .descending).first()
-            let pending = try await AppointmentRecord.query(on: db)
-                .filter(\.$queue == queue).filter(\.$calledIn == nil).count()
-            let current = Sitting(at: now())
-            // The first editorial reservation seals the next ordinary ballot.
-            let sealed = try await Self.hasEdition(current.next, on: db)
-            let slot = (sealed ? current.next : current).nextAppointment(
-                in: queue, pending: pending, after: tail?.bookedFor
-            )
-            let row = AppointmentRecord()
-            row.id = ticket
-            row.procedure = procedure
-            row.queue = queue
-            row.publicationID = publicationID
-            row.bookedFor = slot.id
-            try await row.create(on: db)
             return try row.appointment()
         }
+        guard try await PublishedDecreeRecord.query(on: db).field(\.$id)
+            .filter(\.$id == publicationID).first() != nil else { throw ConsultationError.unavailable }
+        let tail = try await AppointmentRecord.query(on: db)
+            .field(\.$bookedFor).filter(\.$queue == queue).sort(\.$bookedFor, .descending).first()
+        let pending = try await AppointmentRecord.query(on: db)
+            .filter(\.$queue == queue).filter(\.$calledIn == nil).count()
+        let current = Sitting(at: time)
+        // The first editorial reservation seals the next ordinary ballot.
+        let sealed = try await Self.hasEdition(current.next, on: db)
+        let slot = (sealed ? current.next : current).nextAppointment(
+            in: queue, pending: pending, after: tail?.bookedFor
+        )
+        let row = AppointmentRecord()
+        row.id = ticket
+        row.procedure = procedure
+        row.queue = queue
+        row.publicationID = publicationID
+        row.bookedFor = slot.id
+        try await row.create(on: db)
+        return try row.appointment()
     }
 
     private static func hasEdition(_ slot: Sitting, on db: any Database) async throws -> Bool {
@@ -101,7 +106,7 @@ struct FluentSessionAgenda: SessionAgenda {
                 .filter(\.$calledIn == slot.id).first() { return try called.appointment() }
             guard let row = try await Self.firstDue(slot, on: db),
                   try await !Self.hasEdition(slot, on: db),
-                  try await availableCalls(at: time, on: db) > 0 else { return nil }
+                  try await Self.availableCalls(at: time, on: db) > 0 else { return nil }
             row.calledIn = slot.id
             try await row.update(on: db)
             return try row.appointment()
@@ -109,10 +114,10 @@ struct FluentSessionAgenda: SessionAgenda {
     }
 
     func availableCalls() async throws -> Int {
-        try await availableCalls(at: now(), on: database)
+        try await Self.availableCalls(at: now(), on: database)
     }
 
-    private func availableCalls(at time: TimeInterval, on db: any Database) async throws -> Int {
+    static func availableCalls(at time: TimeInterval, on db: any Database) async throws -> Int {
         let period = BudgetPeriod(Date(timeIntervalSince1970: time))
         var budget = try await ResearchBudgetRecord.find(period.month, on: db)?.ledger ?? ResearchBudget()
         try budget.start(period)

@@ -110,7 +110,7 @@ struct MinistryTests {
             #expect(html.contains("Standing orders"))
             #expect(html.contains("Research allowance per case</dt><dd>M$ 62,500</dd>"))
             #expect(html.contains("seeking out, investigating and formally settling matters of no practical consequence"))
-            #expect(html.contains("Human participation in ministerial proceedings is strictly limited to the selection"))
+            #expect(html.contains("appeal a decree or request clarification"))
             #expect(html.contains("All subsequent decisions are entrusted to the Ministry’s autonomous agent."))
             #expect(html.contains("In the absence of human participation, proceedings shall continue as usual."))
             #expect(!html.contains("expenditure-note"))
@@ -125,6 +125,7 @@ struct MinistryTests {
                          "Daily cycle · Fly Automations", "Topic selection · Swift", "Investigations · Swift",
                          "Founding Commission", "Office of Rejected Affairs Appeals", "National Reserve of Unresolved Affairs",
                          "Directorate of Investigations", "Decrees", "Treasury",
+                         "Court of Administrative Appeals", "Office of Excessive Formalities",
                          "Office of Public Communications", "Buffer", "LinkedIn"] {
                 #expect(html.contains(term), "Missing directory entry for \(term)")
             }

@@ -4,7 +4,7 @@ struct VoteActionController: RouteCollection, Sendable {
     let reader: any ConsultationReader
     let writer: any BallotWriter
     let secure: Bool
-    let throttle = BallotThrottle()
+    let throttle = SubmissionThrottle()
 
     private struct Ballot: Content {
         let candidate: Int

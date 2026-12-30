@@ -23,6 +23,7 @@ struct RunDailyCycle: Sendable {
         let refinement: RefinementStage?
         let refinementFailed: Bool
         let appointment: Appointment?
+        let hearing: HearCitizenMotion.Outcome?
     }
 
     let ballots: any DailyBallots
@@ -32,6 +33,7 @@ struct RunDailyCycle: Sendable {
     var now: @Sendable () -> TimeInterval = { Date().timeIntervalSince1970 }
     var refine: RefineReserve?
     var agenda: (any SessionAgenda)?
+    var hearMotion: HearCitizenMotion?
 
     // SQLite owns the checkpoints. A single wake handles at most today's edition
     // and one due case, including a newly opened ballot with an immediate result.
@@ -84,13 +86,14 @@ struct RunDailyCycle: Sendable {
     }
 
     private func result(
-        for ballot: Ballot, day: Int, report: InvestigationReport?, appointment: Appointment? = nil
+        for ballot: Ballot, day: Int, report: InvestigationReport?, appointment: Appointment? = nil,
+        hearing: HearCitizenMotion.Outcome? = nil
     ) async throws -> Result {
         // Use a separate idle wake. A late decision must not delay a poll or
         // turn a successful publication into a failed cycle.
         var refinement: RefinementStage?
         var failed = false
-        if ballot == .existing(day), report == nil, appointment == nil, let refine {
+        if ballot == .existing(day), report == nil, appointment == nil, hearing == nil, let refine {
             do {
                 refinement = try await refine(day: day)
             } catch is CancellationError {
@@ -101,7 +104,7 @@ struct RunDailyCycle: Sendable {
             }
         }
         return Result(ballot: ballot, investigation: report, refinement: refinement, refinementFailed: failed,
-                      appointment: appointment)
+                      appointment: appointment, hearing: hearing)
     }
 
     // Always give a real winner priority. If the work crosses a boundary,
@@ -119,6 +122,19 @@ struct RunDailyCycle: Sendable {
         }
         try Task.checkCancellation()
         let appointment = try await agenda.callNext()
+        // A delayed winner takes priority. The durable docket can resume
+        // even if the citizen sitting has ended or no new filing was called.
+        var hearing: HearCitizenMotion.Outcome?
+        if report == nil, let hearMotion {
+            do {
+                hearing = try await hearMotion()
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                try Task.checkCancellation()
+                hearing = .deferred
+            }
+        }
         let upcoming = Sitting(at: now()).next
         let ballot: Ballot
         do {
@@ -130,7 +146,7 @@ struct RunDailyCycle: Sendable {
         } catch InvestigationError.modelBudgetExceeded {
             ballot = .deferred(upcoming.id)
         }
-        return try await result(for: ballot, day: upcoming.id, report: report, appointment: appointment)
+        return try await result(for: ballot, day: upcoming.id, report: report, appointment: appointment, hearing: hearing)
     }
 
     private func prepare(_ slot: Sitting, policy: ConsultationPolicy, agenda: any SessionAgenda) async throws -> Ballot {

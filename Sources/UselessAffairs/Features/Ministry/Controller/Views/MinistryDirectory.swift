@@ -44,7 +44,7 @@ struct MinistryDirectory: Encodable, Sendable {
             title: "The Citizens",
             designation: .init("Homo sapiens · Optional external dependency"),
             duty: """
-                Human participation in ministerial proceedings is strictly limited to the selection of the matter under investigation. \
+                Citizens may select a matter and, when the docket is open, appeal a decree or request clarification. \
                 All subsequent decisions are entrusted to the Ministry’s autonomous agent. \
                 In the absence of human participation, proceedings shall continue as usual.
                 """
@@ -85,7 +85,7 @@ struct MinistryDirectory: Encodable, Sendable {
         .init(
             title: "Office of Electoral Integrity",
             designation: .swift("Vote counting", "PublicConsultations/Application/Consultation.swift"),
-            duty: "Normally closes the poll at 09:00 Paris time each day. It records irregularities and certifies the count. A tie or an empty ballot is settled by the ranking sealed before voting."
+            duty: "Closes each poll at its appointed hour. It records irregularities and certifies the count. A tie or an empty ballot is settled by the ranking sealed before voting."
         ),
         .init(
             title: "Registrar of Cases",
@@ -101,6 +101,16 @@ struct MinistryDirectory: Encodable, Sendable {
             title: "Office of Official Publications",
             designation: .swift("Decrees", "Decrees/Application/Decree.swift"),
             duty: "Checks the record and citation references before entering the determination, its reasons and sources in the Register. Each consultation may give rise to one decree."
+        ),
+        .init(
+            title: "Court of Administrative Appeals",
+            designation: .swift("Citizen proceedings", "CitizenProceedings/Application/CitizenProceeding.swift"),
+            duty: "Hears objections to the Ministry’s own decisions. In the interests of independence, the Ministry is required to argue against itself."
+        ),
+        .init(
+            title: "Office of Excessive Formalities",
+            designation: .swift("Clarifications", "CitizenProceedings/Data/OpenRouterCitizenDesk.swift"),
+            duty: "Supplies a concrete example wherever the original decree has left an intolerable degree of clarity."
         ),
         .init(
             title: "Office of Public Communications",

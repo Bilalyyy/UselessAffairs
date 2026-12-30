@@ -25,6 +25,12 @@ struct DailyCycleCommand: AsyncCommand {
         if let item = result.appointment {
             context.console.print("Sitting \(item.calledIn ?? item.bookedFor) · \(item.procedure.rawValue) for decree \(item.publicationID).")
         }
+        switch result.hearing {
+        case .published: context.console.info("Citizen order entered in the register.")
+        case .deferred: context.console.warning("Citizen hearing deferred until a later wake.")
+        case .unresolved: context.console.warning("Citizen hearing closed without an order. Check the connector and model limits.")
+        case nil: break
+        }
         switch result.ballot {
         case .reserved(let slot): context.console.print("Sitting \(slot) reserved for a pending matter.")
         case .deferred(let slot): context.console.print("Sitting \(slot) deferred pending time or funds.")

@@ -29,6 +29,17 @@ struct ConsultationTests {
         try await row.create(on: db)
     }
 
+    @Test func persistedScheduleIsOptionalAndExplicitConfigurationWins() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        #expect(try ConsultationPolicy.scheduleSetting(nil, file: file) == nil)
+        try "sessions\n".write(to: file, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: file) }
+        #expect(try ConsultationPolicy.scheduleSetting(nil, file: file) == "sessions")
+        #expect(try ConsultationPolicy.scheduleSetting("paris", file: file) == "paris")
+        try Data([0xff]).write(to: file)
+        #expect(throws: (any Error).self) { try ConsultationPolicy.scheduleSetting(nil, file: file) }
+    }
+
     @Test func boundsAndDefaults() throws {
         let policy = try ConsultationPolicy()
         #expect(policy.duration == 86400)
@@ -399,7 +410,7 @@ struct ConsultationTests {
 
 extension ConsultationTests {
     @Test func rateLimitsApplyBeforeCountingAttempts() async {
-        let throttle = BallotThrottle()
+        let throttle = SubmissionThrottle()
         for _ in 0..<5 { #expect(await throttle.allow("voter")) }
         #expect(await !throttle.allow("voter"))
         for index in 0..<295 { #expect(await throttle.allow("other-\(index)")) }

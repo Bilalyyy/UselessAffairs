@@ -1,6 +1,6 @@
 #extend("Shared/layout"):
   #export("head"):
-    <link rel="stylesheet" href="/assets/decrees/register.css">
+    <link rel="stylesheet" href="/assets/decrees/register.css?v=2">
   #endexport
   #export("content"):
     <a class="back-link" href="/decrees"><span aria-hidden="true">←</span> Register of Decrees</a>
@@ -12,6 +12,9 @@
         #endif
       </div>
       <h1>#(title)</h1>
+      #if(count(proceedings) > 0):
+        <a class="proceedings-link" href="\#proceedings">Appeals, clarifications and subsequent orders ↓</a>
+      #endif
       #if(content):
         #if(content.fictionalExhibit):
           <aside class="exhibit">
@@ -73,6 +76,38 @@
           </p>
         #endif
         <a class="report" href="#(content.consultation)">Consultation and electoral integrity report</a>
+        #if(count(proceedings) > 0):
+          <section class="citizen-register" aria-labelledby="proceedings">
+            <h2 id="proceedings">Citizen proceedings</h2>
+            <p>One public petition of each kind may be filed per decree. All citizens share the same hearing.
+              Orders are entered below. The original text remains on record.</p>
+            #for(item in proceedings):
+              <section class="citizen-motion" id="#(item.id)">
+                <h3>#(item.office)</h3>
+                #if(item.action):
+                  <p>#(item.description)</p>
+                  <form method="post" action="#(item.action)">
+                    <button type="submit">#(item.button)</button>
+                  </form>
+                #else:
+                  <div class="citizen-entry">
+                    <strong>#(item.status)</strong>
+                    <span>#(item.appointment)</span>
+                  </div>
+                  #if(item.refresh):
+                    <form method="get" action="#(item.refresh)">
+                      <button type="submit">Check hearing status</button>
+                    </form>
+                  #endif
+                  #if(item.decision):
+                    <p><strong>#(item.decision)</strong></p>
+                    <p>#(item.reason)</p>
+                  #endif
+                #endif
+              </section>
+            #endfor
+          </section>
+        #endif
       #else:
         <p>Only the title and reference are held in the register.</p>
       #endif

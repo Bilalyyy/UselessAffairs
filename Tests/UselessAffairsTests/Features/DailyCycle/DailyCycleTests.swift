@@ -1036,3 +1036,41 @@ extension DailyCycleTests {
         }
     }
 }
+
+extension DailyCycleTests {
+    private struct Court: CitizenDesk {
+        func decide(_ brief: CitizenBrief) async throws -> CitizenAnswer {
+            #expect(brief.motion == .appeal)
+            return CitizenAnswer(disposition: .affirmed, decision: "The original decree stands.",
+                                 reason: "The objection arrived an hour too early.")
+        }
+    }
+
+    @Test func aCitizenHearingUsesItsReservedSlotAndLeavesTheNextBallotIntact() async throws {
+        try await withApp(configure: prepare) { app in
+            let policy = try ConsultationPolicy(schedule: .sessions)
+            _ = try await cycle(app, at: start - 900, schedule: .sessions)(policy: policy)
+            let first = try await cycle(app, at: start, schedule: .sessions)(policy: policy)
+            #expect(first.investigation != nil)
+            let intake = FluentCitizenRegister(database: app.db, now: { start + 60 })
+            let ticket = try await intake.file(.appeal, publicationID: 1)
+            // The :15 ballot was already sealed when the filing arrived.
+            #expect(ticket.bookedFor == Sitting(at: start + 1800).id)
+            let before = try await cycle(app, at: start + 900, schedule: .sessions)(policy: policy)
+            #expect(before.ballot == .reserved(ticket.bookedFor))
+            let time = start + 1800
+            var wake = cycle(app, at: time, schedule: .sessions)
+            wake.hearMotion = HearCitizenMotion(docket: FluentCitizenRegister(database: app.db, now: { time })) { _ in Court() }
+            let result = try await wake(policy: policy)
+            #expect(result.appointment?.ticket == ticket.ticket)
+            #expect(result.hearing == .published)
+            #expect(result.ballot == .opened(ticket.bookedFor + 1))
+            let replay = try await wake(policy: policy)
+            #expect(replay.hearing == nil)
+            #expect(replay.ballot == .existing(ticket.bookedFor + 1))
+            #expect(try await intake.proceedings(for: 1).first?.answer?.disposition == .affirmed)
+            #expect(try await PublishedDecreeRecord.query(on: app.db).count() == 2)
+            #expect(try await ConsultationRecord.query(on: app.db).count() == 3)
+        }
+    }
+}

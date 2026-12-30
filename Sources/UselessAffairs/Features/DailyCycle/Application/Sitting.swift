@@ -15,7 +15,8 @@ struct Sitting: Equatable, Sendable {
 
     private init(id: Int) { self.id = id }
 
-    var start: TimeInterval { Double(id - Self.base) * Self.seconds }
+    static func start(of id: Int) -> TimeInterval { Double(id - base) * seconds }
+    var start: TimeInterval { Self.start(of: id) }
     var next: Self { Self(id: id + 1) }
     var indexToday: Int { (id - Self.base) % Self.perDay }
     var procedure: Procedure {

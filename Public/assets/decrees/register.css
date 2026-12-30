@@ -49,3 +49,39 @@
 .ruling strong { display: block; font-size: 1.35rem; margin-bottom: .35rem; }
 .report { margin-top: 1.25rem; }
 @media (max-width: 38rem) { .submissions { grid-template-columns: 1fr; } }
+
+.proceedings-link { font: .95rem/1.5 system-ui, sans-serif; }
+#proceedings { scroll-margin-top: 9rem; }
+.citizen-register { margin-top: 2rem; border-top: 3px double #987337; padding-top: 1.25rem; }
+.citizen-motion {
+  margin-top: 1.5rem;
+  padding: 1.1rem clamp(1rem, 3vw, 1.5rem);
+  background: #f2efe6;
+  border-left: 4px solid #987337;
+  scroll-margin-top: 9rem;
+  overflow-wrap: anywhere;
+}
+.citizen-motion h3 { margin: 0; font-size: 1.25rem; }
+.citizen-motion p, .citizen-motion form, .citizen-entry { margin: .7rem 0 0; }
+.citizen-entry { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .4rem 1rem; }
+.citizen-entry strong { color: #73501e; }
+.citizen-entry, .citizen-motion button { font: .95rem/1.5 system-ui, sans-serif; }
+.citizen-motion button {
+  background: #172e45;
+  color: white;
+  min-height: 44px;
+  border: 1px solid currentColor;
+  padding: .6rem 1rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.citizen-motion button:hover { background: #234965; }
+.citizen-motion button:focus-visible { outline: 3px solid #73501e; outline-offset: 3px; }
+.citizen-motion form[method="get"] button {
+  padding-inline: 0;
+  border: none;
+  background: none;
+  color: #14537c;
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}

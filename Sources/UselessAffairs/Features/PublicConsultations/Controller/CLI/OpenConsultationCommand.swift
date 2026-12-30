@@ -23,16 +23,28 @@ struct OpenConsultationCommand: AsyncCommand {
 }
 
 extension ConsultationPolicy {
-    static func fromEnvironment() throws -> Self {
+    static func fromEnvironment(scheduleFile: URL?) throws -> Self {
         let seconds = Environment.get("PUBLIC_CONSULTATION_DURATION_SECONDS")
         // Existing full-day installations move to a fixed deadline. Preserve
         // shorter demos and multi-day ballots unless an explicit mode is set.
         let defaultMode = seconds == nil || seconds == "86400" ? "paris" : "duration"
-        guard let schedule = BallotSchedule(rawValue: Environment.get("PUBLIC_CONSULTATION_SCHEDULE") ?? defaultMode)
-        else { throw ConsultationError.configuration }
+        let mode = try scheduleSetting(Environment.get("PUBLIC_CONSULTATION_SCHEDULE"), file: scheduleFile)
+        guard let schedule = BallotSchedule(rawValue: mode ?? defaultMode) else { throw ConsultationError.configuration }
         return try Self(
             enabled: Environment.get("PUBLIC_CONSULTATION_ENABLED"), duration: seconds,
             firstDuration: Environment.get("PUBLIC_CONSULTATION_FIRST_DURATION_SECONDS"), schedule: schedule
         )
+    }
+
+    // The HTTP service and the worker share persistent storage across releases.
+    // Only a missing file should silently select the default schedule.
+    static func scheduleSetting(_ override: String?, file: URL?) throws -> String? {
+        if let override { return override }
+        guard let file else { return nil }
+        do {
+            return try String(contentsOf: file, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
+        } catch CocoaError.fileReadNoSuchFile {
+            return nil
+        }
     }
 }

@@ -44,4 +44,5 @@ func registerMigrations(_ app: Application) {
     app.migrations.add(CreateSessionAppointments())
     app.migrations.add(CreateOpenDecisionDays())
     app.migrations.add(AddTopicArchiveStage())
+    app.migrations.add(CreateCitizenFilings())
 }

@@ -8,6 +8,8 @@ The Ministry of Useless Affairs is a fictional institution that investigates abs
 
 The Ministry invites citizens to choose between absurd questions about anything from everyday life to language, mathematics and philosophy. Each proposed question must stand on its own. After the vote, the agent investigates the winner and presents both sides in the decree. A fictional filing, where present, is explicitly marked and kept apart from evidence.
 
+In session mode, citizens can appeal a published decree or request clarification. The Court challenges an assumption in the original decision and rules on a consequence the Ministry overlooked. The Office of Excessive Formalities explains how the original wording applies to a borderline case. The Ministry publishes both orders alongside the decree.
+
 Consider a hypothetical petition to count the time spent waiting for a lift as part of the journey.
 
 - **Thesis.** Pressing the call button commits the passenger to a destination. The journey has begun.

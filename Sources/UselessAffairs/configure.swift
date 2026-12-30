@@ -3,6 +3,12 @@ import Leaf
 import Vapor
 
 func configure(_ app: Application) async throws {
+    let scheduleFile = app.environment == .testing ? nil : URL(fileURLWithPath: app.directory.workingDirectory)
+        .appendingPathComponent("runtime/consultation-schedule")
+    try await configure(app, policy: ConsultationPolicy.fromEnvironment(scheduleFile: scheduleFile))
+}
+
+func configure(_ app: Application, policy: ConsultationPolicy) async throws {
     try await configureDatabase(app)
     app.http.client.configuration.redirectConfiguration = .disallow
 
@@ -11,14 +17,13 @@ func configure(_ app: Application) async throws {
     app.views.use(.leaf)
     app.middleware.use(FileMiddleware(publicDirectory: app.directory.publicDirectory))
 
-    try registerConsultations(app)
-    try registerPublicRecords(app)
+    try registerConsultations(app, policy: policy)
+    try registerPublicRecords(app, sessions: policy.schedule == .sessions)
 }
 
-private func registerConsultations(_ app: Application) throws {
+private func registerConsultations(_ app: Application, policy: ConsultationPolicy) throws {
     let communications = CommunicationSettings()
     let consultations = FluentConsultations(database: app.db, noticeTarget: communications.noticeTarget)
-    let policy = try ConsultationPolicy.fromEnvironment()
     registerDailyCommands(app, ballots: consultations, policy: policy, communications: communications)
     let secure = app.environment != .development && app.environment != .testing
     app.asyncCommands.use(OpenConsultationCommand(policy: policy, open: consultations.open), as: "consult")
@@ -27,7 +32,7 @@ private func registerConsultations(_ app: Application) throws {
     try app.register(collection: VoteActionController(reader: consultations, writer: consultations, secure: secure))
 }
 
-private func registerPublicRecords(_ app: Application) throws {
+private func registerPublicRecords(_ app: Application, sessions: Bool) throws {
     if let origin = PublicOrigin.configured {
         let index = FluentPublicRecordIndex(database: app.db)
         try app.register(collection: SiteMapViewController(origin: origin, records: index))
@@ -43,5 +48,11 @@ private func registerPublicRecords(_ app: Application) throws {
     )
     try app.register(collection: MinistryViewController(ministry: ministry))
     let register = ReadDecreeRegister(reader: reader, treasury: treasury)
-    try app.register(collection: DecreeRegisterViewController(readRegister: register))
+    let citizens = FluentCitizenRegister(database: app.db)
+    try app.register(collection: DecreeRegisterViewController(
+        readRegister: register, citizens: citizens, accepting: sessions
+    ))
+    if sessions {
+        try app.register(collection: CitizenActionController(writer: citizens, origin: .configured))
+    }
 }
