@@ -28,6 +28,8 @@ Select a card in [the register](http://127.0.0.1:8080/decrees) to read a decree 
 
 Enter a reference such as `MUA-DEC-42` or keywords from the title or public text. Select **Search** or press **Enter** to submit. A search for `lift waiting` requires both words in the same decree, in any order. The search ignores case and Latin accents and accepts word prefixes of at least three letters. Paging preserves the search. Select **Clear search** to return to the latest publications.
 
+On a decree, **Copy link** copies its permanent address. **Share** opens the device's share menu when available, with email, messaging and social links as a fallback. If clipboard access is blocked, the address is selected for manual copying. With JavaScript disabled, use **Permanent link**.
+
 ## Public site address
 
 Set `PUBLIC_SITE_ORIGIN` to the public HTTPS origin, for example `https://ministry.example.org`. For Sprite deployments, set the GitHub Actions variable of the same name before deploying. The HTTP service then emits absolute canonical and Open Graph URLs and serves `/robots.txt` and `/sitemap.xml`. Without a valid origin, canonical links remain relative and both discovery routes are absent. This setting leaves Sprite access controls unchanged.
