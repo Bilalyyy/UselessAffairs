@@ -10,7 +10,12 @@ struct FluentSittingReader: SittingReader {
             var entries = try await self.ordinary(at: time, on: db)
             entries += try await citizenHearings(at: time, on: db)
             if let review = try await ministerialHearing(at: time, on: db) { entries.append(review) }
-            return try await SittingBoard(time: time, entries: entries, decisions: recentDecisions(on: db))
+            let period = BudgetPeriod(Date(timeIntervalSince1970: time))
+            let budget = try await ResearchBudgetRecord.find(period.month, on: db)?.ledger
+            return try await SittingBoard(
+                time: time, deliberationsSuspendedUntil: budget?.deliberationsSuspendedUntil(in: period),
+                entries: entries, decisions: recentDecisions(on: db)
+            )
         }
     }
 

@@ -1,3 +1,5 @@
+import Foundation
+
 /// The rail marks the most recent milestone. Neither time nor money spent
 /// predicts how close the Minister is to reaching a decision.
 struct CaseProgressViewModel: Encodable {
@@ -33,8 +35,11 @@ struct CaseProgressViewModel: Encodable {
                              : "The matter has been placed at the head of the appropriate queue."
         case .referred(let activity, let pause):
             milestone = activity == nil ? .referral : .inquiry
-            status = pause == nil ? "Under examination by the Directorate of Investigations"
-                                  : "Examination adjourned pending the next sitting"
+            status = switch pause {
+            case nil: "Under examination by the Directorate of Investigations"
+            case .dailyAllowance, .sittingAllowance: "Deliberations suspended by the Treasury"
+            default: "Examination adjourned pending the next sitting"
+            }
             message = Self.minute(activity, pause: pause, alternate: alternate)
         case .sealed:
             milestone = .inquiry
@@ -64,8 +69,10 @@ struct CaseProgressViewModel: Encodable {
     private static func minute(_ activity: TreasuryResource?, pause: ConsultationCaseStatus.Pause?,
                                alternate: Bool) -> String {
         switch pause {
-        case .sittingAllowance:
-            "The Treasury will release the next instalment on the quarter hour. The file has been instructed to wait."
+        case .sittingAllowance(let release):
+            "The next instalment is due at " +
+                Date(timeIntervalSince1970: release.start).formatted(Date.VerbatimFormatStyle.utcClock) +
+                " UTC. The file has been instructed to wait."
         case .dailyAllowance:
             alternate ? "Today’s appropriation is exhausted. The next convoy of funds is due at midnight UTC."
                       : "The Treasury has closed the purse until midnight UTC. Deliberations on credit are prohibited."

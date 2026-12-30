@@ -16,6 +16,7 @@ struct SittingBoard: Sendable {
     }
 
     let time: TimeInterval
+    let deliberationsSuspendedUntil: Sitting?
     let entries: [Entry]
     let decisions: [Entry]
 

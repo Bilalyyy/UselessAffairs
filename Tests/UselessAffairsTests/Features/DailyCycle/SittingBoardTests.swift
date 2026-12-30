@@ -10,6 +10,57 @@ struct SittingBoardTests {
         try await app.autoMigrate()
     }
 
+    @Test func treasuryNoticeFollowsReleasedCallsAndNeverWritesOnRead() async throws {
+        let midnight = Double(20_000 * 86_400)
+        let period = BudgetPeriod(Date(timeIntervalSince1970: midnight))
+        try await withApp(configure: { app in
+            try await prepare(app)
+            let reader = FluentSittingReader(database: app.db)
+            try app.grouped("fixture").register(collection: SittingViewController(reader: reader, now: { midnight }))
+        }) { app in
+            let reader = FluentSittingReader(database: app.db)
+            let client = try app.testing()
+            let empty = try await client.sendRequest(.GET, "/fixture/sittings/live")
+            #expect(empty.status == .ok)
+            #expect(empty.body.string.contains("The Clerk is awaiting"))
+            #expect(try await ResearchBudgetRecord.query(on: app.db).count() == 0)
+
+            // Exhausting search credits alone does not prevent a judgment.
+            let record = ResearchBudgetRecord()
+            record.id = period.month
+            record.ledger = ResearchBudget(day: period.day, available: 0, modelCallsToday: 9)
+            try await record.create(on: app.db)
+            #expect(try await reader.board(at: midnight).deliberationsSuspendedUntil == nil)
+            record.ledger.modelCallsToday = 10
+            try await record.update(on: app.db)
+            let held = try await client.sendRequest(.GET, "/fixture/sittings/live")
+            #expect(held.status == .ok)
+            #expect(held.body.string.contains(#"data-headline="New deliberations suspended until 00:15 UTC""#))
+            #expect(held.body.string.contains("think on credit"))
+            #expect(!held.body.string.contains("The Clerk is awaiting"))
+            #expect(try await reader.board(at: midnight + 900).deliberationsSuspendedUntil == nil)
+
+            record.ledger.modelCallsToday = ResearchBudget.dailyModelCalls - 1
+            try await record.update(on: app.db)
+            let lastQuarter = midnight + 86_400 - Sitting.seconds
+            let before = try await reader.board(at: lastQuarter - 1)
+            #expect(SittingViewModel(before).headline == "New deliberations suspended until 23:45 UTC")
+            #expect(try await reader.board(at: lastQuarter).deliberationsSuspendedUntil == nil)
+
+            record.ledger.modelCallsToday = ResearchBudget.dailyModelCalls
+            try await record.update(on: app.db)
+            let daily = try await client.sendRequest(.GET, "/fixture/sittings")
+            #expect(daily.status == .ok)
+            #expect(daily.body.string.contains("New deliberations suspended until midnight UTC"))
+            #expect(daily.body.string.contains("next convoy of funds is due at midnight UTC"))
+            #expect(daily.body.string.contains("Voting and the publication of sealed decisions may proceed"))
+            #expect(try await reader.board(at: midnight + 86_400).deliberationsSuspendedUntil == nil)
+            let stored = try #require(try await ResearchBudgetRecord.find(period.month, on: app.db))
+            #expect(stored.ledger.day == period.day && stored.ledger.modelCallsToday == ResearchBudget.dailyModelCalls)
+            #expect(try await TreasuryEntryRecord.query(on: app.db).count() == 0)
+        }
+    }
+
     @Test func sittingAssetsRevalidateBeforeReuse() async throws {
         try await withApp(configure: prepare) { app in
             let client = try app.testing()

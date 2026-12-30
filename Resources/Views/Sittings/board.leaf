@@ -1,9 +1,16 @@
 <div id="sitting-board" data-now="#(timestamp)" data-next="#(next)" data-headline="#(headline)">
   <section class="current-sitting">
     <h2>Before the Ministry</h2>
+    #if(treasuryNotice):
+      <div class="treasury-notice">
+        <strong>Notice from the Treasury · New deliberations suspended</strong>
+        <p>#(treasuryNotice)</p>
+        <p>Voting and the publication of sealed decisions may proceed.</p>
+      </div>
+    #endif
     #if(count(current) > 0):
       <ul>#for(row in current):#extend("Sittings/row")#endfor</ul>
-    #else:
+    #elseif(!treasuryNotice):
       <p>The Clerk is awaiting the next item of business.</p>
     #endif
     #if(delayed):

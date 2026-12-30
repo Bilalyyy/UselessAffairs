@@ -68,7 +68,9 @@ struct FluentConsultationCaseReader: ConsultationCaseReader {
             guard let ledger = try await ResearchBudgetRecord.find(period.month, on: db)?.ledger,
                   ledger.day == period.day else { return .nextSitting }
             if !ledger.canCallModel { return .dailyAllowance }
-            if Sitting.isSession(day), ledger.availableCalls(in: period) == 0 { return .sittingAllowance }
+            if Sitting.isSession(day), let release = ledger.deliberationsSuspendedUntil(in: period) {
+                return .sittingAllowance(until: release)
+            }
             return .nextSitting
         default: return .nextSitting
         }

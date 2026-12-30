@@ -364,6 +364,39 @@ struct ConsultationTests {
         }
     }
 
+    @Test func aPausedCaseAndTheBoardShowTheSameFundedSitting() async throws {
+        try await withApp(configure: prepare) { app in
+            let midnight = Double(20_000 * 86_400)
+            let day = Sitting(at: midnight).id
+            _ = try await referredCase(on: app.db, day: day, now: midnight + 90)
+            let incident = InvestigationIncidentRecord()
+            incident.day = day
+            incident.recordedAt = midnight + 300
+            incident.stage = "reservation"
+            incident.cause = "modelBudgetExceeded"
+            incident.switchingModel = false
+            try await incident.create(on: app.db)
+
+            // The first two instalments have already been spent.
+            let period = BudgetPeriod(Date(timeIntervalSince1970: midnight))
+            let budget = ResearchBudgetRecord()
+            budget.id = period.month
+            budget.ledger = ResearchBudget(day: period.day, modelCallsToday: 20)
+            try await budget.create(on: app.db)
+            let cases = FluentConsultationCaseReader(database: app.db)
+            let board = FluentSittingReader(database: app.db)
+            for time in [midnight + 301, midnight + 900] {
+                let status = try #require(try await cases.status(for: day, at: time))
+                let progress = CaseProgressViewModel(status, day: day)
+                let view = try await SittingViewModel(board.board(at: time))
+                #expect(progress.note?.contains("00:30 UTC") == true)
+                #expect(view.headline.contains("00:30 UTC"))
+            }
+            let resumed = try #require(try await cases.status(for: day, at: midnight + 1800))
+            #expect(resumed == .referred(lastActivity: nil, pause: .nextSitting))
+        }
+    }
+
     @Test func theTreasuryConvoyRequiresAConfirmedDailyLimit() async throws {
         try await withApp(configure: prepare) { app in
             let day = 21000
@@ -383,6 +416,7 @@ struct ConsultationTests {
             #expect(status == .referred(lastActivity: nil, pause: .dailyAllowance))
             for alternate in [true, false] {
                 let view = CaseProgressViewModel(status, day: day, alternate: alternate)
+                #expect(view.status == "Deliberations suspended by the Treasury")
                 #expect(view.note?.contains("midnight UTC") == true)
             }
             #expect(try await reader.status(for: day, at: at.timeIntervalSince1970 + 86_400) == pending)

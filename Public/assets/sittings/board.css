@@ -59,6 +59,9 @@
 .current-sitting .sitting-row > * { padding: 1rem 0 .35rem; }
 .current-sitting .sitting-subject strong { font-size: 1.35rem; }
 .current-sitting p { margin: .5rem 0 0; }
+.treasury-notice { padding-block: .5rem 1rem; }
+.treasury-notice strong { color: var(--deadline-colour, #8b2035); font: 700 1rem/1.4 system-ui, sans-serif; }
+.treasury-notice p:last-child { font: .95rem/1.5 system-ui, sans-serif; }
 .sitting-notes { border-top: 3px double #162c42; padding-top: 1.25rem; }
 @media (min-width: 48rem) and (max-width: 58rem) {
   #primary { gap: .85rem; }

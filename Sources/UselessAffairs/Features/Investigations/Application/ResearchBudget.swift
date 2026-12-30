@@ -79,8 +79,22 @@ struct ResearchBudget: Codable, Sendable {
     // Release cumulative shares rather than resetting the allowance on each
     // wake. Unused capacity stays available through the final UTC quarter.
     func availableCalls(in period: BudgetPeriod) -> Int {
-        let released = Self.dailyModelCalls * (period.sitting.indexToday + 1) / Sitting.perDay
-        return max(0, released - modelCallsToday)
+        max(0, Self.releasedCalls(through: period.sitting) - modelCallsToday)
+    }
+
+    private static func releasedCalls(through sitting: Sitting) -> Int {
+        dailyModelCalls * (sitting.indexToday + 1) / Sitting.perDay
+    }
+
+    // A legacy case can spend ahead of the paced allowance. Find the first
+    // funded sitting without advancing the stored ledger on a public read.
+    func deliberationsSuspendedUntil(in period: BudgetPeriod) -> Sitting? {
+        guard day == period.day, availableCalls(in: period) == 0 else { return nil }
+        var slot = period.sitting.next
+        while slot.indexToday != 0 && Self.releasedCalls(through: slot) <= modelCallsToday {
+            slot = slot.next
+        }
+        return slot
     }
 
     func availableSearches(in period: BudgetPeriod) -> Int {

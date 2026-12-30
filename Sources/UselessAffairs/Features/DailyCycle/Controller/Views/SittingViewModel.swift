@@ -6,6 +6,7 @@ struct SittingViewModel: Encodable, Sendable {
     let timestamp: Int
     let next: Int
     let headline: String
+    let treasuryNotice: String?
     let current: [Row]
     let upcoming: [Row]
     let recent: [Row]
@@ -33,6 +34,17 @@ struct SittingViewModel: Encodable, Sendable {
             slot = slot.next
         }
         upcoming = schedule.sorted { $0.date < $1.date }.map { Row($0, now: time) }
+        if let release = board.deliberationsSuspendedUntil {
+            let date = Date(timeIntervalSince1970: release.start)
+            let midnight = release.indexToday == 0
+            let hour = midnight ? "midnight" : date.formatted(Date.VerbatimFormatStyle.utcClock)
+            headline = "New deliberations suspended until \(hour) UTC"
+            treasuryNotice = midnight
+                ? "The Ministry has exhausted its daily allowance for thought. The next convoy of funds is due at midnight UTC."
+                : "The Minister has requested permission to think on credit. The Treasury declined without a second thought. The next instalment is due at \(hour) UTC."
+            return
+        }
+        treasuryNotice = nil
         if let active = current.first {
             headline = active.kind + " · " + (active.late ? "Overrunning" : active.status)
         } else if upcoming.contains(where: { $0.voting }) {
@@ -56,8 +68,8 @@ struct SittingViewModel: Encodable, Sendable {
         init(_ item: SittingBoard.Entry, now: TimeInterval) {
             let date = Date(timeIntervalSince1970: item.date)
             stamp = date.ISO8601Format()
-            let full = date.formatted(Date.VerbatimFormatStyle.utcMinute)
-            clock = Int(now / 86_400) == Int(item.date / 86_400) ? String(full.suffix(5)) : full
+            let today = Int(now / 86_400) == Int(item.date / 86_400)
+            clock = date.formatted(today ? Date.VerbatimFormatStyle.utcClock : .utcMinute)
             question = item.question
             delay = max(0, Int((now - item.date - Sitting.seconds) / 60))
             late = item.state != .issued && item.date + Sitting.seconds <= now
