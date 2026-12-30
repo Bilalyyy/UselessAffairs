@@ -87,25 +87,6 @@ extension TopicEdition {
         return stockOrigins[id]
     }
 
-    // Two slates may be prepared before either opens. Check the actual
-    // register at opening, including any intervening manual consultation.
-    func canOpenStockDraw(after polls: [Consultation]) -> Bool {
-        guard let stockOrigins else { return true }
-        guard let shortlist, stockOrigins.count <= Self.ballotSize,
-              Set(stockOrigins).count == stockOrigins.count else { return false }
-        for id in shortlist {
-            guard let origin = stockOrigin(for: id) else { continue }
-            guard let topic = topic(for: id), origin.day < day,
-                  polls.contains(where: { $0.day == origin.day }) else { return false }
-            for poll in polls where poll.day >= origin.day {
-                if poll.options.contains(where: { topic.isNearDuplicate(of: Topic(ballotQuestion: $0.question)) }) {
-                    return false
-                }
-            }
-        }
-        return true
-    }
-
     // Only an intact stock ballot can have zero selection debits.
     var isStockBallot: Bool {
         guard let stockOrigins, stockOrigins.count == Self.ballotSize,

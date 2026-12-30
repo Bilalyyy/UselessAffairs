@@ -21,7 +21,7 @@ extension FluentTopicStore {
         let polls = try await Self.recentPolls(before: day, at: now(), on: database)
         guard !polls.isEmpty else { return UnseenStock(editions: [], history: []) }
         let days = polls.map(\.day)
-        let records = try await TopicRecord.query(on: database).field(\.$id).field(\.$edition)
+        let records = try await TopicRecord.reusable(on: database).field(\.$id).field(\.$edition)
             .filter(\.$id ~~ days).all()
         let jobs = try await RefinementRecord.query(on: database).filter(\.$origin ~~ days).all()
         return try Self.stock(polls: polls, records: records, jobs: jobs, history: history)

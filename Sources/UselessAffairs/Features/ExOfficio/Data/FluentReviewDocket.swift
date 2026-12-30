@@ -77,7 +77,8 @@ struct FluentReviewDocket: ReviewDocket, ReviewReader {
             throw ConsultationError.unavailable
         }
         var related: RelatedReviewFile?
-        if let id = row.relatedID, let comparison = try await reader.publication(id: id) {
+        if let comparison = try await row.availableComparison(on: database) {
+            let id = comparison.publicationID
             related = try await RelatedReviewFile(publication: comparison, answers: answers(for: id, on: database),
                                                   orders: reviews(for: id))
         }
@@ -109,6 +110,7 @@ struct FluentReviewDocket: ReviewDocket, ReviewReader {
                   let id = entry.investigationID else { return false }
             try await updateBudget(on: db, timestamp: time, .investigate(id: id, resource: .deliberation))
             row.revision = brief.revision
+            row.relatedID = brief.related?.publicationID
             row.relatedRevision = brief.related?.revision
             row.rejection = brief.previousRejection
             row.attempts = brief.attempt
@@ -122,7 +124,7 @@ struct FluentReviewDocket: ReviewDocket, ReviewReader {
         try await sqliteTransaction(on: database) { db in
             guard let row = try await MinisterialReviewRecord.find(brief.ticket, on: db),
                   row.publicationID == brief.publicationID, row.closedAt == nil, row.pending == nil,
-                  row.revision == brief.revision, row.attempts == brief.attempt, row.attempts > 0
+                  row.reserved(brief)
             else { return false }
             guard try await row.evidenceIsCurrent(on: db) else {
                 try await row.close(.superseded, at: now(), on: db)
@@ -143,8 +145,7 @@ struct FluentReviewDocket: ReviewDocket, ReviewReader {
                   row.publicationID == brief.publicationID, row.closedAt == nil, row.pending == nil else { return false }
             let exhausted = resolution == .failed && row.attempts == ReviewDecrees.maximumAttempts &&
                 brief.attempt == row.attempts + 1 && row.busyUntil <= time
-            guard exhausted || (row.attempts > 0 && row.attempts == brief.attempt && row.revision == brief.revision)
-            else { return false }
+            guard exhausted || row.reserved(brief) else { return false }
             // A new order on either file invalidates the comparison, even
             // when the proposed remedy only quotes the primary decree.
             let current = try await row.evidenceIsCurrent(on: db)

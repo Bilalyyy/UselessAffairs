@@ -25,10 +25,27 @@ final class MinisterialReviewRecord: Model, @unchecked Sendable {
             }
     }
 
+    func availableComparison(on db: any Database) async throws -> PublishedDecree? {
+        guard let relatedID, relatedID != publicationID,
+              let decree = try await FluentPublishedDecreeReader(database: db).publication(id: relatedID),
+              decree.content != nil else { return nil }
+        return decree
+    }
+
     // A refreshed comparison keeps its attempt budget but drops guidance
     // about passages that may no longer exist.
     func rejection(for comparison: RelatedReviewFile?) -> ReviewRejection? {
-        (comparison?.revision ?? 0) == (relatedRevision ?? 0) ? rejection : nil
+        matches(comparison) ? rejection : nil
+    }
+
+    private func matches(_ comparison: RelatedReviewFile?) -> Bool {
+        comparison?.publicationID == relatedID && (comparison?.revision ?? 0) == (relatedRevision ?? 0)
+    }
+
+    // Two workers may have prepared different comparisons for the same
+    // attempt. Only the brief that obtained the reservation can report back.
+    func reserved(_ brief: ReviewBrief) -> Bool {
+        attempts > 0 && attempts == brief.attempt && revision == brief.revision && matches(brief.related)
     }
 
     // Before the debit, check the proposed brief. From then on the stored
@@ -38,9 +55,13 @@ final class MinisterialReviewRecord: Model, @unchecked Sendable {
             try await CitizenFilingRecord.query(on: db)
                 .filter(\.$publicationID == id).filter(\.$answer != nil).count()
         }
-        if let brief, brief.related?.publicationID != relatedID { return false }
         guard try await answerCount(publicationID) == (brief?.revision ?? revision) else { return false }
-        guard let relatedID else { return true }
+        // A missing optional file can be omitted only in a newly prepared brief.
+        // Once charged, losing it invalidates even a primary-only citation.
+        let expectedID = if let brief { brief.related?.publicationID } else { relatedID }
+        let availableID = try await availableComparison(on: db)?.publicationID
+        guard availableID == expectedID else { return false }
+        guard let relatedID = availableID else { return true }
         let orders = try await Self.publishedOrders(for: relatedID, on: db)
         // A sealed legacy review only saw the original decree.
         let expected = brief?.related?.revision ?? relatedRevision ?? 0

@@ -146,7 +146,7 @@ struct WinningCaseTests {
             let row = ConsultationRecord()
             row.id = 41
             row.poll = try Consultation(
-                day: 41, options: [.init(id: 1, question: "Should clouds wear hats?")],
+                day: 41, options: [.init(id: 1, question: "May a puddle request an umbrella?")],
                 now: 90, duration: 0
             )
             row.signingKey = Data(repeating: 0, count: 32)

@@ -9,6 +9,42 @@ struct DailyCycleTests {
     private let day = 20_000
     private var start: TimeInterval { Double(day * 86_400 + 3_600) }
 
+    // Write invalid JSON content without weakening the production decoder.
+    private final class DamagedEdition: Model, @unchecked Sendable {
+        static let schema = TopicRecord.schema
+        @ID(custom: "day", generatedBy: .user) var id: Int?
+        @Field(key: "edition") var payload: String
+        init() {}
+    }
+
+    @Test func quarantinedEditionCannotBlockTheNextBallotOrEraseItsPrecedents() async throws {
+        try await withApp(configure: prepare) { app in
+            let policy = try ConsultationPolicy(schedule: .sessions)
+            let id = Sitting(at: start).id
+            let opening = cycle(app, at: start - 900, schedule: .sessions)
+            _ = try await opening(policy: policy)
+            let original = try #require(try await opening.ballots.latestPoll())
+            try await DamagedEdition.query(on: app.db).filter(\.$id == id).set(\.$payload, to: "{}").update()
+
+            let wake = cycle(app, at: start, schedule: .sessions)
+            #expect(try await wake(policy: policy).ballot == .opened(id + 1))
+            #expect(try await ConsultationSchedule.find(id, on: app.db)?.suspension == .invalidRecord)
+            #expect(try await wake.editions.foundingSeats(before: id + 1) == TopicEdition.ballotSize)
+            let history = try await wake.editions.history(before: id + 1)
+            #expect(history.map(\.topic.question) == original.options.map(\.question))
+            #expect(try await wake.editions.unseenStock(before: id + 1, history: history).entries.isEmpty)
+            #expect(try await wake.editions.nationalReserve(before: id + 1).entries.isEmpty)
+
+            for offset in [300, 900, 1200, 1500, 1800] {
+                let time = start + Double(offset)
+                _ = try await cycle(app, at: time, schedule: .sessions)(policy: policy)
+                try await FluentTopicArchive(database: app.db, now: { time }).maintain()
+            }
+            #expect(try await PublishedDecreeRecord.query(on: app.db).first()?.content?.day == id + 1)
+            #expect(try await DamagedEdition.find(id, on: app.db)?.payload == "{}")
+        }
+    }
+
     private struct Desk: EditorialDesk {
         var day = 20_000
         var qualifying = 8
@@ -852,6 +888,33 @@ extension DailyCycleTests {
         job.draft = try await Refiner().rewrite(job)
         #expect(try await store.advance(job, on: workDay, to: .drafted))
         return job
+    }
+
+    @Test func aRecallBetweenSittingsRetiresTheDraftWithoutPayingForComparison() async throws {
+        try await withApp(configure: prepare) { app in
+            let old = start - Double(NationalReserve.coolingDays * 86_400)
+            let oldPolicy = try ConsultationPolicy(duration: "60")
+            _ = try await cycle(app, at: old, qualifying: 3)(policy: oldPolicy)
+            _ = try await cycle(app, at: old + 60, qualifying: 3)(policy: oldPolicy)
+            let policy = try ConsultationPolicy(schedule: .sessions)
+            let slot = Sitting(at: start)
+            _ = try await cycle(app, at: start, qualifying: 3, schedule: .sessions)(policy: policy)
+            var drafting = cycle(app, at: start + 610, schedule: .sessions)
+            drafting.refine = refinements(drafting, in: app)
+            let job = try await saveDraft(in: drafting, on: slot.next.id)
+
+            let next = cycle(app, at: start + 900, qualifying: 1, schedule: .sessions)
+            _ = try await next(policy: policy)
+            let poll = try #require(try await next.ballots.latestPoll())
+            try #require(poll.options.contains { $0.admission == job.reference })
+            _ = try await cycle(app, at: start + 1200, schedule: .sessions)(policy: policy)
+            var late = cycle(app, at: start + 1500, schedule: .sessions)
+            late.refine = refinements(late, in: app)
+            #expect(try await !late(policy: policy).refinementFailed)
+            #expect(try await RefinementRecord.find(day, on: app.db)?.stage == .retained)
+            let journal = try await FluentTreasury(database: app.db).journal(for: "refinement-\(day)")
+            #expect(journal.reservations.count == 1)
+        }
     }
 
     @Test func savedDraftResumesAtComparisonAndRejectionPreservesTheOriginal() async throws {

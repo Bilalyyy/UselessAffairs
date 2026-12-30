@@ -74,31 +74,13 @@ struct FluentConsultations: ConsultationReader, BallotWriter, DailyBallots {
                 .filter(\.$id == day).first() { return existing.poll }
             guard let record = try await TopicRecord.find(day, on: db) else { throw ConsultationError.unavailable }
             let edition = record.edition
-            guard edition.day == day,
-                  let ids = edition.shortlist, !ids.isEmpty else { throw ConsultationError.unavailable }
+            guard edition.day == day else { throw ConsultationError.unavailable }
             // A manual opening or a frozen slate can precede the scheduled worker.
             let previous = try await ParticipationRecord.clearAfterClosure(at: timestamp, on: db)
             if let previous, previous.closes > timestamp || previous.day >= day {
                 throw ConsultationError.overlapping
             }
-            if let origins = edition.stockOrigins {
-                // Expiry limits new draws. An already frozen slate can cross
-                // midnight, but must still clear every intervening ballot.
-                guard let first = origins.map(\.day).min() else { throw ConsultationError.invalidSlate }
-                let polls = try await ConsultationRecord.query(on: db).field(\.$poll)
-                    .filter(\.$id >= first).filter(\.$id < day).all().map(\.poll)
-                guard edition.canOpenStockDraw(after: polls) else { throw ConsultationError.invalidSlate }
-            }
-            let options = try ids.map { id in
-                guard let topic = edition.topic(for: id) else { throw ConsultationError.invalidSlate }
-                if topic.ballotOnly == true {
-                    guard (try? topic.validate()) != nil, edition.screening(for: id) != nil else {
-                        throw ConsultationError.invalidSlate
-                    }
-                }
-                return BallotOption(id: id, question: topic.question, fictionalExhibit: topic.fictionalExhibit,
-                                    admission: edition.admissions?[id]?.route, foundingReference: topic.foundingReference)
-            }
+            let options = try await validatedOptions(for: edition, latest: previous, on: db)
             let deadline = try policy.deadline(at: timestamp, first: previous == nil)
             let row = ConsultationRecord()
             row.id = day
@@ -120,6 +102,30 @@ struct FluentConsultations: ConsultationReader, BallotWriter, DailyBallots {
             }
             return row.poll
         }
+    }
+
+    private func validatedOptions(for edition: TopicEdition, latest: Consultation?,
+                                  on db: any Database) async throws -> [BallotOption] {
+        var opening = try BallotOpening(edition)
+        // Usually the latest poll was already reviewed. A legacy or delayed
+        // selection can span many ballots, so bound each read under the lock.
+        if let latest, latest.day >= opening.firstDay {
+            try opening.check(latest)
+            var before = latest.day
+            let batchSize = 64
+            while before > opening.firstDay {
+                let rows = try await ConsultationRecord.query(on: db)
+                    .field(\.$id).field(\.$poll).filter(\.$id >= opening.firstDay).filter(\.$id < before)
+                    .sort(\.$id, .descending).limit(batchSize).all()
+                for row in rows {
+                    before = try row.requireID()
+                    guard row.poll.day == before else { throw ConsultationError.invalidSlate }
+                    try opening.check(row.poll)
+                }
+                if rows.count < batchSize { break }
+            }
+        }
+        return try opening.validatedOptions()
     }
 
     func read(day: Int?) async throws -> ConsultationSnapshot? {

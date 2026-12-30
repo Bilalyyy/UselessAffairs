@@ -26,7 +26,7 @@ extension FluentTopicStore {
             // A month of quarter-hour sittings exceeds SQLite's older bind limit.
             for offset in stride(from: 0, to: polls.count, by: 128) {
                 let batch = polls[offset...].prefix(128)
-                let records = try await TopicRecord.query(on: db)
+                let records = try await TopicRecord.reusable(on: db)
                     .field(\.$id).field(\.$edition).filter(\.$id ~~ batch.map(\.day)).all()
                 let editions = try Dictionary(uniqueKeysWithValues: records.map { (try $0.requireID(), $0.edition) })
                 register += batch.compactMap { poll in editions[poll.day].map { (poll, $0) } }
@@ -52,7 +52,7 @@ extension FluentTopicStore {
                 refinements[key] = record.stage == .adopted ? .adopted(record.job) : .unchanged
             }
             let firstDay = try await Self.inauguralDay(for: polls, on: db)
-            return NationalReserve(register, at: timestamp, firstDay: firstDay,
+            return NationalReserve(register, at: timestamp, firstDay: firstDay, ballots: polls,
                                    openDebates: openDebates, refinements: refinements, forEdition: day)
         }
     }

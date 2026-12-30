@@ -9,7 +9,7 @@ enum RefinementStage: String, Codable, Sendable {
     func allows(_ next: Self) -> Bool {
         switch (self, next) {
         case (.drafting, .drafted), (.drafting, .retained), (.drafted, .comparing),
-             (.comparing, .adopted), (.comparing, .retained): true
+             (.drafted, .retained), (.comparing, .adopted), (.comparing, .retained): true
         default: false
         }
     }
@@ -86,7 +86,9 @@ struct RefineReserve: Sendable {
         }
 
         try Task.checkCancellation()
-        guard let draft = job.draft, job.permits(draft, history: history) else { return nil }
+        guard let draft = job.draft, job.permits(draft, history: history) else {
+            return try await store.advance(job, on: day, to: .retained) ? .retained : nil
+        }
         guard try await store.advance(job, on: day, to: .comparing) else {
             return needsDraft ? .drafted : nil
         }

@@ -36,6 +36,9 @@ struct SelectDailyTopics: Sendable {
         var edition = try await store.load(day: day)
         guard edition.shortlist == nil else { return edition }
         let history = try await store.history(before: day)
+        if edition.revision == 0 {
+            edition.reviewedThrough = history.first?.day
+        }
         let policy = EditorialPolicy(day: day, history: history)
         if commission != nil, edition.revision == 0 {
             edition.foundingSeats = try await store.foundingSeats(before: day)

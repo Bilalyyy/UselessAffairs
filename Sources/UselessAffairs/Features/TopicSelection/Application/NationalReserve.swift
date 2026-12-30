@@ -93,7 +93,7 @@ struct NationalReserve: Sendable {
     }
 
     init(_ records: [(poll: Consultation, edition: TopicEdition)], at time: Double,
-         firstDay: Int? = nil, openDebates: [Int: String] = [:],
+         firstDay: Int? = nil, ballots: [Consultation]? = nil, openDebates: [Int: String] = [:],
          refinements: [AdmissionRoute: Refinement] = [:], forEdition: Int? = nil) {
         // Only the original two-choice launch ballot missed the appeals procedure.
         // These submissions never stood for election and occupy no reserve seats.
@@ -102,7 +102,8 @@ struct NationalReserve: Sendable {
         }?.edition
         // A second appearance consumes the recall even before the result is known.
         // Remove those entries before applying the cap so the next runners-up move up.
-        let recalled = Set(records.flatMap { $0.poll.options.compactMap(\.admission) })
+        // The public record survives quarantine of the private editorial file.
+        let recalled = Set((ballots ?? records.map(\.poll)).flatMap { $0.options.compactMap(\.admission) })
         let candidates = records.flatMap { poll, edition in
             Self.candidates(poll, edition: edition, at: time, openQuestion: openDebates[poll.day],
                             refinements: refinements)

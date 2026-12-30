@@ -66,6 +66,18 @@ struct FluentRefinementStore: RefinementStore {
         return try await older.first() == nil
     }
 
+    // Drafts expire at midnight. Check at most one day of ballots under
+    // the same write lock as the comparison debit, including the open poll.
+    private func wasRecalled(_ job: ReserveRefinement, on day: Int, in db: any Database) async throws -> Bool {
+        let workDay = Sitting.day(of: day)
+        let polls = try await ConsultationRecord.query(on: db).field(\.$poll)
+            .filter(\.$id <= day)
+            .group(.or) {
+                $0.filter(\.$id == workDay).filter(\.$id >= Sitting.firstEdition(on: workDay))
+            }.all()
+        return polls.contains { row in row.poll.options.contains { $0.admission == job.reference } }
+    }
+
     func advance(_ job: ReserveRefinement, on day: Int, to stage: RefinementStage) async throws -> Bool {
         try await sqliteTransaction(on: database) { db in
             let timestamp = now()
@@ -84,6 +96,11 @@ struct FluentRefinementStore: RefinementStore {
                 guard let existing, existing.origin == job.origin, existing.candidate == job.candidate,
                       existing.stage.allows(stage) else { return false }
                 record = existing
+            }
+            if stage == .comparing, try await wasRecalled(job, on: day, in: db) {
+                record.stage = .retained
+                try await record.update(on: db)
+                return false
             }
             if stage == .drafting || stage == .comparing {
                 let calls = stage == .drafting ? 2 : 1

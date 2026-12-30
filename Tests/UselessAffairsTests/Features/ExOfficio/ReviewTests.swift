@@ -389,6 +389,48 @@ extension ReviewTests {
         }
     }
 
+    @Test func missingOptionalComparisonAllowsAFreshPrimaryOnlyReview() async throws {
+        try await withApp(configure: prepare) { app in
+            let docket = try await bookWithComparison(app)
+            let original = try #require(try await docket.next())
+            try #require(original.related?.publicationID == 1)
+            let entry = try #require(try await PublishedDecreeRecord.find(1, on: app.db))
+            entry.content = nil
+            try await entry.update(on: app.db)
+
+            #expect(try await !docket.reserve(original))
+            let fresh = try #require(try await docket.next())
+            #expect(fresh.related == nil && fresh.attempt == 1)
+            try #require(try await docket.reserve(fresh))
+            let outcome = ReviewResolution.issued(try fresh.resolve(Self.consequence))
+            #expect(try await !docket.recordRejection(.unknownPassage, for: original))
+            #expect(try await !docket.finish(original, resolution: outcome))
+            #expect(try await docket.finish(fresh, resolution: outcome))
+            let row = try #require(try await MinisterialReviewRecord.find(original.ticket, on: app.db))
+            #expect(row.relatedID == nil && row.relatedRevision == nil && row.closedAt != nil)
+            #expect(try await docket.reviews(for: 2).count == 1)
+            #expect(try await TreasuryEntryRecord.query(on: app.db).count() == 1)
+        }
+    }
+
+    @Test func losingAComparisonAfterSealingPreventsPublication() async throws {
+        try await withApp(configure: prepare) { app in
+            let docket = try await bookWithComparison(app)
+            let brief = try #require(try await docket.next())
+            try #require(try await docket.reserve(brief))
+            let outcome = ReviewResolution.issued(try brief.resolve(Self.consequence))
+            try #require(try await docket.finish(brief, resolution: outcome, publishAt: hour + 3600))
+
+            let entry = try #require(try await PublishedDecreeRecord.find(1, on: app.db))
+            entry.content = nil
+            try await entry.update(on: app.db)
+            try await FluentSessionAgenda(database: app.db, now: { hour + 5400 }).releaseOrders()
+            #expect(try await MinisterialReviewRecord.find(brief.ticket, on: app.db)?.resolution == .superseded)
+            #expect(try await docket.reviews(for: 2).isEmpty)
+            #expect(try await TreasuryEntryRecord.query(on: app.db).count() == 1)
+        }
+    }
+
     @Test func anAmendedComparisonIsReloadedBeforeSpendingAndLinksToTheAppeal() async throws {
         try await withApp(configure: prepare) { app in
             let docket = try await bookWithComparison(app)

@@ -14,6 +14,8 @@ struct EvidenceReview: Codable, Sendable {
 struct TopicEdition: Codable, Sendable {
     // Stable edition number. Paris ballots use the date of their 09:00 deadline.
     let day: Int
+    // Last public ballot seen before selection began. Never advance on retry.
+    var reviewedThrough: Int?
     // Frozen at the first reservation. Absent in pre-commission journals.
     var foundingSeats: Int?
     // A reused prefix has already been reviewed in its origin edition.

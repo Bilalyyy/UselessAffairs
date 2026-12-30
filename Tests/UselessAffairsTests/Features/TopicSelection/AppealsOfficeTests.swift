@@ -104,6 +104,18 @@ struct AppealsOfficeTests {
         let register = records + [(second, next)]
         #expect(NationalReserve(register, at: 110).entries.isEmpty)
         #expect(NationalReserve(register, at: 160).entries.isEmpty)
+        // Quarantining the second private edition cannot restore its two recalls.
+        #expect(NationalReserve(records, at: 160, ballots: [poll, second]).entries.isEmpty)
+        var opening = try BallotOpening(next)
+        try opening.check(poll)
+        #expect(try opening.validatedOptions() == options)
+        // A differently worded recall still consumes the same candidacy.
+        let earlier = try Consultation(day: 7, options: [
+            BallotOption(id: 0, question: "May a scarf claim a winter allowance?", admission: options[0].admission)
+        ], now: 90, duration: 0)
+        #expect(throws: ConsultationError.invalidSlate) {
+            try opening.check(earlier)
+        }
     }
 
     @Test func appealMayRelaxOverallMeritButNeverSafetyOriginalityOrUselessness() {

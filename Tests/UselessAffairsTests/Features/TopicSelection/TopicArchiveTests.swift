@@ -104,6 +104,25 @@ struct TopicArchiveTests {
         return row.poll
     }
 
+    @Test func aLegacySelectionChecksForDuplicatesBeyondTheFirstBatch() async throws {
+        try await withApp(configure: configure) { app in
+            try await app.autoMigrate()
+            let first = 21_000
+            let last = first + 70
+            for day in first...last {
+                _ = try await recordBallot(edition(day), at: Double(day * 86_400), on: app.db)
+            }
+            var frozen = edition(last + 1)
+            frozen.topics[5] = edition(first).topics[5]
+            try await insert(frozen, on: app.db)
+            let ballots = FluentConsultations(database: app.db, now: { Double((last + 1) * 86_400) })
+            await #expect(throws: ConsultationError.invalidSlate) {
+                try await ballots.openToday(day: last + 1, policy: .init())
+            }
+            #expect(try await ballots.latestPoll()?.day == last)
+        }
+    }
+
     @Test func onlyTheInauguralPublicBallotKeepsItsAppealsUntilDayThirty() async throws {
         try await withApp(configure: configure) { app in
             try await app.autoMigrate()

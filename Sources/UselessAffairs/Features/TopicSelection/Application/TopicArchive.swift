@@ -62,6 +62,7 @@ extension TopicEdition {
         let retained = ids.compactMap { topic(for: $0) }
         guard retained.count == ids.count else { throw EditorialError.staleEdition }
         let spent = searchesUsed
+        reviewedThrough = nil
         topics = retained
         retainedIDs = ids == Array(topics.indices) ? nil : ids
         reviews = retainedReviews

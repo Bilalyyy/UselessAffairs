@@ -34,7 +34,7 @@ struct FluentTopicArchive: Sendable {
             let recent = try await FluentTopicStore.recentPolls(before: Int.max, at: time, on: db)
             let ids = recent.map(\.day)
             if !ids.isEmpty {
-                let active = try await TopicRecord.query(on: db).filter(\.$id ~~ ids)
+                let active = try await TopicRecord.reusable(on: db).filter(\.$id ~~ ids)
                     .group(.or) { $0.filter(\.$archiveStage == nil).filter(\.$archiveStage == .stock) }.all()
                 if !active.isEmpty {
                     let jobs = try await RefinementRecord.query(on: db).filter(\.$origin ~~ ids).all()
@@ -45,7 +45,7 @@ struct FluentTopicArchive: Sendable {
 
             // Include superseded selections between polls, even if they never
             // opened. Bound the backlog independently of the active window.
-            let query = TopicRecord.query(on: db)
+            let query = TopicRecord.reusable(on: db)
                 .filter(\.$id <= last).filter(\.$busyUntil <= time)
                 .group(.or) { $0.filter(\.$archiveStage == nil).filter(\.$archiveStage == .stock) }
             if !ids.isEmpty { query.filter(\.$id !~ ids) }

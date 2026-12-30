@@ -17,7 +17,7 @@ struct ConsultationTests {
 
     private func seed(_ db: any Database, day: Int = 21000, ids: [Int] = [2, 0, 1]) async throws {
         var edition = TopicEdition(day: day)
-        edition.topics = ["A <script>alert(1)</script>", "B", "C"].map {
+        edition.topics = ["A <script>alert(\(day))</script>", "B \(day)", "C \(day)"].map {
             Topic(question: $0, subject: "private subject", domain: "test", method: "test", angle: "test", query: "secret query")
         }
         edition.shortlist = ids
@@ -544,7 +544,7 @@ extension ConsultationTests {
             #expect(card.contains("View ballot"))
             #expect(!card.contains("2 valid ballots"))
             #expect(!card.contains("secret query"))
-            #expect(!card.contains(#"class="card-title">C<"#))
+            #expect(!card.contains(#"class="card-title">C 21001<"#))
             #expect(!report.body.string.contains("<script>"))
             #expect(report.body.string.contains("progress.css"))
             #expect(!report.body.string.contains("latest-case"))

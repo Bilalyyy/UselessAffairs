@@ -9,6 +9,17 @@ final class TopicRecord: Model, @unchecked Sendable {
     @Field(key: "busy_until") var busyUntil: Double
     @Field(key: "slate") var slate: [Topic]
     init() {}
+
+    // Exclude quarantined payloads before Fluent decodes them. Published
+    // ballots no longer have a schedule row and remain eligible for reuse.
+    static func reusable(on db: any Database) -> QueryBuilder<TopicRecord> {
+        query(on: db)
+            .join(ConsultationSchedule.self, on: \TopicRecord.$id == \ConsultationSchedule.$id, method: .left)
+            .group(.or) {
+                $0.filter(ConsultationSchedule.self, \.$suspension == nil)
+                    .filter(ConsultationSchedule.self, \.$suspension != .invalidRecord)
+            }
+    }
 }
 
 struct CreateTopicEditions: AsyncMigration {
@@ -39,14 +50,10 @@ struct FluentTopicStore: TopicStore {
 
     func foundingSeats(before day: Int) async throws -> Int {
         // A frozen shortlist alone must never advance the handover.
-        guard let previous = try await ConsultationRecord.query(on: database)
-            .field(\.$id).filter(\.$id < day).sort(\.$id, .descending).first() else {
-            return TopicEdition.ballotSize
-        }
-        guard let row = try await TopicRecord.find(previous.requireID(), on: database) else {
-            throw EditorialError.staleEdition
-        }
-        return row.edition.nextFoundingSeats
+        let previous = try await TopicRecord.reusable(on: database)
+            .join(ConsultationRecord.self, on: \TopicRecord.$id == \ConsultationRecord.$id)
+            .field(\.$edition).filter(\.$id < day).sort(\.$id, .descending).first()
+        return previous?.edition.nextFoundingSeats ?? TopicEdition.ballotSize
     }
 
     func history(before day: Int) async throws -> [ArchivedTopic] {

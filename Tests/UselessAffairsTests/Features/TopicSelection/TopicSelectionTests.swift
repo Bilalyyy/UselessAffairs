@@ -7,6 +7,26 @@ import VaporTesting
 struct TopicSelectionTests {
     private let day = 21000
 
+    @Test func aManualOpeningInvalidatesAConflictingFreshShortlist() async throws {
+        try await withApp(configure: configure) { app in
+            try await app.autoMigrate()
+            let policy = try ConsultationPolicy(duration: "60")
+            let first = try await SelectDailyTopics(store: store(app, day: day), desk: Desk())(day: day)
+            let second = try await SelectDailyTopics(store: store(app, day: day + 1), desk: Desk())(day: day + 1)
+            try #require(first.slate == second.slate)
+            let time = Double((day + 1) * 86_400 + 120)
+            let manual = FluentConsultations(database: app.db, now: { time })
+            _ = try await manual.open(day: day, policy: policy)
+            let scheduled = FluentConsultations(database: app.db, now: { time + 120 })
+            await #expect(throws: ConsultationError.invalidSlate) {
+                try await scheduled.openToday(day: day + 1, policy: policy)
+            }
+            #expect(try await scheduled.latestPoll()?.day == day)
+            #expect(try await ConsultationSchedule.find(day + 1, on: app.db) == nil)
+            #expect(try await TopicRecord.find(day + 1, on: app.db)?.slate.isEmpty == true)
+        }
+    }
+
     private actor Supplement {
         let result: Result<[Topic], ConnectorError>
         var first = true
