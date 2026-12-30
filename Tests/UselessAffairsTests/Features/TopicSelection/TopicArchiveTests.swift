@@ -26,8 +26,24 @@ struct TopicArchiveTests {
         row.id = value.day
         row.edition = value
         row.busyUntil = busyUntil
-        row.slate = value.slateForArchive
+        row.slate = value.slate
         try await row.create(on: db)
+    }
+
+    @Test func legacyProvisionalSlatesAreExcludedBeforeArchiveMaintenance() async throws {
+        try await withApp(configure: configure) { app in
+            try await app.autoMigrate()
+            let day = 21_000
+            let time = Double(day * 86_400)
+            let opened = edition(day)
+            _ = try await recordBallot(opened, at: time, on: app.db)
+            // Earlier versions filled the slate column before opening the poll.
+            try await insert(edition(day + 1), on: app.db)
+            let store = FluentTopicStore(database: app.db, now: { time })
+            let history = try await store.history(before: day + 2)
+            #expect(history.map(\.topic) == opened.slate)
+            #expect(try await TopicRecord.find(day + 1, on: app.db) != nil)
+        }
     }
 
     @Test func openingDropsRejectedTextWithoutChangingRankVotesOrTheWinningCase() async throws {

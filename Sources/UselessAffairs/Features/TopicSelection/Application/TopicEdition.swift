@@ -105,13 +105,4 @@ struct TopicEdition: Codable, Sendable {
     }
 
     var slate: [Topic] { (shortlist ?? []).compactMap { topic(for: $0) } }
-
-    var slateForArchive: [Topic] {
-        guard let shortlist, shortlist.count == Self.ballotSize else { return [] }
-        return shortlist.compactMap { id in
-            if stockOrigin(for: id) != nil { return nil }
-            if case .recall = admissions?[id]?.route { return nil }
-            return topic(for: id)
-        }
-    }
 }

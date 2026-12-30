@@ -258,7 +258,7 @@ Opening a ballot discards rejected proposals and their private assessments. The 
 
 The reserve ranks up to 20 matters from the preceding 30 edition dates. A matter becomes eligible for a second and final candidacy three days after its original ballot date. A winning matter may return only after a public ministerial abstention and an approved reformulation. The [admission rules](docs/ARCHITECTURE.md#appeals-and-the-national-reserve) preserve the research budget and separate permission to stand from evidence for a decree.
 
-This command only prepares a private slate. The daily cycle or the manual consultation command can open it.
+This command prepares a private slate. Its questions enter ballot history only when the daily cycle or the manual consultation command opens the consultation. Missing the opening window leaves the questions eligible for a later ballot.
 
 ## Open a consultation
 

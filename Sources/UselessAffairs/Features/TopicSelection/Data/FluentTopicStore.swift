@@ -53,7 +53,10 @@ struct FluentTopicStore: TopicStore {
         var before = day
         var result: [ArchivedTopic] = []
         while true {
+            // Older versions wrote provisional slates. Only a recorded consultation
+            // makes them precedents, even before archive maintenance catches up.
             let batch = try await TopicRecord.query(on: database)
+                .join(ConsultationRecord.self, on: \TopicRecord.$id == \ConsultationRecord.$id)
                 .field(\.$id).field(\.$slate).filter(\.$id < before)
                 .sort(\.$id, .descending).limit(64).all()
             for row in batch {
@@ -125,9 +128,9 @@ struct FluentTopicStore: TopicStore {
             var next = edition
             next.revision += 1
             row.edition = next
-            // A provisional recall or stock draw must not consume a candidacy if the
-            // edition never opens. Opening freezes the full archive atomically.
-            row.slate = next.slateForArchive
+            // The shortlist is resumable in the edition. Only opening the poll
+            // writes its questions to the ballot archive.
+            row.slate = []
             row.busyUntil = 0
             try await row.save(on: db)
             return next

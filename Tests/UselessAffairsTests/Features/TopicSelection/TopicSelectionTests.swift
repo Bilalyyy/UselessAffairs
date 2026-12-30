@@ -102,16 +102,49 @@ struct TopicSelectionTests {
         }
     }
 
+    @Test func aMissedSittingLeavesFreshQuestionsEligibleUntilAnActualOpening() async throws {
+        try await withApp(configure: configure) { app in
+            try await app.autoMigrate()
+            let start = Double(day * 86_400 + 3600)
+            let slot = Sitting(at: start).next
+            let policy = try ConsultationPolicy(schedule: .sessions)
+            let store = FluentTopicStore(database: app.db, now: { start }, schedule: .sessions)
+            let missed = try await SelectDailyTopics(store: store, desk: Desk(limit: 3))(day: slot.id)
+            #expect(missed.slate.count == 3)
+            #expect(try await store.load(day: slot.id).slate == missed.slate)
+            let record = try #require(try await TopicRecord.find(slot.id, on: app.db))
+            #expect(record.slate.isEmpty)
+
+            let next = FluentTopicStore(database: app.db, now: { slot.start }, schedule: .sessions)
+            let ballots = FluentConsultations(database: app.db, now: { slot.start })
+            await #expect(throws: EditorialError.staleEdition) {
+                try await ballots.openToday(day: slot.id, policy: policy)
+            }
+            #expect(try await next.history(before: slot.next.id).isEmpty)
+            let fresh = try await SelectDailyTopics(store: next, desk: Desk(limit: 3))(day: slot.next.id)
+            #expect(fresh.slate == missed.slate)
+            #expect(fresh.attempts == 2)
+            _ = try await ballots.openToday(day: slot.next.id, policy: policy)
+            let history = try await next.history(before: slot.next.id + 1)
+            #expect(history.map(\.topic) == missed.slate)
+            #expect(history.allSatisfy { $0.day == slot.next.id })
+            let budget = try #require(try await ResearchBudgetRecord.query(on: app.db).first()?.ledger)
+            #expect(budget.modelCallsToday == missed.attempts + fresh.attempts)
+        }
+    }
+
     @Test func readerCanVetoAParaphraseAndOneNewQuestionCanFillTheVacancy() async throws {
         try await withApp(configure: configure) { app in
             try await app.autoMigrate()
             let earlier = Topic(ballotQuestion: "Are umbrellas entitled to honorary recognition?")
-            let record = TopicRecord()
-            record.id = day - 1
-            record.edition = TopicEdition(day: day - 1)
-            record.slate = [earlier]
-            record.busyUntil = 0
-            try await record.create(on: app.db)
+            let previous = store(app, day: day - 1)
+            var edition = try await previous.reserve(TopicEdition(day: day - 1))
+            edition.topics = [earlier]
+            edition.reviews = [.ranked(0, .eligible, reason: "Admissible")]
+            edition.shortlist = [0]
+            _ = try await previous.save(edition)
+            let ballots = FluentConsultations(database: app.db, now: previous.now)
+            _ = try await ballots.openToday(day: day - 1, policy: .init(enabled: "false"))
 
             let extra = Topic(ballotQuestion: "May a lift decline a single flight of stairs?")
             let desk = Desk(limit: 3, supplement: Supplement(.success([extra])), previousDispute: earlier.question)
@@ -356,13 +389,19 @@ struct TopicSelectionTests {
             // Private assessments survive the cut without turning unseen questions into precedents.
             #expect(replay.topics.count == 8)
             #expect(replay.reviews.map(\.id).sorted() == Array(replay.topics.indices))
+            #expect(try await store.history(before: day + 1).isEmpty)
+            let ballots = FluentConsultations(database: app.db, now: store.now)
+            _ = try await ballots.openToday(day: day, policy: .init(duration: "60"))
             let history = try await store.history(before: day + 1)
             #expect(history.map(\.topic) == result.slate)
             let ledger = try await ResearchBudgetRecord.query(on: app.db).first()
             #expect(ledger?.ledger.modelCallsToday == 2)
             #expect(ledger?.ledger.searchesToday == 0)
-            let tomorrow = SelectDailyTopics(store: self.store(app, day: day + 1), desk: Desk())
-            let next = try await tomorrow(day: day + 1)
+            // Force a fresh review of the same batch after the unseen stock expires.
+            let later = day + UnseenStock.retentionDays + 1
+            let selectAgain = SelectDailyTopics(store: self.store(app, day: later), desk: Desk())
+            let next = try await selectAgain(day: later)
+            #expect(next.reviews.prefix(3).allSatisfy { $0.verdict == .duplicate })
             #expect(next.shortlist == [3, 4, 5])
         }
     }

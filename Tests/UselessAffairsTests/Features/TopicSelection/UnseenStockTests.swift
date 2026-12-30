@@ -66,7 +66,6 @@ struct UnseenStockTests {
         approved.seed(&next)
         #expect(next.isStockBallot)
         #expect(next.slate.first == draft)
-        #expect(next.slateForArchive.isEmpty)
         #expect(UnseenStock(editions: [original, next], history: [], decisions: [key: .adopted(job)]).entries.isEmpty)
         next.stockOrigins = [key, key, key]
         #expect(!next.isStockBallot)
@@ -124,6 +123,8 @@ struct UnseenStockTests {
                 let first = try await select(day: day, oneStep: true)
                 if day == 21_001 {
                     #expect(first.isStockBallot)
+                    let record = try #require(try await TopicRecord.find(day, on: app.db))
+                    #expect(record.slate.isEmpty)
                     continue // Missed the opening window.
                 }
                 if day == 21_002 {
