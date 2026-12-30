@@ -137,23 +137,27 @@ struct WinningCaseTests {
 
     @Test func migrationSchedulesExistingBallotsAndIsolatesMissingEditions() async throws {
         try await withApp(configure: prepare) { app in
-            let migration = CreateConsultationSchedule()
-            let publication = AddSittingPublication()
-            let suspension = AddCaseSuspension()
-            try await suspension.revert(on: app.db)
-            try await publication.revert(on: app.db)
-            try await migration.revert(on: app.db)
-            let row = ConsultationRecord()
-            row.id = 41
-            row.poll = try Consultation(
-                day: 41, options: [.init(id: 1, question: "May a puddle request an umbrella?")],
-                now: 90, duration: 0
-            )
-            row.signingKey = Data(repeating: 0, count: 32)
-            try await row.create(on: app.db)
-            try await migration.prepare(on: app.db)
-            try await publication.prepare(on: app.db)
-            try await suspension.prepare(on: app.db)
+            // Keep the drop and rebuild on one connection so another pooled
+            // SQLite connection cannot reuse the pre-rollback schema.
+            try await app.db.withConnection { db in
+                let migration = CreateConsultationSchedule()
+                let publication = AddSittingPublication()
+                let suspension = AddCaseSuspension()
+                try await suspension.revert(on: db)
+                try await publication.revert(on: db)
+                try await migration.revert(on: db)
+                let row = ConsultationRecord()
+                row.id = 41
+                row.poll = try Consultation(
+                    day: 41, options: [.init(id: 1, question: "May a puddle request an umbrella?")],
+                    now: 90, duration: 0
+                )
+                row.signingKey = Data(repeating: 0, count: 32)
+                try await row.create(on: db)
+                try await migration.prepare(on: db)
+                try await publication.prepare(on: db)
+                try await suspension.prepare(on: db)
+            }
             let entry = try await ConsultationSchedule.find(41, on: app.db)
             #expect(entry?.nextAttempt == 90)
             #expect(entry?.ready == nil)

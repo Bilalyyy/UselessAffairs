@@ -47,7 +47,6 @@ struct CreateConsultations: AsyncMigration {
 
 struct FluentConsultations: ConsultationReader, BallotWriter, DailyBallots {
     let database: any Database
-    var noticeTarget: NoticeTarget? = nil
     var now: @Sendable () -> TimeInterval = { Date().timeIntervalSince1970 }
 
     func latestPoll() async throws -> Consultation? {
@@ -93,9 +92,6 @@ struct FluentConsultations: ConsultationReader, BallotWriter, DailyBallots {
             try await record.update(on: db)
             try await ConsultationSchedule.enqueue(row.poll, on: db)
             if row.poll.isOpen(at: timestamp) {
-                try await FluentCommunicationOutbox.enqueue(
-                    .opening(day: day), until: deadline, target: noticeTarget, on: db
-                )
                 try await FluentTreasury(database: db).post(
                     .opening, for: Investigation.id(forConsultation: day), at: Date(timeIntervalSince1970: timestamp)
                 )

@@ -2,6 +2,7 @@ enum BudgetOperation: Sendable {
     case reconcile(SearchQuota)
     case editorialCall(day: Int)
     case refinement(day: Int)
+    case gazette(start: Int)
     case investigate(id: String, resource: TreasuryResource)
 }
 
@@ -24,6 +25,10 @@ extension ResearchBudget {
         case .refinement(let day):
             investigationID = "refinement-\(day)"
             phase = .refinement
+            resource = .deliberation
+        case .gazette(let start):
+            investigationID = "gazette-\(start)"
+            phase = .communications
             resource = .deliberation
         case .investigate(let id, let kind):
             investigationID = id

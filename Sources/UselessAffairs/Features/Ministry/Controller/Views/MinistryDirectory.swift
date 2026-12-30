@@ -120,7 +120,7 @@ struct MinistryDirectory: Encodable, Sendable {
         .init(
             title: "Office of Public Communications",
             designation: .init("Buffer · LinkedIn", "https://buffer.com/linkedin"),
-            duty: "Ensures that matters of no public interest receive the widest possible public attention. Prepares an official notice for each ballot and decree."
+            duty: "Ensures that matters of no public interest receive the widest possible public attention. Selects decrees for the Official Gazette and may, on occasion, spare the public."
         )
     ]
 

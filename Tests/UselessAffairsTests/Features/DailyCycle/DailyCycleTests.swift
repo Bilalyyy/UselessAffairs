@@ -124,7 +124,7 @@ struct DailyCycleTests {
     ) -> RunDailyCycle {
         let clock: @Sendable () -> TimeInterval = { time }
         let store = FluentTopicStore(database: app.db, now: clock, schedule: schedule)
-        let polls = FluentConsultations(database: app.db, noticeTarget: noticeTarget, now: clock)
+        let polls = FluentConsultations(database: app.db, now: clock)
         let queue = FluentWinningCaseQueue(database: app.db, noticeTarget: noticeTarget, now: clock)
         let cases = FluentInvestigationStore(database: app.db, now: clock)
         let worker = RunDueInvestigation(queue: queue, diagnostics: diagnostics) { item in
@@ -493,50 +493,40 @@ struct DailyCycleTests {
         }
     }
 
-    @Test func publicModeFollowsBothTheOpeningAndTheDecree() async throws {
+    @Test(arguments: [CommunicationMode.draft, .publish])
+    func onlyTheSelectedDecreeReachesBuffer(mode: CommunicationMode) async throws {
         try await withApp(configure: prepare) { app in
             let policy = try ConsultationPolicy(firstDuration: "60")
             let page = RecordingPage()
-            for time in [start, start + 60] {
-                _ = try await cycle(app, at: time, noticeTarget: .init(channel: page.channelID, mode: .publish))(policy: policy)
-                var office = await page.office(app, at: time)
-                office.mode = .publish
-                office.verifyRecord = { _, _ in }
-                #expect((try await office()).submitted == 1)
-                #expect((try await office()).submitted == 0)
-            }
-            let notices = await page.submissions
-            try #require(notices.count == 2)
-            #expect(notices[0].hasSuffix("/consultations/\(day)"))
-            #expect(notices[1].hasSuffix("/decrees/1"))
-            #expect(await page.drafts.isEmpty)
-        }
-    }
-
-    @Test func publicCommunicationsFollowCommittedEventsWithoutBuyingMoreResearch() async throws {
-        try await withApp(configure: prepare) { app in
-            let policy = try ConsultationPolicy(firstDuration: "60")
-            let page = RecordingPage()
-            _ = try await cycle(app, at: start)(policy: policy)
-            let opening = await page.office(app, at: start)
-            #expect((try await opening()).drafted == 1)
-            #expect((try await opening()).drafted == 0)
-            _ = try await cycle(app, at: start + 60)(policy: policy)
+            let target = NoticeTarget(channel: page.channelID, mode: mode)
+            _ = try await cycle(app, at: start, noticeTarget: target)(policy: policy)
+            #expect(try await CommunicationRecord.query(on: app.db).count() == 0)
+            _ = try await cycle(app, at: start + 60, noticeTarget: target)(policy: policy)
             let ledger = try #require(try await ResearchBudgetRecord.query(on: app.db).first()?.ledger)
-            let publication = await page.office(app, at: start + 61)
-            #expect((try await publication()).drafted == 1)
-            #expect((try await publication()).drafted == 0)
-            let drafts = await page.drafts
-            try #require(drafts.count == 2)
-            #expect(drafts[0].contains("/consultations/\(day)"))
-            #expect(drafts[1].contains("MUA-DEC-\(day)"))
-            #expect(drafts[1].contains("No further hour is granted."))
-            #expect(drafts[1].contains("/decrees/1"))
-            #expect(!drafts[1].contains("clock drift"))
-            let journal = try await FluentTreasury(database: app.db).journal(for: "consultation-\(day)")
-            #expect(drafts[1].contains(ministerialAmount(CaseExpenditure(journal).total)))
+            let time = start + 7 * 3600
+            var office = await page.office(app, at: time)
+            office.mode = mode
+            office.verifyRecord = { _, event in #expect(event == .decree(publicationID: 1)) }
+            // Creating a decree alone never permits dispatch.
+            _ = try await office()
+            #expect(await page.reads == 0)
+            let editor = RecordingEditor()
+            office.gazette = SelectGazette(schedule: .daily, store: FluentGazetteStore(database: app.db, now: { time })) {
+                editor
+            }
+            let report = try await office()
+            #expect(report.submitted == (mode == .publish ? 1 : 0))
+            #expect(report.drafted == (mode == .draft ? 1 : 0))
+            _ = try await office()
+            #expect(await editor.readings.count == 1)
+            let notices = await page.drafts + page.submissions
+            try #require(notices.count == 1)
+            #expect(notices[0].contains("OFFICIAL GAZETTE · MUA-DEC-\(day)"))
+            #expect(notices[0].contains("No further hour is granted."))
+            #expect(notices[0].hasSuffix("/decrees/1"))
+            #expect(!notices[0].contains("clock drift") && !notices[0].contains("M$"))
             let after = try #require(try await ResearchBudgetRecord.query(on: app.db).first()?.ledger)
-            #expect(after.modelCallsToday == ledger.modelCallsToday)
+            #expect(after.modelCallsToday == ledger.modelCallsToday + 1)
             #expect(after.searchesToday == ledger.searchesToday)
         }
     }
@@ -576,8 +566,7 @@ struct DailyCycleTests {
             _ = try await wake(policy: policy)
             #expect(try await ResearchBudgetRecord.query(on: app.db).first()?.ledger.modelCallsToday == before)
             #expect(try await PublishedDecreeRecord.query(on: app.db).count() == (qualifying == 3 ? 1 : 0))
-            let notices = try await FluentCommunicationOutbox(database: app.db).pending(at: start)
-            #expect(notices.map(\.event) == (qualifying == 3 ? [.decree(publicationID: 1)] : []))
+            #expect(try await CommunicationRecord.query(on: app.db).count() == 0)
             #expect(try await ConsultationSchedule.query(on: app.db).count() == 0)
         }
     }

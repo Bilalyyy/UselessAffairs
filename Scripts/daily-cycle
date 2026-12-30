@@ -20,10 +20,10 @@ fi
 # A cycle can commit a decree before a later step fails. Preserve its exit status.
 status=0
 "$binary" daily-cycle --openrouter "$1" || status=$?
-unset MUA_SPRITE_DISCOVERY MUA_TAVILY_DISCOVERY
+unset MUA_TAVILY_DISCOVERY
 if MUA_BUFFER_DISCOVERY=$(timeout 5 sprite-env connectors find api.buffer.com 2>/dev/null); then
     export MUA_BUFFER_DISCOVERY
-    "$binary" dispatch-communications || echo "Communications deferred. Check Buffer and the communications journal." >&2
+    "$binary" dispatch-communications --openrouter "$1" || echo "Communications deferred. Check Buffer and the communications journal." >&2
 else
     echo "Communications deferred. Buffer discovery unavailable." >&2
 fi

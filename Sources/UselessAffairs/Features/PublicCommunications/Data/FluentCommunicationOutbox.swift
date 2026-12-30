@@ -4,7 +4,7 @@ import Foundation
 final class CommunicationRecord: Model, @unchecked Sendable {
     static let schema = "public_communications"
 
-    enum State: String, Codable, Sendable { case pending, reserved, drafted, submitted, expired }
+    enum State: String, Codable, Sendable { case candidate, pending, reserved, drafted, submitted, expired }
 
     @ID(custom: "event_key", generatedBy: .user) var id: String?
     @Field(key: "event") var event: PressEvent
@@ -66,43 +66,53 @@ struct AddCommunicationDelivery: AsyncMigration {
 
 struct FluentCommunicationOutbox: CommunicationOutbox {
     let database: any Database
+    var schedule: GazetteSchedule = .daily
 
     // The producer owns the transaction. A rollback leaves no notice to dispatch.
-    static func enqueue(
-        _ event: PressEvent, until deadline: TimeInterval, target: NoticeTarget? = nil, on db: any Database
+    static func nominate(
+        publicationID: Int, issuedAt: Date, target: NoticeTarget, on db: any Database
     ) async throws {
+        let event = PressEvent.decree(publicationID: publicationID)
         let row = CommunicationRecord()
         row.id = event.key
         row.event = event
-        row.channel = target?.channel
-        row.deliveryMode = target?.mode
-        row.expiresAt = deadline
+        row.channel = target.channel
+        row.deliveryMode = target.mode
+        row.expiresAt = issuedAt.timeIntervalSince1970 + GazetteCandidate.lifetime
         row.nextCheck = 0
         row.failedChecks = 0
-        row.state = .pending
+        row.state = .candidate
         try await row.create(on: db)
     }
 
-    func pending(at time: TimeInterval) async throws -> [PendingNotice] {
+    func pending(at time: TimeInterval) async throws -> PendingNotice? {
         try await CommunicationRecord.query(on: database)
             .filter(\.$state == .pending).filter(\.$expiresAt <= time)
             .set(\.$state, to: .expired).update()
-        // One opening and one decree are normal. Keep each wake bounded after downtime.
-        return try await CommunicationRecord.query(on: database)
-            .filter(\.$state == .pending).filter(\.$expiresAt > time).filter(\.$nextCheck <= time)
-            .sort(\.$expiresAt, .ascending).limit(2).all()
-            .map(\.notice)
+        // Unselected candidates have no delivery receipt to preserve.
+        try await CommunicationRecord.query(on: database)
+            .filter(\.$state == .candidate).filter(\.$expiresAt <= time).delete()
+        return try await selectedNotice(at: time, on: database)?.notice
     }
 
-    func deferVerification(of events: [PressEvent], at time: TimeInterval) async throws {
+    // A retry must still belong to an enabled edition, even after a configuration change.
+    private func selectedNotice(at time: TimeInterval, on db: any Database) async throws -> CommunicationRecord? {
+        guard let window = schedule.window(at: time),
+              let edition = try await GazetteRecord.find(window.start, on: db),
+              edition.completed, let id = edition.publicationID else { return nil }
+        let event = PressEvent.decree(publicationID: id)
+        guard let row = try await CommunicationRecord.find(event.key, on: db),
+              row.state == .pending, row.event == event,
+              row.nextCheck <= time, time < row.expiresAt else { return nil }
+        return row
+    }
+
+    func deferVerification(of event: PressEvent, at time: TimeInterval) async throws {
         try await sqliteTransaction(on: database) { db in
-            for event in events {
-                guard let row = try await CommunicationRecord.find(event.key, on: db),
-                      row.state == .pending, row.nextCheck <= time else { continue }
-                row.nextCheck = time + PrepareCommunications.verificationDelay(after: row.failedChecks)
-                row.failedChecks += 1
-                try await row.update(on: db)
-            }
+            guard let row = try await selectedNotice(at: time, on: db), row.event == event else { return }
+            row.nextCheck = time + PrepareCommunications.verificationDelay(after: row.failedChecks)
+            row.failedChecks += 1
+            try await row.update(on: db)
         }
     }
 
@@ -110,9 +120,7 @@ struct FluentCommunicationOutbox: CommunicationOutbox {
         try await sqliteTransaction(on: database) { db in
             // A different wake may have deferred verification or claimed this
             // event while the page check was in flight.
-            guard let row = try await CommunicationRecord.find(event.key, on: db),
-                  row.state == .pending, row.event == event,
-                  row.nextCheck <= time, time < row.expiresAt else { return false }
+            guard let row = try await selectedNotice(at: time, on: db), row.event == event else { return false }
             // Recheck the grant in the same transaction that claims the notice.
             guard row.notice.deliveryMode(channel: channel, requested: mode) == mode else { return false }
             row.deliveryMode = mode

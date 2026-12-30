@@ -48,7 +48,7 @@ export MUA_BUFFER_CHANNEL_ID=test
 run
 [ "$(cat "$trace")" = "$core
 find api.buffer.com
-dispatch-communications api.buffer.com unset unset" ]
+dispatch-communications --openrouter model api.buffer.com openrouter unset" ]
 offline=yes run
 [ "$(cat "$trace")" = "$core
 find api.buffer.com" ]
@@ -57,4 +57,4 @@ unset offline
 status=0
 core_status=17 run || status=$?
 [ "$status" -eq 17 ]
-[ "$(tail -n 1 "$trace")" = "dispatch-communications api.buffer.com unset unset" ]
+[ "$(tail -n 1 "$trace")" = "dispatch-communications --openrouter model api.buffer.com openrouter unset" ]

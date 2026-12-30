@@ -118,7 +118,7 @@ func registerDailyCommands(
     app.asyncCommands.use(SelectTopicCommand(schedule: policy.schedule, makeSelection: makeSelection), as: "select-topic")
     app.asyncCommands.use(InvestigateDueCommand(worker: makeWorker), as: "investigate-due")
     app.asyncCommands.use(cycle, as: "daily-cycle")
-    registerCommunications(app, ballots: ballots, settings: communications)
+    registerCommunications(app, settings: communications)
 }
 
 struct CommunicationSettings: Sendable {
@@ -134,32 +134,36 @@ struct CommunicationSettings: Sendable {
     }
 }
 
-private func registerCommunications(
-    _ app: Application, ballots: any LatestBallotReader, settings: CommunicationSettings
-) {
-    let outbox = FluentCommunicationOutbox(database: app.db)
-    let register = ReadDecreeRegister(
-        reader: FluentPublishedDecreeReader(database: app.db), treasury: FluentTreasury(database: app.db)
-    )
-    let makeOffice: @Sendable (CommunicationMode) throws -> PrepareCommunications = {
-        [client = app.http.client.shared] mode in
+private func registerCommunications(_ app: Application, settings: CommunicationSettings) {
+    let register = FluentPublishedDecreeReader(database: app.db)
+    let store = FluentGazetteStore(database: app.db)
+    let makeOffice: @Sendable (CommunicationMode, String?) throws -> PrepareCommunications = {
+        [client = app.http.client.shared] mode, model in
         guard let channel = settings.channel,
               let discovery = Environment.get("MUA_BUFFER_DISCOVERY") else {
             throw CommunicationError.invalidConfiguration
         }
         let transport = SpriteTransport(client: client)
         let buffer = try BufferDestination(channelID: channel, discovery: discovery, transport: transport)
+        let schedule = try GazetteSchedule(setting: Environment.get("MUA_GAZETTE_DAILY_LIMIT"))
+        let outbox = FluentCommunicationOutbox(database: app.db, schedule: schedule)
+        let gazette = model.map { id in
+            SelectGazette(schedule: schedule, store: store) {
+                try OpenRouterGazetteEditor(model: id, gateway: ConnectorDiscovery.openRouter(), transport: transport)
+            }
+        }
         return PrepareCommunications(
-            outbox: outbox, destination: buffer, ballots: ballots, register: register, origin: settings.origin,
+            outbox: outbox, destination: buffer, register: register,
+            gazette: gazette, origin: settings.origin,
             mode: mode, verifyRecord: PublicRecordCheck(send: transport.send).verify
         )
     }
     // The original operator command stays draft-only, even in a publishing environment.
-    app.asyncCommands.use(CommunicationsCommand(help: "Save pending notices as Buffer drafts.") {
-        try makeOffice(.draft)
+    app.asyncCommands.use(CommunicationsCommand(help: "Save the Gazette as a Buffer draft.") { model in
+        try makeOffice(.draft, model)
     }, as: "draft-communications")
-    app.asyncCommands.use(CommunicationsCommand(help: "Deliver pending notices using the configured Buffer mode.") {
-        try makeOffice(CommunicationMode(setting: settings.mode, origin: settings.origin))
+    app.asyncCommands.use(CommunicationsCommand(help: "Dispatch the Gazette using the configured Buffer mode.") { model in
+        try makeOffice(CommunicationMode(setting: settings.mode, origin: settings.origin), model)
     }, as: "dispatch-communications")
 }
 

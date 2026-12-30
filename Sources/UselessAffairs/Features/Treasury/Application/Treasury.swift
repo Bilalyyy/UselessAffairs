@@ -1,7 +1,7 @@
 import Foundation
 
 enum ExpenditurePhase: String, Codable, Sendable {
-    case selection, investigation, refinement
+    case selection, investigation, refinement, communications
 }
 
 enum TreasuryResource: String, Codable, Sendable {

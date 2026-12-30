@@ -192,7 +192,7 @@ The Court of Administrative Appeals can affirm, vary or reverse the original rul
 
 At :45 the Office of Ministerial Consistency can [review its own record](docs/ARCHITECTURE.md#ex-officio-review). It checks decrees, appeal rulings and clarifications for incompatible instructions or unintended consequences. A corrective order appears alongside the original text with links to its supporting passages. If no action is warranted, no public entry is added. A new citizen order can bring the file back for review.
 
-Use a separate database for a trial and leave Buffer disconnected. Every ordinary ballot and decree creates a notice. Back up the database before switching schedules. Session identifiers sort after historical daily identifiers. To reverse a trial, restore the matching pre-trial database and configuration together.
+Use a separate database for a trial and leave Buffer disconnected. Back up the database before switching schedules. Session identifiers sort after historical daily identifiers. To reverse a trial, restore the matching pre-trial database and configuration together.
 
 ### Schedule on a Sprite
 
@@ -210,11 +210,13 @@ This example checks every five minutes. The vote closes at the stored deadline e
 
 ### Office of Public Communications
 
-The Office prepares English notices for a single LinkedIn Page. It defaults to drafts. Review drafts in Buffer, including the closing time, before sharing them. The Office leaves existing Buffer drafts untouched, even after a vote closes.
+The Office selects one decree for the **Official Gazette** on LinkedIn. It may decline to issue an edition. Each post reproduces the public question and the ruling, with a permanent link when configured. Ballots, appeals, clarifications and financial statements do not generate posts.
 
-1. Apply the migrations. New ballots and decrees record their notices in SQLite. The migration does not import older records.
+The first eligible wake from 08:00 to 16:00 UTC can prepare the daily edition. Set `MUA_GAZETTE_DAILY_LIMIT=2` to allow a second, distinct selection from 16:00 to midnight UTC. The default is `1`. Missed windows expire. Each edition uses at most one free OpenRouter call and no searches. The worker considers up to 12 recent rulings from the previous 24 hours.
+
+1. Apply the migrations. `CreateGazetteEditions` expires pending notices from the old per-event schedule. Existing Buffer posts, drafts and delivery receipts remain untouched. Only new rulings recorded with a configured channel enter selection.
 2. Configure a Fly Custom API connector for `https://api.buffer.com` using Bearer authentication, restricted to the intended Sprite. Keep the Buffer credential in Fly. The worker needs permission to read the selected channel and create posts. Buffer’s write permission also allows publishing, so restrict access to the connector.
-3. Set `MUA_BUFFER_CHANNEL_ID` in the **automation** environment to the Buffer channel ID of the intended LinkedIn Page. Use the Buffer ID, not the LinkedIn company number. Leaving it unset disables delivery. The worker never selects a channel by name or list position.
+3. Set `MUA_BUFFER_CHANNEL_ID` in the **automation** environment to the Buffer channel ID of the intended LinkedIn Page. Use the Buffer ID, not the LinkedIn company number. Leaving it unset disables selection and delivery. The worker never selects a channel by name or list position.
 4. Optionally pass `PUBLIC_SITE_ORIGIN` to the same automation for permanent links. Settings on the HTTP service are separate. Omit the origin while the site is private.
 
 Set `MUA_BUFFER_MODE` on the automation. Changes apply on the next invocation without rebuilding. An invocation already running keeps its original settings.
@@ -227,13 +229,14 @@ Set `MUA_BUFFER_MODE` on the automation. Changes apply on the next invocation wi
 
 An event created with a channel can only go to that page, even as a draft. A channel mismatch defers delivery. Earlier draft-only notices remain draft-only. The worker checks the linked record without credentials before submission. If the page is private, redirects or lacks the matching canonical URL, the worker defers the notice until a later check or expiry. Switching back to `draft` cannot recall a submission already accepted by Buffer.
 
-`Scripts/daily-cycle` runs `dispatch-communications` after the main command. For a manual draft-only run inside the Sprite, use the commands below. Even in public mode this creates real [Buffer drafts](https://developers.buffer.com/examples/create-draft-post.html) for pending, unexpired events.
+`Scripts/daily-cycle` runs `dispatch-communications --openrouter "$MUA_MODEL"` after the main command. To prepare a [Buffer draft](https://developers.buffer.com/examples/create-draft-post.html) manually inside the Sprite, use the same free model and automation settings. This counts toward the same edition limit, even when automatic delivery is set to publish. Omit `--openrouter` to retry an existing selection only.
 
 ```sh
 export MUA_BUFFER_CHANNEL_ID="${MUA_BUFFER_CHANNEL_ID:?Set the Buffer channel ID first}"
 MUA_BUFFER_DISCOVERY=$(sprite-env connectors find api.buffer.com)
-export MUA_BUFFER_DISCOVERY
-VAPOR_ENV=production ./UselessAffairs draft-communications
+MUA_SPRITE_DISCOVERY=$(sprite-env connectors find openrouter)
+export MUA_BUFFER_DISCOVERY MUA_SPRITE_DISCOVERY
+VAPOR_ENV=production ./UselessAffairs draft-communications --openrouter "$MUA_MODEL"
 ```
 
 Check the private `public_communications` ledger if the process stops during delivery. A `submitted` event was accepted for publication by Buffer. Check final delivery in Buffer. An unconfirmed `reserved` event may already have a draft or public post in Buffer. Compare the consultation or decree reference in Buffer before taking any manual action. The worker will not resend it.

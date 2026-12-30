@@ -1,12 +1,15 @@
 import Vapor
 
 struct CommunicationsCommand: AsyncCommand {
-    struct Signature: CommandSignature {}
+    struct Signature: CommandSignature {
+        @Option(name: "openrouter", help: "Free editor model. Omit to deliver an existing selection only.")
+        var model: String?
+    }
     let help: String
-    let makeOffice: @Sendable () throws -> PrepareCommunications
+    let makeOffice: @Sendable (String?) throws -> PrepareCommunications
 
     func run(using context: CommandContext, signature: Signature) async throws {
-        let office = try makeOffice()
+        let office = try makeOffice(signature.model)
         let report = try await office()
         context.console.info("Communications drafted: \(report.drafted).")
         if report.submitted > 0 {
