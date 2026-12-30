@@ -427,6 +427,8 @@ struct ConsultationTests {
             #expect(waiting.contains(#"data-at="\#(Int(SittingClock(day).publication))""#))
             #expect(waiting.contains(#"data-label=""#))
             #expect(waiting.contains("case-minute"))
+            #expect(waiting.contains(#"data-record="File referred to the Directorate of Investigations""#))
+            #expect(!waiting.contains("Examination concluded"))
             #expect(!waiting.contains("Read decree"))
             let decree = PublishedDecreeRecord()
             decree.reference = PublishedDecree.reference(for: day)
@@ -434,6 +436,9 @@ struct ConsultationTests {
             try await decree.create(on: app.db)
             let done = try await client.sendRequest(.GET, path).body.string
             #expect(done.contains(#"aria-current="step">Decree</li>"#))
+            #expect(done.contains(#"data-record="Examination concluded by the Directorate of Investigations""#))
+            #expect(done.contains(#"data-record="Matter selected for examination">Selection</li>"#))
+            #expect(done.contains(#"data-record="File referred to the Directorate of Investigations">Referral</li>"#))
             #expect(done.contains("Read decree"))
             #expect(!done.contains("case-clock") && !done.contains("data-pending"))
         }

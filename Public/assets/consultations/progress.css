@@ -14,6 +14,7 @@
 .case-status a, .case-clock { margin-inline-start: auto; font-weight: 600; }
 .case-clock { color: #73501e; font-size: .9rem; font-variant-numeric: tabular-nums; }
 .case-clock[data-elapsed] { color: var(--deadline-colour); }
+.case-progress[data-replaying] :is(.case-clock, .case-minute) { visibility: hidden; }
 .case-track {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -35,7 +36,26 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .case-minute span { transition: opacity .35s ease, visibility .35s; }
-  .case-progress[data-pending] .case-track [aria-current] { position: relative; }
+  /* On entry, trace the record without moving the current step. Live updates
+     highlight just the milestone being shown by the register. */
+  .case-track li {
+    position: relative;
+    --step-time: 1.5s;
+    --step-delay: 0s;
+  }
+  .case-progress:not([data-live]) .case-track li:nth-child(2) { --step-delay: var(--step-time); }
+  .case-progress:not([data-live]) .case-track li:nth-child(3) { --step-delay: calc(2 * var(--step-time)); }
+  .case-progress:not([data-live]) .case-track li:nth-child(4) { --step-delay: calc(3 * var(--step-time)); }
+  .case-progress:not([data-suspended]) .case-track li[aria-current]::after,
+  .case-progress:not([data-live], [data-suspended]) .case-track li[data-record]::after {
+    content: "";
+    position: absolute;
+    inset: -.32rem 0 auto;
+    height: .32rem;
+    background: linear-gradient(100deg, #987337, #dfbc77 80%, #987337);
+    transform-origin: left;
+    animation: case-trace var(--step-time) ease-in-out var(--step-delay) both;
+  }
   .case-progress[data-pending] .case-track [aria-current]::before {
     content: "";
     position: absolute;
@@ -43,15 +63,18 @@
     height: .32rem;
     background: linear-gradient(105deg, transparent 35%, #ffedba99 50%, transparent 65%) no-repeat;
     background-size: 50% 100%;
-    animation: case-glint 5s ease-in-out infinite;
+    animation: case-glint 5s ease-in-out var(--step-delay) infinite;
   }
-  .case-progress[data-advanced] .case-track { animation: case-advance .4s ease-out; }
+}
+@keyframes case-trace {
+  0% { transform: scaleX(0); opacity: 1; }
+  50%, 72% { transform: scaleX(1); opacity: 1; }
+  100% { transform: scaleX(1); opacity: 0; }
 }
 @keyframes case-glint {
   0%, 62% { background-position: -100% 0; }
   100% { background-position: 200% 0; }
 }
-@keyframes case-advance { from { opacity: .62; } to { opacity: 1; } }
 @media (max-width: 32rem) {
   .case-track { gap: .2rem; font-size: clamp(.75rem, 3.5vw, .8rem); }
   .case-status { display: grid; }
@@ -59,6 +82,11 @@
 }
 @media (width < 20rem) {
   .case-progress[data-pending] .case-track [aria-current]::before { content: none; }
+  .case-progress:not([data-suspended]) .case-track li::after {
+    inset: 0 auto 0 -.32rem;
+    width: .32rem;
+    height: auto;
+  }
   .case-track { display: flex; flex-direction: column; }
   .case-track li { border-width: 0 0 0 .32rem; padding: .15rem 0 .15rem .65rem; }
 }

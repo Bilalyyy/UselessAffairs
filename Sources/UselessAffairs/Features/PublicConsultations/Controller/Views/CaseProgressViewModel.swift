@@ -8,11 +8,23 @@ struct CaseProgressViewModel: Encodable {
         case referral = "Referral"
         case inquiry = "Inquiry"
         case decree = "Decree"
+
+        // A refresh can skip a milestone. Only attest to the handoff or
+        // examination itself, never to a particular tool call or outcome.
+        var record: String? {
+            switch self {
+            case .selection: "Matter selected for examination"
+            case .referral: "File referred to the Directorate of Investigations"
+            case .inquiry: "Examination concluded by the Directorate of Investigations"
+            case .decree: nil
+            }
+        }
     }
 
     struct Step: Encodable {
         let label: String
         let current: Bool
+        let record: String?
     }
 
     struct Timing: Encodable {
@@ -92,7 +104,10 @@ struct CaseProgressViewModel: Encodable {
             timing = nil
             notes = []
         }
-        steps = Milestone.allCases.map { Step(label: $0.rawValue, current: $0 == milestone) }
+        let confirmed = Milestone.allCases.prefix { $0 != milestone }
+        steps = Milestone.allCases.map {
+            Step(label: $0.rawValue, current: $0 == milestone, record: confirmed.contains($0) ? $0.record : nil)
+        }
         if case .suspended = state { suspended = true } else { suspended = false }
         pending = milestone != .decree && !suspended
         if case .published(let id) = state {

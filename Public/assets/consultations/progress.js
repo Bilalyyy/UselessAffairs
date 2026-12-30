@@ -6,6 +6,10 @@
 
   const interval = 60_000;
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const current = '.case-track li[aria-current="step"]';
+  const minimumStepTime = 9_000;
+  let stepTimer, finishReplay;
+  let holdUntil = performance.now() + minimumStepTime;
   let serverHTML = card.innerHTML;
   let delay = interval;
   let fetching = false;
@@ -13,6 +17,53 @@
   let deadline;
   let clock;
   let noteIndex = 0;
+
+  // The server supplies completed milestones, not a stream of transient
+  // messages. A newer snapshot continues from the step actually on screen.
+  function present(next) {
+    window.clearTimeout(stepTimer);
+    const steps = [...next.querySelectorAll(".case-track li")];
+    const target = steps.indexOf(next.querySelector(current));
+    const message = next.querySelector('.case-status [role="status"]');
+    const official = message.textContent;
+    let index = [...card.querySelectorAll(".case-track li")].indexOf(card.querySelector(current));
+    next.setAttribute("data-live", "");
+
+    function show(position) {
+      next.querySelector(current).removeAttribute("aria-current");
+      steps[position].setAttribute("aria-current", "step");
+      message.textContent = position === target ? official : steps[position].dataset.record;
+      next.toggleAttribute("data-replaying", position < target);
+    }
+
+    function finish() {
+      window.clearTimeout(stepTimer);
+      finishReplay = undefined;
+      show(target);
+      if (!next.hasAttribute("data-pending")) stopWatching();
+    }
+
+    function advance() {
+      const now = performance.now();
+      if (document.hidden || reducedMotion.matches || next.hasAttribute("data-suspended") ||
+          index < 0 || index >= target) return finish();
+      if (now >= holdUntil) {
+        index += 1;
+        holdUntil = now + minimumStepTime;
+      }
+
+      // Never invent an intermediate status if an older server omits its record.
+      if (index === target || !steps[index].dataset.record) return finish();
+      show(index);
+      finishReplay = finish;
+      stepTimer = window.setTimeout(advance, holdUntil - now);
+    }
+
+    // The decree link is available immediately, even during a catch-up.
+    advance();
+    card.replaceWith(next);
+    card = next;
+  }
 
   function rotate() {
     window.clearTimeout(noteTimer);
@@ -56,7 +107,7 @@
 
   function schedule(wait) {
     window.clearTimeout(timer);
-    if (document.hidden || fetching) return;
+    if (document.hidden || fetching || !card.hasAttribute("data-pending")) return;
     if (wait > 0 && deadline !== undefined) {
       const remaining = deadline - performance.now();
       // Check just after the scheduled wake. Allow a short grace period for
@@ -80,30 +131,21 @@
       if (!response.ok) throw new Error("Progress unavailable");
       const fragment = new DOMParser().parseFromString(await response.text(), "text/html");
       const next = fragment.querySelector(".case-progress[data-case-day]");
-      const current = '[aria-current="step"]';
       if (next?.dataset.caseDay !== day || !next.querySelector(current) ||
+          !next.querySelector('.case-status [role="status"]') ||
           (!next.hasAttribute("data-pending") && !next.hasAttribute("data-suspended") && !next.querySelector(".case-status a"))) {
         throw new Error("Unexpected case");
       }
       // Compare server markup before local timers and note rotation modify it.
       if (serverHTML !== next.innerHTML) {
-        serverHTML = next.innerHTML;
-        if (card.querySelector(current)?.textContent !== next.querySelector(current).textContent) {
-          next.setAttribute("data-advanced", "");
-        }
-        card.replaceWith(next);
-        card = next;
+        const markup = next.innerHTML;
+        present(next);
+        serverHTML = markup;
         noteIndex = 0;
         rotate();
       }
       syncClock(next.dataset.caseNow);
-      if (!card.hasAttribute("data-pending")) {
-        document.removeEventListener("visibilitychange", visibilityChanged);
-        window.removeEventListener("pageshow", restored);
-        window.removeEventListener("online", reconnected);
-        reducedMotion.removeEventListener("change", rotate);
-        return;
-      }
+      if (!card.hasAttribute("data-pending")) return;
       delay = interval;
     } catch {
       // Preserve the last confirmed milestone through a cold start or network failure.
@@ -117,15 +159,27 @@
   function visibilityChanged() {
     window.clearTimeout(tickTimer);
     updateClock();
-    rotate();
+    motionChanged();
     schedule(0);
+  }
+  function motionChanged() {
+    if (document.hidden || reducedMotion.matches) finishReplay?.();
+    rotate();
+  }
+  // Publication stops polling immediately. Keep observing visibility and
+  // motion preferences until the last confirmed milestone is on screen.
+  function stopWatching() {
+    document.removeEventListener("visibilitychange", visibilityChanged);
+    window.removeEventListener("pageshow", restored);
+    window.removeEventListener("online", reconnected);
+    reducedMotion.removeEventListener("change", motionChanged);
   }
   function restored(event) { if (event.persisted) visibilityChanged(); }
   function reconnected() { schedule(0); }
   document.addEventListener("visibilitychange", visibilityChanged);
   window.addEventListener("pageshow", restored);
   window.addEventListener("online", reconnected);
-  reducedMotion.addEventListener("change", rotate);
+  reducedMotion.addEventListener("change", motionChanged);
   rotate();
   syncClock(card.dataset.caseNow);
   schedule(delay);

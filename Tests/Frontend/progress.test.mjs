@@ -26,6 +26,16 @@ function openCard(initial, ...replies) {
       day: input === "suspended" ? "42" : input, suspended: input === "suspended", published: input === "42",
     };
     const { day = "42", published, suspended, sealed, elapsed, at, serverTime = 100 } = options;
+    const current = published ? "Decree" : options.current ?? "Inquiry";
+    const labels = ["Selection", "Referral", "Inquiry", "Decree"];
+    const message = { textContent: published ? "Decree published" : "Official notice" };
+    const steps = labels.map((textContent, index) => ({
+      textContent,
+      dataset: options.legacy || index >= labels.indexOf(current) ? {} : { record: textContent + " recorded" },
+      "aria-current": textContent === current ? "step" : undefined,
+      setAttribute(name, value) { this[name] = value; },
+      removeAttribute(name) { delete this[name]; },
+    }));
     const label = elapsed ? "Administrative delay" : sealed ? "Scheduled publication in" : "Next review in";
     const clock = at === undefined ? null : {
       dataset: { at, label }, hidden: true,
@@ -36,22 +46,25 @@ function openCard(initial, ...replies) {
     }));
     return {
       dataset: { caseDay: day, caseNow: serverTime },
-      innerHTML: JSON.stringify({ day, published, suspended, sealed, elapsed, at }),
-      published: !!published, suspended: !!suspended, notes, clock,
+      innerHTML: JSON.stringify({ day, published, suspended, sealed, elapsed, at, current }),
+      published: !!published, suspended: !!suspended, notes, clock, steps, message,
       hasAttribute(name) {
         if (name === "data-suspended") return suspended;
         if (name === "data-sealed") return sealed;
         return name === "data-pending" && !published && !suspended;
       },
       setAttribute(name, value) { this[name] = value; },
+      toggleAttribute(name, value) { this[name] = value; },
       querySelectorAll(selector) {
+        if (selector === ".case-track li") return steps;
         assert.equal(selector, ".case-minute span");
         return notes;
       },
       querySelector(selector) {
         if (selector === ".case-status a") return published;
         if (selector === ".case-clock") return clock;
-        if (selector === '[aria-current="step"]') return { textContent: published ? "Decree" : "Inquiry" };
+        if (selector === '.case-status [role="status"]') return message;
+        if (selector === '.case-track li[aria-current="step"]') return steps.find(step => step["aria-current"]);
       },
       replaceWith(other) { card = other; },
     };
@@ -89,6 +102,8 @@ function openCard(initial, ...replies) {
     calls, timers,
     get card() { return card; },
     get wait() { return timers.get(task("refresh")); },
+    get current() { return card.steps.filter(s => s["aria-current"]).map(s => s.textContent); },
+    get stepWait() { return timers.get(task("advance")); },
     get published() { return card.published; },
     get suspended() { return card.suspended; },
     async tick(name = "refresh") {
@@ -101,6 +116,7 @@ function openCard(initial, ...replies) {
     restore() { listeners.get("pageshow")?.({ persisted: true }); },
     reconnect() { listeners.get("online")?.(); },
     hide(hidden) { document.hidden = hidden; visibility?.(); },
+    reduceMotion() { motion.matches = true; motion.change?.(); },
   };
 }
 
@@ -159,10 +175,103 @@ test("a sealed decree checks at the deadline and retries until the register conf
   assert.equal(page.card.clock.textContent, "Administrative delay 00:06");
   await page.tick();
   assert.equal(page.published, true);
-  assert.equal(page.card["data-advanced"], "");
+  assert.deepEqual(page.current, ["Inquiry"]);
+  assert.equal(page.stepWait, 1000);
+  page.advance(1000);
+  await page.tick("advance");
+  assert.deepEqual(page.current, ["Decree"]);
   assert.equal(page.timers.size, 0);
   page.restore();
   assert.equal(page.wait, undefined);
+});
+
+test("an open page visits confirmed milestones in order while the decree link is already available", async () => {
+  const page = openCard({ current: "Selection" }, "42");
+  page.advance(60_000);
+  await page.tick();
+  assert.equal(page.published, true);
+  assert.equal(page.wait, undefined);
+  assert.deepEqual(page.current, ["Referral"]);
+  assert.equal(page.card.message.textContent, "Referral recorded");
+  assert.equal(page.stepWait, 9_000);
+  page.advance(9_000);
+  await page.tick("advance");
+  assert.deepEqual(page.current, ["Inquiry"]);
+  assert.equal(page.card.message.textContent, "Inquiry recorded");
+  assert.equal(page.stepWait, 9_000);
+  page.advance(9_000);
+  await page.tick("advance");
+  assert.deepEqual(page.current, ["Decree"]);
+  assert.equal(page.card.message.textContent, "Decree published");
+  assert.equal(page.card["data-replaying"], false);
+  assert.equal(page.calls.length, 1);
+  assert.equal(page.timers.size, 0);
+});
+
+test("another snapshot continues the visible step for its remaining time", async () => {
+  const page = openCard({ current: "Selection" }, { current: "Inquiry" }, "42");
+  page.advance(500);
+  page.reconnect();
+  await page.tick();
+  assert.deepEqual(page.current, ["Selection"]);
+  assert.equal(page.stepWait, 8_500);
+  page.advance(8_500);
+  await page.tick("advance");
+  assert.deepEqual(page.current, ["Referral"]);
+  page.advance(800);
+  page.reconnect();
+  await page.tick();
+  assert.deepEqual(page.current, ["Referral"]);
+  assert.equal(page.stepWait, 8_200);
+  page.advance(8_200);
+  await page.tick("advance");
+  assert.deepEqual(page.current, ["Inquiry"]);
+  page.advance(9_000);
+  await page.tick("advance");
+  assert.deepEqual(page.current, ["Decree"]);
+  assert.equal(page.timers.size, 0);
+});
+
+test("hiding the page or reducing motion finishes a published replay without restarting polling", async () => {
+  for (const interrupt of [page => page.hide(true), page => page.reduceMotion()]) {
+    const page = openCard({ current: "Selection" }, "42");
+    page.advance(60_000);
+    await page.tick();
+    assert.deepEqual(page.current, ["Referral"]);
+    page.reconnect();
+    assert.equal(page.wait, undefined);
+    interrupt(page);
+    assert.deepEqual(page.current, ["Decree"]);
+    assert.equal(page.card.message.textContent, "Decree published");
+    assert.equal(page.card["data-replaying"], false);
+    page.hide(false);
+    page.restore();
+    assert.equal(page.timers.size, 0);
+    assert.equal(page.calls.length, 1);
+  }
+});
+
+test("direct entry, reduced motion and missing records never replay a case", async () => {
+  const published = openCard({ published: true });
+  assert.deepEqual(published.current, ["Decree"]);
+  assert.equal(published.timers.size, 0);
+  for (const legacy of [true, false]) {
+    const page = openCard({ current: "Selection", reduce: !legacy }, { published: true, legacy });
+    await page.tick();
+    assert.deepEqual(page.current, ["Decree"]);
+    assert.equal(page.timers.size, 0);
+  }
+});
+
+test("suspension takes immediate precedence over the visible sequence", async () => {
+  const page = openCard({ current: "Selection" }, { current: "Inquiry" }, "suspended");
+  page.advance(60_000);
+  await page.tick();
+  assert.deepEqual(page.current, ["Referral"]);
+  await page.tick();
+  assert.deepEqual(page.current, ["Inquiry"]);
+  assert.equal(page.suspended, true);
+  assert.equal(page.timers.size, 0);
 });
 
 test("unchanged fragments keep rotating the same notes without fetching on each tick", async () => {

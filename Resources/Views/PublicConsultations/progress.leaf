@@ -11,7 +11,7 @@
   </p>
   <ol class="case-track" aria-label="Case progress">
     #for(step in proceedings.steps):
-      <li#if(step.current): aria-current="step"#endif>#(step.label)</li>
+      <li#if(step.record): data-record="#(step.record)"#endif#if(step.current): aria-current="step"#endif>#(step.label)</li>
     #endfor
   </ol>
   #if(count(proceedings.notes) > 0):
