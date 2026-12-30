@@ -11,9 +11,11 @@ final class MinisterialReviewRecord: Model, @unchecked Sendable {
     @Field(key: "busy_until") var busyUntil: Double
     @OptionalField(key: "closed_at") var closedAt: Double?
     @OptionalField(key: "resolution") var resolution: ReviewResolution?
+    @OptionalField(key: "rejection") var rejection: ReviewRejection?
     init() {}
 
     func close(_ result: ReviewResolution, at time: TimeInterval, on db: any Database) async throws {
+        rejection = nil
         resolution = result
         closedAt = time
         busyUntil = 0
@@ -38,5 +40,15 @@ struct CreateMinisterialReviews: AsyncMigration {
 
     func revert(on database: any Database) async throws {
         try await database.schema(MinisterialReviewRecord.schema).delete()
+    }
+}
+
+struct AddReviewRejection: AsyncMigration {
+    func prepare(on database: any Database) async throws {
+        try await database.schema(MinisterialReviewRecord.schema).field("rejection", .string).update()
+    }
+
+    func revert(on database: any Database) async throws {
+        try await database.schema(MinisterialReviewRecord.schema).deleteField("rejection").update()
     }
 }

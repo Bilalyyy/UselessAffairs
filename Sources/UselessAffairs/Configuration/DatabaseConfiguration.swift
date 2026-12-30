@@ -46,4 +46,5 @@ func registerMigrations(_ app: Application) {
     app.migrations.add(AddTopicArchiveStage())
     app.migrations.add(CreateCitizenFilings())
     app.migrations.add(CreateMinisterialReviews())
+    app.migrations.add(AddReviewRejection())
 }

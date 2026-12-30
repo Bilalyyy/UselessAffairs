@@ -41,8 +41,8 @@ struct ReviewTests {
                                            reason: "A longer shadow is easier to serve.")
 
     struct Desk: ReviewDesk {
-        let finding: ReviewFinding?
-        func examine(_ brief: ReviewBrief) async throws -> ReviewFinding? { finding }
+        let recommendation: ReviewRecommendation
+        func examine(_ brief: ReviewBrief) async throws -> ReviewRecommendation { recommendation }
     }
 
     private func book(_ app: Application) async throws -> FluentReviewDocket {
@@ -75,7 +75,7 @@ struct ReviewTests {
             try await sign(.appeal, at: hour, in: app)
             try await sign(.clarification, at: hour + 900, in: app)
             let docket = try await book(app)
-            let worker = ReviewDecrees(docket: docket) { _ in Desk(finding: Self.conflict) }
+            let worker = ReviewDecrees(docket: docket) { _ in Desk(recommendation: .issue(Self.conflict)) }
             async let first = worker()
             async let second = worker()
             let results = try await [first, second]
@@ -111,10 +111,10 @@ struct ReviewTests {
             let brief = try #require(try await docket.next())
             try #require(try await docket.reserve(brief))
             let before = try await client.sendRequest(.GET, "/decrees/1").body.string
-            #expect(try await docket.finish(brief, resolution: .noGrounds))
+            #expect(try await docket.finish(brief, resolution: .noGrounds(reason: nil)))
             let after = try await client.sendRequest(.GET, "/decrees/1").body.string
             #expect(before == after)
-            #expect(try await MinisterialReviewRecord.find(brief.ticket, on: app.db)?.resolution == .noGrounds)
+            #expect(try await MinisterialReviewRecord.find(brief.ticket, on: app.db)?.resolution == .noGrounds(reason: nil))
             #expect(!after.contains(ReviewOrder.office) && !after.contains("ex-officio"))
             let later = FluentReviewDocket(database: app.db, now: { hour + 5400 })
             let slot = Sitting(at: hour + 6300)
@@ -123,7 +123,7 @@ struct ReviewTests {
             #expect(try await later.schedule(for: slot))
             _ = try await FluentSessionAgenda(database: app.db, now: { slot.start }).callNext()
             let called = FluentReviewDocket(database: app.db, now: { slot.start })
-            let worker = ReviewDecrees(docket: called) { _ in Desk(finding: nil) }
+            let worker = ReviewDecrees(docket: called) { _ in Desk(recommendation: .noGrounds(reason: nil)) }
             #expect(try await worker() == .noGrounds)
             #expect(try await later.reviews(for: 1).isEmpty)
             #expect(try await MinisterialReviewRecord.query(on: app.db).count() == 2)
@@ -140,6 +140,7 @@ struct ReviewTests {
             let second = try #require(try await resumed.next())
             #expect(second.attempt == 2)
             #expect(try await resumed.reserve(second))
+            #expect(try await !resumed.recordRejection(.invalidReason, for: first))
             let order = try first.resolve(Self.consequence)
             #expect(try await !resumed.finish(first, resolution: .issued(order)))
             try await sign(.clarification, at: hour + 3600, in: app)
@@ -172,7 +173,7 @@ struct ReviewTests {
             let brief = try #require(try await fresh.next())
             #expect(brief.ticket != first.ticket && brief.revision == 1 && brief.attempt == 1)
             #expect(try await fresh.reserve(brief))
-            #expect(try await !later.finish(first, resolution: .noGrounds))
+            #expect(try await !later.finish(first, resolution: .noGrounds(reason: nil)))
         }
     }
 
@@ -182,9 +183,11 @@ struct ReviewTests {
             for index in 1...3 {
                 let time = hour + 2700 + Double(index - 1) * 300
                 let docket = FluentReviewDocket(database: app.db, now: { time })
+                let brief = try #require(try await docket.next())
+                #expect(brief.previousRejection == (index == 1 ? nil : .unknownPassage))
                 let worker = ReviewDecrees(docket: docket) { attempt in
                     #expect(attempt == index)
-                    return Desk(finding: Self.conflict) // Neither citizen order exists.
+                    return Desk(recommendation: .issue(Self.conflict)) // Neither citizen order exists.
                 }
                 #expect(try await worker() == (index < 3 ? .deferred : .unresolved))
             }
@@ -208,13 +211,13 @@ extension ReviewTests {
             ledger.id = period.month
             ledger.ledger = budget
             try await ledger.create(on: app.db)
-            let worker = ReviewDecrees(docket: docket) { _ in Desk(finding: Self.consequence) }
+            let worker = ReviewDecrees(docket: docket) { _ in Desk(recommendation: .issue(Self.consequence)) }
             #expect(try await worker() == nil)
             #expect(try await TreasuryEntryRecord.query(on: app.db).count() == 0)
             let later = FluentReviewDocket(database: app.db, now: { hour + 3600 })
             let resumed = ReviewDecrees(docket: later) { attempt in
                 #expect(attempt == 1)
-                return Desk(finding: Self.consequence)
+                return Desk(recommendation: .issue(Self.consequence))
             }
             #expect(try await resumed() == .published)
             #expect(try await TreasuryEntryRecord.query(on: app.db).count() == 1)
@@ -235,12 +238,113 @@ extension ReviewTests {
             let later = FluentReviewDocket(database: app.db, now: { hour + 3600 })
             let resumed = ReviewDecrees(docket: later) { _ in
                 Issue.record("Exhausted review should not request a model")
-                return Desk(finding: nil)
+                return Desk(recommendation: .noGrounds(reason: nil))
             }
             #expect(try await resumed() == .unresolved)
             #expect(try await MinisterialReviewRecord.query(on: app.db).first()?.resolution == .failed)
             #expect(try await later.reviews(for: 1).isEmpty)
             #expect(try await TreasuryEntryRecord.query(on: app.db).count() == 3)
+        }
+    }
+}
+
+extension ReviewTests {
+    private struct UnavailableDesk: ReviewDesk {
+        func examine(_ brief: ReviewBrief) async throws -> ReviewRecommendation {
+            throw ConnectorError.transportFailure
+        }
+    }
+
+    @Test func correctionSurvivesAnInterruptedRetryButNeverOutlivesTheReview() async throws {
+        try await withApp(configure: prepare) { app in
+            let docket = try await book(app)
+            let first = ReviewDecrees(docket: docket) { _ in Desk(recommendation: .issue(Self.conflict)) }
+            #expect(try await first() == .deferred)
+
+            let retry = FluentReviewDocket(database: app.db, now: { hour + 3000 })
+            let interrupted = ReviewDecrees(docket: retry) { _ in UnavailableDesk() }
+            #expect(try await interrupted() == .deferred)
+            let last = FluentReviewDocket(database: app.db, now: { hour + 3300 })
+            let brief = try #require(try await last.next())
+            #expect(brief.previousRejection == .unknownPassage && brief.attempt == 3)
+            let worker = ReviewDecrees(docket: last) { _ in Desk(recommendation: .issue(Self.consequence)) }
+            #expect(try await worker() == .published)
+            let record = try #require(try await MinisterialReviewRecord.find(brief.ticket, on: app.db))
+            #expect(record.rejection == nil && record.attempts == 3)
+        }
+    }
+
+    @Test func newCitizenOrderRetiresRejectedBriefBeforeAnotherWake() async throws {
+        try await withApp(configure: prepare) { app in
+            let docket = try await book(app)
+            let brief = try #require(try await docket.next())
+            try #require(try await docket.reserve(brief))
+            try await sign(.clarification, at: hour + 3600, in: app)
+            let later = FluentReviewDocket(database: app.db, now: { hour + 5400 })
+            #expect(try await !later.recordRejection(.invalidTool, for: brief))
+            let record = try #require(try await MinisterialReviewRecord.find(brief.ticket, on: app.db))
+            #expect(record.resolution == .superseded && record.rejection == nil)
+            #expect(try await later.schedule(for: Sitting(at: hour + 6300)))
+        }
+    }
+
+    @Test func rejectedReversalCanBeCorrectedAtTheNextWake() async throws {
+        try await withApp(configure: prepare) { app in
+            try await sign(.appeal, at: hour, in: app)
+            try await sign(.clarification, at: hour + 900, in: app)
+            let docket = try await book(app)
+            let old = try #require(try await docket.next())
+            let rejected = ReviewFinding(kind: .contradiction, evidence: ["decree", "appeal"],
+                                         issue: Self.conflict.issue, decision: Self.conflict.decision,
+                                         reason: Self.conflict.reason)
+            let first = ReviewDecrees(docket: docket) { _ in Desk(recommendation: .issue(rejected)) }
+            #expect(try await first() == .deferred)
+            #expect(try await first() == nil)
+
+            let resumed = FluentReviewDocket(database: app.db, now: { hour + 3000 })
+            let brief = try #require(try await resumed.next())
+            #expect(brief.previousRejection == .supersededRuling && brief.attempt == 2)
+            let corrected = ReviewFinding(kind: .contradiction, evidence: ["decree", "clarification", "appeal"],
+                                          issue: Self.conflict.issue, decision: Self.conflict.decision,
+                                          reason: Self.conflict.reason)
+            let second = ReviewDecrees(docket: resumed) { _ in Desk(recommendation: .issue(corrected)) }
+            #expect(try await second() == .published)
+            let record = try #require(try await MinisterialReviewRecord.find(old.ticket, on: app.db))
+            #expect(record.rejection == nil && record.attempts == 2)
+            let order = try #require(try await resumed.reviews(for: 1).first?.order)
+            #expect(order.citations.map(\.id) == corrected.evidence)
+            let html = try await app.testing().sendRequest(.GET, "/decrees/1").body.string
+            let card = html[try #require(html.range(of: #"id="ex-officio-2""#)).upperBound...]
+            for citation in order.citations { #expect(card.contains(citation.text)) }
+            #expect(!html.contains("supersededRuling"))
+        }
+    }
+
+    @Test func dismissalReasonIsBoundedPrivateAndCompatibleWithExistingRecords() async throws {
+        let legacy = Data(#"{"noGrounds":{}}"#.utf8)
+        #expect(try JSONDecoder().decode(ReviewResolution.self, from: legacy) == .noGrounds(reason: nil))
+        try await withApp(configure: prepare) { app in
+            let docket = try await book(app)
+            let brief = try #require(try await docket.next())
+            let client = try app.testing()
+            let before = try await client.sendRequest(.GET, "/decrees/1").body.string
+            let invalid = String(repeating: "x", count: ReviewRecommendation.dismissalLimit + 1)
+            let initial = ReviewDecrees(docket: docket) { _ in Desk(recommendation: .noGrounds(reason: invalid)) }
+            #expect(try await initial() == .deferred)
+            let resumed = FluentReviewDocket(database: app.db, now: { hour + 3000 })
+            #expect(try await resumed.next()?.previousRejection == .invalidDismissal)
+            let note = "The refusal of shade is consistent with the original assessment."
+            let retry = ReviewDecrees(docket: resumed) { _ in Desk(recommendation: .noGrounds(reason: note)) }
+            #expect(try await retry() == .noGrounds)
+            let row = try #require(try await MinisterialReviewRecord.find(brief.ticket, on: app.db))
+            #expect(row.resolution == .noGrounds(reason: note))
+            #expect(try await resumed.reviews(for: 1).isEmpty)
+            // Calls change the Treasury statement, but leave the public proceedings untouched.
+            let after = try await client.sendRequest(.GET, "/decrees/1").body.string
+            #expect(!after.contains(note) && !after.contains(ReviewOrder.office))
+            #expect(after.contains("Total recorded") && !before.contains("Total recorded"))
+            #expect(after.components(separatedBy: #"id="proceedings""#).last ==
+                    before.components(separatedBy: #"id="proceedings""#).last)
         }
     }
 }

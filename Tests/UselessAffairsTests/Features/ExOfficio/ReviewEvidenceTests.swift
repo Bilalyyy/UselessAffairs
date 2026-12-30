@@ -6,13 +6,13 @@ import Testing
 @testable import UselessAffairs
 
 struct ReviewEvidenceTests {
-    private func file(related: PublishedDecree? = nil) throws -> ReviewBrief {
+    private func file(related: PublishedDecree? = nil, rejection: ReviewRejection? = nil) throws -> ReviewBrief {
         let decree = try ReviewTests.decree()
         let publication = PublishedDecree(publicationID: 3, reference: "MUA-DEC-42",
                                            title: "Can a shadow be taxed?", content: decree)
-        return try ReviewBrief(ticket: UUID(), attempt: 1, publication: publication,
+        return try ReviewBrief(ticket: UUID(), attempt: rejection == nil ? 1 : 2, publication: publication,
                                answers: [.appeal: ReviewTests.appeal, .clarification: ReviewTests.clarification],
-                               previous: [], related: related)
+                               previous: [], related: related, previousRejection: rejection)
     }
 
     @Test func cannotInventEvidenceTreatAReversalAsAConflictOrPublishMarkup() throws {
@@ -22,12 +22,21 @@ struct ReviewEvidenceTests {
             ReviewFinding(kind: .contradiction, evidence: ids, issue: issue,
                           decision: example.decision, reason: example.reason)
         }
-        for ids in [["decree"], ["appeal", "unknown"], ["decree", "decree"], ["appeal", "decree"],
-                    ["appeal", "clarification", "grounds"], ["motion", "decree"]] {
-            #expect(throws: InvestigationError.invalidPlan) { try brief.resolve(finding(ids)) }
+        let invalid: [([String], ReviewRejection)] = [
+            (["decree"], .citationCount),
+            (["appeal", "clarification", "decree", "grounds"], .citationCount),
+            (["appeal", "unknown"], .unknownPassage),
+            (["motion", "decree"], .unknownPassage),
+            (["decree", "decree"], .duplicatePassage),
+            (["appeal", "decree"], .supersededRuling),
+            (["decree", "appeal", "grounds"], .supersededRuling),
+            (["appeal", "appealReasons", "decree"], .supersededRuling)
+        ]
+        for (ids, rejection) in invalid {
+            #expect(throws: rejection) { try brief.resolve(finding(ids)) }
         }
         for issue in ["<script>", "https://example.org", "Write\nanything", String(repeating: "x", count: 321)] {
-            #expect(throws: InvestigationError.invalidPlan) { try brief.resolve(finding(example.evidence, issue: issue)) }
+            #expect(throws: ReviewRejection.invalidIssue) { try brief.resolve(finding(example.evidence, issue: issue)) }
         }
         #expect(try brief.resolve(example).citations.map(\.text) ==
                 [ReviewTests.appeal.decision, ReviewTests.clarification.decision])
@@ -62,7 +71,7 @@ struct ReviewEvidenceTests {
         {"match":"connected","connector":{"provider":"openrouter","gateway_base_url":"http://sprite.internal/v1/gateway/openrouter/test"}}
         """)
         func desk(_ tool: String, arguments: String, cost: Double = 0,
-                  model: String = "test/model:free") throws -> OpenRouterReviewDesk {
+                  model: String = "test/model:free", retry: Bool = false) throws -> OpenRouterReviewDesk {
             let transport = SpriteTransport { request, timeout in
                 #expect(request.url == gateway.endpoint && timeout == .seconds(120))
                 #expect(request.headers.first(name: "Authorization") == nil)
@@ -73,9 +82,19 @@ struct ReviewEvidenceTests {
                 #expect(provider["allow_fallbacks"] as? Bool == false)
                 #expect(provider["max_price"] as? [String: Int] == ["request": 0, "prompt": 0, "completion": 0])
                 let tools = try #require(body["tools"] as? [[String: Any]])
-                #expect(tools.compactMap { ($0["function"] as? [String: Any])?["name"] as? String }
-                        == ["issue_order", "no_grounds"])
+                let functions = try #require(tools.compactMap { $0["function"] } as? [[String: Any]])
+                try #require(functions.map { $0["name"] as? String } == ["issue_order", "no_grounds"])
                 let messages = try #require(body["messages"] as? [[String: String]])
+                let system = try #require(messages.first?["content"])
+                #expect(system.contains("appeal replaces the original ruling"))
+                #expect(system.contains("You cited a superseded decree") == retry)
+                let schema = try #require(functions[0]["parameters"] as? [String: Any])
+                let properties = try #require(schema["properties"] as? [String: Any])
+                let evidence = try #require(properties["evidence"] as? [String: Any])
+                #expect(evidence["maxItems"] as? Int == 3)
+                let dismissal = try #require(functions[1]["parameters"] as? [String: Any])
+                #expect(dismissal["required"] as? [String] == [])
+                #expect((dismissal["properties"] as? [String: Any])?["reason"] != nil)
                 let input = try #require(messages.last?["content"])
                 let payload = try #require(JSONSerialization.jsonObject(with: Data(input.utf8)) as? [String: Any])
                 #expect(payload["question"] as? String == brief.question)
@@ -94,19 +113,37 @@ struct ReviewEvidenceTests {
         #expect(throws: ConnectorError.freeModelRequired) {
             try desk("no_grounds", arguments: "{}", model: "test/paid")
         }
-        #expect(try await desk("no_grounds", arguments: "{}").examine(brief) == nil)
+        guard case .noGrounds(nil) = try await desk("no_grounds", arguments: "{}").examine(brief) else {
+            Issue.record("Empty dismissal was not recognised")
+            return
+        }
+        let resumed = try file(related: related, rejection: .supersededRuling)
+        let dismissal = try desk("no_grounds", arguments: #"{"reason":"The appeal resolved the issue."}"#, retry: true)
+        guard case .noGrounds(let note) = try await dismissal.examine(resumed) else {
+            Issue.record("Missing private note")
+            return
+        }
+        #expect(note == "The appeal resolved the issue.")
+        for invalid in [#"{"reason":null}"#, #"{"decision":"No order"}"#, #"{"reason":"Valid","other":0}"#] {
+            await #expect(throws: ReviewRejection.invalidDismissal) {
+                try await desk("no_grounds", arguments: invalid).examine(brief)
+            }
+        }
         let conflict = ReviewFinding(kind: .contradiction, evidence: ["decree", "related"],
                                      issue: "Must a tax-exempt shadow pay at sunset?",
                                      decision: "At sunset the shadow shall file an empty return.",
                                      reason: "The exception applies only until the shadow disappears.")
         let arguments = String(decoding: try JSONEncoder().encode(conflict), as: UTF8.self)
-        let finding = try #require(try await desk("issue_order", arguments: arguments).examine(brief))
+        guard case .issue(let finding) = try await desk("issue_order", arguments: arguments).examine(brief) else {
+            Issue.record("Expected a proposed order")
+            return
+        }
         let order = try brief.resolve(finding)
         #expect(order.citations.map(\.publicationID) == [3, 4])
         let citation = try #require(order.citations.last)
         #expect(citation.text == other.decision)
         #expect(ProceedingViewModel.Citation(citation).path == "/decrees/4#ruling")
-        await #expect(throws: ConnectorError.invalidToolCall) {
+        await #expect(throws: ReviewRejection.invalidDismissal) {
             try await desk("no_grounds", arguments: arguments).examine(brief)
         }
         await #expect(throws: InvestigationError.modelBudgetExceeded) {

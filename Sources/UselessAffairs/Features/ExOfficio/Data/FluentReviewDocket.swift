@@ -85,7 +85,8 @@ struct FluentReviewDocket: ReviewDocket, ReviewReader {
         if let id = row.relatedID { related = try await reader.publication(id: id) }
         return try await ReviewBrief(ticket: appointment.ticket, attempt: row.attempts + 1, publication: publication,
                                      answers: answers(for: row.publicationID, on: database),
-                                     previous: reviews(for: row.publicationID), related: related)
+                                     previous: reviews(for: row.publicationID), related: related,
+                                     previousRejection: row.rejection)
     }
 
     func reserve(_ brief: ReviewBrief) async throws -> Bool {
@@ -101,13 +102,32 @@ struct FluentReviewDocket: ReviewDocket, ReviewReader {
                 try await row.close(.superseded, at: time, on: db)
                 return false
             }
-            guard try await FluentSessionAgenda.availableCalls(at: time, on: db) > 0,
+            guard row.rejection == brief.previousRejection,
+                  try await FluentSessionAgenda.availableCalls(at: time, on: db) > 0,
                   let entry = try await FluentPublishedDecreeReader(database: db).publication(id: row.publicationID),
                   let id = entry.investigationID else { return false }
             try await updateBudget(on: db, timestamp: time, .investigate(id: id, resource: .deliberation))
             row.revision = brief.revision
             row.attempts = brief.attempt
             row.busyUntil = time + 150
+            try await row.update(on: db)
+            return true
+        }
+    }
+
+    func recordRejection(_ rejection: ReviewRejection, for brief: ReviewBrief) async throws -> Bool {
+        try await sqliteTransaction(on: database) { db in
+            guard let row = try await MinisterialReviewRecord.find(brief.ticket, on: db),
+                  row.publicationID == brief.publicationID, row.closedAt == nil,
+                  row.revision == brief.revision, row.attempts == brief.attempt, row.attempts > 0
+            else { return false }
+            guard try await answers(for: row.publicationID, on: db).count == row.revision else {
+                try await row.close(.superseded, at: now(), on: db)
+                return false
+            }
+            // Keep the lease and the last actionable correction across interruptions.
+            // Only a new rejection or the end of this revision replaces it.
+            row.rejection = rejection
             try await row.update(on: db)
             return true
         }

@@ -1077,7 +1077,7 @@ extension DailyCycleTests {
 
 extension DailyCycleTests {
     private struct NoGrounds: ReviewDesk {
-        func examine(_ brief: ReviewBrief) async throws -> ReviewFinding? { nil }
+        func examine(_ brief: ReviewBrief) async throws -> ReviewRecommendation { .noGrounds(reason: nil) }
     }
 
     @Test func exOfficioUsesOnlyTheLastSeatThenOpensTheNextOrdinaryBallot() async throws {
