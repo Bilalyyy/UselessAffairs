@@ -26,6 +26,16 @@ struct ReserveRefinementTests {
         #expect(!job.approved)
     }
 
+    @Test func aSittingCanPauseAtTheDraftButCannotSpendThePublicationMargin() throws {
+        let options = (0...2).map { BallotOption(id: $0, question: "Matter \($0)") }
+        let poll = try Consultation(day: Sitting(at: 900).id, options: options, now: 0, duration: 900)
+        let budget = ResearchBudget()
+        #expect(budget.canRefine(during: poll, at: 600, calls: 2))
+        #expect(budget.canRefine(during: poll, at: 719, calls: 1))
+        #expect(!budget.canRefine(during: poll, at: 720, calls: 1))
+        #expect(!budget.canRefine(during: poll, at: 720, calls: 2))
+    }
+
     @Test func surplusNeverBorrowsFromTheNextCaseOrRunsPastClosure() throws {
         let options = (0...2).map { BallotOption(id: $0, question: "Matter \($0)") }
         let short = try Consultation(day: 0, options: options, now: 0, duration: 43_200)

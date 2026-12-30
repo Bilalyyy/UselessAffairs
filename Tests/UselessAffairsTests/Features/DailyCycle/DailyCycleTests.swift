@@ -676,10 +676,12 @@ extension DailyCycleTests {
     private struct Refiner: RefinementDesk {
         var failDraft = false
         var reject = false
+        var onDraft: @Sendable () -> Void = {}
 
         func rewrite(_ brief: ReserveRefinement) async throws -> Topic {
             if failDraft { throw ConnectorError.transportFailure }
             #expect(brief.feedback == "Make the lost hour more concrete.")
+            onDraft()
             return Topic(ballotQuestion: "May an hour lost by a clock be claimed as overtime?")
         }
 
@@ -690,14 +692,89 @@ extension DailyCycleTests {
         }
     }
 
+    private func refinements(_ wake: RunDailyCycle, in app: Application, desk: Refiner = Refiner()) -> RefineReserve {
+        let store = FluentRefinementStore(database: app.db, now: wake.now)
+        return RefineReserve(editions: wake.editions, store: store) { desk }
+    }
+
+    @Test(arguments: [false, true])
+    func sealedInquiryLeavesTimeForAnEditorialStepWithoutDelayingPublication(slowDraft: Bool) async throws {
+        final class Clock: @unchecked Sendable {
+            private let lock = NSLock()
+            private var elapsed = 0.0
+            func advance() { lock.withLock { elapsed += 110 } }
+            func read() -> Double { lock.withLock { elapsed } }
+        }
+        try await withApp(configure: prepare) { app in
+            let policy = try ConsultationPolicy(schedule: .sessions)
+            let slot = Sitting(at: start)
+            func sitting(_ offset: Double, slow: Bool = false, compareOnly: Bool = false) async throws -> RunDailyCycle.Result {
+                let clock = Clock()
+                let time = start + offset
+                var wake = cycle(app, at: time, ordinaryIDs: [0, 1, 2, 3, 4], schedule: .sessions)
+                wake.now = { time + clock.read() }
+                let desk = Refiner(failDraft: compareOnly, onDraft: { if slow { clock.advance() } })
+                wake.refine = refinements(wake, in: app, desk: desk)
+                return try await wake(policy: policy)
+            }
+            _ = try await sitting(-900)
+            #expect(try await sitting(0).refinement == nil)
+            let reading = try await sitting(300)
+            #expect(reading.investigation?.progress.isComplete == false)
+            #expect(reading.refinement == nil)
+            // A second wake has no fresh report, but the investigation is still open.
+            #expect(try await sitting(320).refinement == nil)
+            let decision = try await sitting(620, slow: slowDraft)
+            #expect(decision.investigation?.progress.isComplete == true)
+            #expect(decision.refinement == (slowDraft ? .drafted : .adopted))
+            #expect(try await ConsultationSchedule.find(slot.id, on: app.db)?.nextAttempt == slot.next.start)
+            #expect(try await PublishedDecreeRecord.query(on: app.db).count() == 0)
+            let treasury = FluentTreasury(database: app.db)
+            let reference = "refinement-\(day)"
+            #expect(try await treasury.journal(for: reference).reservations.count == (slowDraft ? 1 : 2))
+            _ = try await sitting(900)
+            #expect(try await PublishedDecreeRecord.query(on: app.db).count() == 1)
+            _ = try await sitting(1200, compareOnly: true)
+            _ = try await sitting(1500, compareOnly: true)
+            #expect(try await RefinementRecord.find(day, on: app.db)?.stage == .adopted)
+            #expect(try await treasury.journal(for: reference).reservations.count == 2)
+        }
+    }
+
+    @Test func sessionRefinementProtectsTwoReleasedCallsEvenAfterSealing() async throws {
+        try await withApp(configure: prepare) { app in
+            let policy = try ConsultationPolicy(schedule: .sessions)
+            for offset in [-900, 0, 300, 600] {
+                _ = try await cycle(app, at: start + Double(offset), schedule: .sessions)(policy: policy)
+            }
+            let time = start + 620
+            let period = BudgetPeriod(Date(timeIntervalSince1970: time))
+            let ledger = try #require(try await ResearchBudgetRecord.find(period.month, on: app.db))
+            let store = FluentRefinementStore(database: app.db, now: { time })
+            let ballot = period.sitting.next.id
+            guard case .start = try await store.availability(on: ballot) else {
+                Issue.record("The sealed case should leave room for a revision")
+                return
+            }
+            // Another reservation between the initial read and the first debit.
+            ledger.ledger.modelCallsToday += ledger.ledger.availableCalls(in: period) - 3
+            try await ledger.update(on: app.db)
+            let editions = FluentTopicStore(database: app.db, now: { time }, schedule: .sessions)
+            let reserve = try await editions.nationalReserve(before: ballot + 1)
+            let job = try #require(reserve.entries.first.flatMap(ReserveRefinement.init))
+            #expect(try await store.advance(job, on: ballot, to: .drafting) == false)
+            #expect(try await RefinementRecord.find(day, on: app.db) == nil)
+            #expect(try await ResearchBudgetRecord.find(period.month, on: app.db)?.ledger.availableCalls(in: period) == 3)
+        }
+    }
+
     @Test func idleWakeRepairsAnUnseenAlternateBeforeRewritingAnyRunnerUp() async throws {
         try await withApp(configure: prepare) { app in
             let policy = try ConsultationPolicy(duration: "3600")
             let time = start + 120
             _ = try await cycle(app, at: start, qualifying: 6, ordinaryIDs: [0, 1, 2, 3, 4])(policy: policy)
             var wake = cycle(app, at: time)
-            wake.refine = RefineReserve(editions: wake.editions,
-                                        store: FluentRefinementStore(database: app.db, now: { time })) { Refiner() }
+            wake.refine = refinements(wake, in: app)
             #expect(try await wake(policy: policy).refinement == .adopted)
             #expect(try await wake(policy: policy).refinement == nil)
             let record = try #require(try await RefinementRecord.find(day, on: app.db))
@@ -718,8 +795,7 @@ extension DailyCycleTests {
         _ = try await cycle(app, at: start, qualifying: 3)(policy: policy)
         let time = start + 86_400
         var wake = cycle(app, at: time, qualifying: 3)
-        wake.refine = RefineReserve(editions: wake.editions,
-                                    store: FluentRefinementStore(database: app.db, now: { time })) { desk }
+        wake.refine = refinements(wake, in: app, desk: desk)
         let primary = try await wake(policy: policy)
         #expect(primary.investigation != nil)
         #expect(primary.ballot == .opened(day + 1))
@@ -1059,8 +1135,9 @@ extension DailyCycleTests {
     @Test func aCitizenHearingUsesItsReservedSlotAndLeavesTheNextBallotIntact() async throws {
         try await withApp(configure: prepare) { app in
             let policy = try ConsultationPolicy(schedule: .sessions)
-            func sitting(_ time: Double) async throws -> RunDailyCycle.Result {
+            func sitting(_ time: Double, refine: Bool = false) async throws -> RunDailyCycle.Result {
                 var wake = cycle(app, at: time, schedule: .sessions)
+                if refine { wake.refine = refinements(wake, in: app) }
                 wake.hearMotion = HearCitizenMotion(docket: FluentCitizenRegister(database: app.db, now: { time })) { _ in Court() }
                 return try await wake(policy: policy)
             }
@@ -1078,8 +1155,11 @@ extension DailyCycleTests {
             #expect(result.appointment?.ticket == ticket.ticket)
             #expect(result.hearing == nil)
             #expect(result.ballot == .opened(ticket.bookedFor + 1))
+            #expect(try await sitting(time + 60, refine: true).refinement == nil)
             #expect(try await sitting(time + 300).hearing == .sealed)
-            #expect(try await sitting(time + 600).hearing == nil)
+            let waiting = try await sitting(time + 600, refine: true)
+            #expect(waiting.hearing == nil)
+            #expect(waiting.refinement == .adopted)
             #expect(try await intake.proceedings(for: 1).first?.answer == nil)
             #expect(try await CitizenFilingRecord.find(ticket.ticket, on: app.db)?.attempts == 1)
             #expect(try await PublishedDecreeRecord.query(on: app.db).count() == 3)
@@ -1118,8 +1198,14 @@ extension DailyCycleTests {
             #expect(result.appointment?.procedure == .exOfficio)
             #expect(result.review == nil)
             #expect(result.ballot == .opened(slot.next.id))
-            let replay = try await scheduled(at: slot.start + 300)(policy: policy)
+            var early = scheduled(at: slot.start + 60)
+            early.refine = refinements(early, in: app)
+            #expect(try await early(policy: policy).refinement == nil)
+            var signing = scheduled(at: slot.start + 300)
+            signing.refine = refinements(signing, in: app)
+            let replay = try await signing(policy: policy)
             #expect(replay.review == .sealed)
+            #expect(replay.refinement == .adopted)
             #expect(replay.ballot == .existing(slot.next.id))
             #expect(try await PublishedDecreeRecord.query(on: app.db).count() == 2)
             #expect(try await AppointmentRecord.query(on: app.db).count() == 1)

@@ -162,7 +162,7 @@ struct OpenRouterEditorialDesk: EditorialDesk, RefinementDesk {
             model: model, instructions: system, input: input, functions: [function], outputLimit: 3072
         )
         guard body.count <= 12_288 else { throw ConnectorError.requestTooLarge }
-        let data = try await transport.post(body, to: gateway, timeout: .seconds(120))
+        let data = try await transport.post(body, to: gateway, timeout: .seconds(EditorialPolicy.callTimeoutSeconds))
         // Diagnostics contain local categories only. Provider data and inputs may be sensitive.
         func invalid(_ failure: String) -> ConnectorError {
             logger.warning("Rejected editorial tool response", metadata: ["stage": "\(name)", "failure": "\(failure)"])

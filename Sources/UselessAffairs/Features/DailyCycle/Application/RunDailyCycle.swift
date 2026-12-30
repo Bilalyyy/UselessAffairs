@@ -91,11 +91,15 @@ struct RunDailyCycle: Sendable {
         for ballot: Ballot, day: Int, report: InvestigationReport?, appointment: Appointment? = nil,
         hearing: HearCitizenMotion.Outcome? = nil, review: ReviewDecrees.Outcome? = nil
     ) async throws -> Result {
-        // Use a separate idle wake. A late decision must not delay a poll or
-        // turn a successful publication into a failed cycle.
+        // A session keeps its appointment until publication, even after the
+        // decision is sealed. The store checks all outstanding work before each debit.
+        let canYield = Sitting.isSession(day)
+            ? report?.progress.isComplete != false && (hearing == nil || hearing == .sealed)
+                && (review == nil || review == .sealed)
+            : report == nil
         var refinement: RefinementStage?
         var failed = false
-        if ballot == .existing(day), report == nil, appointment == nil, hearing == nil, review == nil, let refine {
+        if ballot == .existing(day), canYield, let refine {
             do {
                 refinement = try await refine(day: day)
             } catch is CancellationError {

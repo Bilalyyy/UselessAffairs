@@ -117,6 +117,20 @@ struct FluentSessionAgenda: SessionAgenda {
         try await Self.availableCalls(at: now(), on: database)
     }
 
+    // A called matter may be between attempts or leased by another wake.
+    // Future bookings and signed orders need no further deliberation.
+    static func hasUnsealedHearing(on db: any Database) async throws -> Bool {
+        let filing = try await CitizenFilingRecord.query(on: db).field(\.$id)
+            .join(AppointmentRecord.self, on: \CitizenFilingRecord.$id == \AppointmentRecord.$id)
+            .filter(AppointmentRecord.self, \.$calledIn != nil)
+            .filter(\.$closedAt == nil).filter(\.$pending == nil).first()
+        if filing != nil { return true }
+        return try await MinisterialReviewRecord.query(on: db).field(\.$id)
+            .join(AppointmentRecord.self, on: \MinisterialReviewRecord.$id == \AppointmentRecord.$id)
+            .filter(AppointmentRecord.self, \.$calledIn != nil)
+            .filter(\.$closedAt == nil).filter(\.$pending == nil).first() != nil
+    }
+
     static func availableCalls(at time: TimeInterval, on db: any Database) async throws -> Int {
         let period = BudgetPeriod(Date(timeIntervalSince1970: time))
         var budget = try await ResearchBudgetRecord.find(period.month, on: db)?.ledger ?? ResearchBudget()

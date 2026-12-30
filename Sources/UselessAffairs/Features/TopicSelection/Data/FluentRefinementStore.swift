@@ -49,15 +49,21 @@ struct FluentRefinementStore: RefinementStore {
     private func hasCapacity(day: Int, calls: Int, at time: TimeInterval, on db: any Database) async throws -> Bool {
         guard Int(time / 86_400) == Sitting.day(of: day),
               let row = try await ConsultationRecord.query(on: db).field(\.$poll)
-                .filter(\.$id == day).first(),
-              try await ConsultationSchedule.query(on: db).field(\.$id)
-                    .filter(\.$suspension == nil).filter(\.$id < day).first() == nil
+                .filter(\.$id == day).first()
         else { return false }
         let period = BudgetPeriod(Date(timeIntervalSince1970: time))
         var budget = try await ResearchBudgetRecord.find(period.month, on: db)?.ledger ?? ResearchBudget()
         try budget.start(period)
-        if Sitting.isSession(day), budget.availableCalls(in: period) < calls + 2 { return false }
-        return budget.canRefine(during: row.poll, at: time, calls: calls)
+        guard budget.canRefine(during: row.poll, at: time, calls: calls) else { return false }
+        let older = ConsultationSchedule.query(on: db).field(\.$id)
+            .filter(\.$suspension == nil).filter(\.$id < day)
+        if Sitting.isSession(day) {
+            guard budget.availableCalls(in: period) >= calls + 2,
+                  try await !FluentSessionAgenda.hasUnsealedHearing(on: db) else { return false }
+            // Newly enqueued and legacy cases have a NULL publication flag.
+            older.group(.or) { $0.filter(\.$ready == nil).filter(\.$ready == false) }
+        }
+        return try await older.first() == nil
     }
 
     func advance(_ job: ReserveRefinement, on day: Int, to stage: RefinementStage) async throws -> Bool {

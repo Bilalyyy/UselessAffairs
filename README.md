@@ -283,7 +283,9 @@ The server accepts one vote per signed browser credential. Clearing cookies or s
 
 ## Office of Institutional Deterioration
 
-During an idle wake, the Office uses the reader’s comment to revise one promising unseen alternate, falling back to the National Reserve if none is available. A second reader sees the two anonymous versions in alternating order. Only a clear improvement on the same premise can qualify an unseen alternate or replace a question in reserve. A tie confers no new eligibility.
+While a ballot is open, the Office can use an idle wake or the interval between signing a decision and publishing it. If time runs short, the blind comparison can resume at a later sitting on the same UTC day.
+
+The Office uses the reader’s comment to revise one promising unseen alternate, falling back to the National Reserve if none is available. A second reader sees the two anonymous versions in alternating order. Only a clear improvement on the same premise can qualify an unseen alternate or replace a question in reserve. A tie confers no new eligibility.
 
 Run migrations before upgrading. The Office uses up to two free model calls per UTC day and no searches. Its commitments appear under `refinement-<UTC day>` in the Treasury. The Ministry publishes annual totals once work begins. The original ballot, votes, recall date and two-candidacy limit remain intact.
 

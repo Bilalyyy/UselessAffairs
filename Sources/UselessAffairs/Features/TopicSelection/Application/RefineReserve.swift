@@ -18,8 +18,12 @@ enum RefinementStage: String, Codable, Sendable {
 extension ResearchBudget {
     func canRefine(during poll: Consultation, at time: Double, calls: Int) -> Bool {
         let midnight = Double(Sitting.day(of: poll.day) + 1) * 86_400
-        // Each call can take 120 seconds. Finish before a deadline or quota rollover.
-        guard poll.isOpen(at: time), min(midnight, poll.closes) - time > Double(calls * 120 + 60)
+        // A saved draft can wait for another sitting, but cannot cross UTC midnight.
+        // Leave a minute before publication and recheck before the blind comparison.
+        let beforeClose = Sitting.isSession(poll.day) ? 1 : calls
+        guard poll.isOpen(at: time),
+              poll.closes - time > Double(beforeClose * EditorialPolicy.callTimeoutSeconds + 60),
+              midnight - time > Double(calls * EditorialPolicy.callTimeoutSeconds + 60)
         else { return false }
         let protected = poll.closes < midnight ? Self.maximumResearchCalls : 0
         return modelCallsToday + calls + protected <= Self.dailyModelCalls
@@ -82,8 +86,10 @@ struct RefineReserve: Sendable {
         }
 
         try Task.checkCancellation()
-        guard let draft = job.draft, job.permits(draft, history: history),
-              try await store.advance(job, on: day, to: .comparing) else { return nil }
+        guard let draft = job.draft, job.permits(draft, history: history) else { return nil }
+        guard try await store.advance(job, on: day, to: .comparing) else {
+            return needsDraft ? .drafted : nil
+        }
         let precedents = EditorialMatches(for: draft, in: history).references.map(\.question)
         // The reviewer sees neither the brief nor which version is the original.
         let draftFirst = Sitting.day(of: day).isMultiple(of: 2)

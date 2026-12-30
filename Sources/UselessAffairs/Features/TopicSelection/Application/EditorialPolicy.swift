@@ -231,6 +231,8 @@ struct EditorialMatches: Sendable {
 }
 
 struct EditorialPolicy {
+    static let callTimeoutSeconds = 120
+
     let day: Int
     let history: [ArchivedTopic]
 
