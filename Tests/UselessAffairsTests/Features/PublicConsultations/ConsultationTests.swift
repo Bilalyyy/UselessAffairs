@@ -364,6 +364,81 @@ struct ConsultationTests {
         }
     }
 
+    @Test func reviewClockRequiresAValidFutureAttempt() {
+        func review(at time: Double) -> CaseProgressViewModel.Timing? {
+            let state = ConsultationCaseStatus.referred(lastActivity: .search, pause: nil, nextReview: time)
+            return CaseProgressViewModel(state, day: 21000, now: 100).timing
+        }
+        #expect(review(at: 100) == nil)
+        #expect(review(at: .infinity) == nil)
+        #expect(review(at: 101.5)?.at == 102)
+    }
+
+    @Test func onlyScheduledReviewsAndSealedDecreesHaveDeadlines() async throws {
+        try await withApp(configure: prepare) { app in
+            let start = Double(20_000 * 86_400)
+            let day = Sitting(at: start).id
+            let record = try await referredCase(on: app.db, day: day, now: start + 90)
+            let schedule = try #require(try await ConsultationSchedule.find(day, on: app.db))
+            schedule.nextAttempt = start + 300
+            try await schedule.update(on: app.db)
+            let reader = FluentConsultationCaseReader(database: app.db)
+            func view(_ offset: Double) async throws -> CaseProgressViewModel {
+                let state = try #require(try await reader.status(for: day, at: start + offset))
+                return CaseProgressViewModel(state, day: day, now: start + offset)
+            }
+            let waiting = try await view(100)
+            #expect(waiting.timing?.label == "Next review in")
+            #expect(waiting.timing?.at == Int(start + 300))
+            #expect(waiting.notes.count >= 2)
+            record.leaseUntil = start + 370
+            try await record.update(on: app.db)
+            #expect(try await view(150).timing == nil)
+            #expect(try await view(400).timing == nil)
+            schedule.ready = true
+            schedule.nextAttempt = start + 900
+            try await schedule.update(on: app.db)
+            let sealed = try await view(630)
+            #expect(sealed.sealed && sealed.pending)
+            #expect(sealed.timing?.label == "Scheduled publication in")
+            #expect(sealed.timing?.at == Int(start + 900))
+            #expect(sealed.notes.count >= 2)
+            let late = try await view(905)
+            #expect(late.timing?.elapsed == true && late.timing?.at == Int(start + 900))
+            #expect(late.decreeLink == nil)
+            #expect(!late.notes.contains { $0.contains("appointed hour") })
+        }
+    }
+
+    @Test func sealedProgressFragmentReflectsPublicationWithoutReloadingTheBallot() async throws {
+        try await withApp(configure: prepare) { app in
+            let now = Date().timeIntervalSince1970
+            let day = Sitting(at: now).id
+            _ = try await referredCase(on: app.db, day: day, now: now)
+            let schedule = try #require(try await ConsultationSchedule.find(day, on: app.db))
+            schedule.ready = true
+            schedule.nextAttempt = SittingClock(day).publication
+            try await schedule.update(on: app.db)
+            let path = "/consultations/\(day)/progress"
+            let client = try app.testing()
+            let waiting = try await client.sendRequest(.GET, path).body.string
+            #expect(waiting.contains("data-sealed"))
+            #expect(waiting.contains(#"role="timer""#))
+            #expect(waiting.contains(#"data-at="\#(Int(SittingClock(day).publication))""#))
+            #expect(waiting.contains(#"data-label=""#))
+            #expect(waiting.contains("case-minute"))
+            #expect(!waiting.contains("Read decree"))
+            let decree = PublishedDecreeRecord()
+            decree.reference = PublishedDecree.reference(for: day)
+            decree.title = "Signed and sealed"
+            try await decree.create(on: app.db)
+            let done = try await client.sendRequest(.GET, path).body.string
+            #expect(done.contains(#"aria-current="step">Decree</li>"#))
+            #expect(done.contains("Read decree"))
+            #expect(!done.contains("case-clock") && !done.contains("data-pending"))
+        }
+    }
+
     @Test func aPausedCaseAndTheBoardShowTheSameFundedSitting() async throws {
         try await withApp(configure: prepare) { app in
             let midnight = Double(20_000 * 86_400)
@@ -387,9 +462,11 @@ struct ConsultationTests {
             let board = FluentSittingReader(database: app.db)
             for time in [midnight + 301, midnight + 900] {
                 let status = try #require(try await cases.status(for: day, at: time))
-                let progress = CaseProgressViewModel(status, day: day)
+                let progress = CaseProgressViewModel(status, day: day, now: time)
                 let view = try await SittingViewModel(board.board(at: time))
-                #expect(progress.note?.contains("00:30 UTC") == true)
+                #expect(progress.notes.contains { $0.contains("00:30 UTC") })
+                #expect(progress.timing?.at == Int(midnight + 1800))
+                #expect(progress.timing?.elapsed == false)
                 #expect(view.headline.contains("00:30 UTC"))
             }
             let resumed = try #require(try await cases.status(for: day, at: midnight + 1800))
@@ -414,11 +491,10 @@ struct ConsultationTests {
             try await budget.create(on: app.db)
             let status = try #require(try await reader.status(for: day, at: at.timeIntervalSince1970))
             #expect(status == .referred(lastActivity: nil, pause: .dailyAllowance))
-            for alternate in [true, false] {
-                let view = CaseProgressViewModel(status, day: day, alternate: alternate)
-                #expect(view.status == "Deliberations suspended by the Treasury")
-                #expect(view.note?.contains("midnight UTC") == true)
-            }
+            let view = CaseProgressViewModel(status, day: day, now: at.timeIntervalSince1970)
+            #expect(view.status == "Deliberations suspended by the Treasury")
+            #expect(view.notes.allSatisfy { $0.contains("midnight UTC") })
+            #expect(view.timing?.at == (Int(at.timeIntervalSince1970) / 86_400 + 1) * 86_400)
             #expect(try await reader.status(for: day, at: at.timeIntervalSince1970 + 86_400) == pending)
         }
     }

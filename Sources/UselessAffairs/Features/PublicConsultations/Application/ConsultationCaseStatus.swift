@@ -3,7 +3,7 @@
 enum ConsultationCaseStatus: Sendable, Equatable {
     case awaitingReferral, sealed
     case suspended(examined: Bool)
-    case referred(lastActivity: TreasuryResource?, pause: Pause?)
+    case referred(lastActivity: TreasuryResource?, pause: Pause?, nextReview: Double? = nil)
     case published(publicationID: Int)
 
     // Only public categories cross the boundary. A retry is not necessarily a budget issue.

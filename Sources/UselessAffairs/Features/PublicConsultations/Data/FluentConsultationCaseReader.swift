@@ -42,15 +42,18 @@ struct FluentConsultationCaseReader: ConsultationCaseReader {
             guard record.leaseUntil <= time else {
                 return .referred(lastActivity: latest?.resource, pause: nil)
             }
+            // Only a scheduled attempt can supply a review time. A lease expiry
+            // says nothing about when the Minister will next read the file.
+            let nextReview = schedule.nextAttempt > time ? schedule.nextAttempt : nil
             if Sitting.isSession(day), time < SittingClock(day).examination {
-                return .referred(lastActivity: nil, pause: nil)
+                return .referred(lastActivity: nil, pause: nil, nextReview: nextReview)
             }
             let since = max(schedule.nextAttempt - ConsultationSchedule.retryDelay, latest?.recordedAt ?? 0)
             let reason = try await pause(for: day, since: since, at: time, on: db)
             if reason == .nextSitting, Sitting.isSession(day), time < SittingClock(day).publication {
-                return .referred(lastActivity: latest?.resource, pause: nil)
+                return .referred(lastActivity: latest?.resource, pause: nil, nextReview: nextReview)
             }
-            return .referred(lastActivity: latest?.resource, pause: reason)
+            return .referred(lastActivity: latest?.resource, pause: reason, nextReview: nextReview)
         }
     }
 

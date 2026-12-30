@@ -134,13 +134,13 @@ extension SessionAgendaTests {
     @Test func delayIsPublicOnlyAfterTheWholeSittingHasElapsed() {
         let id = Sitting(at: hour).id
         let state = ConsultationCaseStatus.referred(lastActivity: .search, pause: .rateLimit)
-        let onTime = CaseProgressViewModel(state, day: id, alternate: false, now: hour + 899)
-        let late = CaseProgressViewModel(state, day: id, alternate: false, now: hour + 900)
-        #expect(onTime.note?.contains("overrun") == false)
-        #expect(late.note?.contains("overrun") == true)
-        #expect(late.note?.contains("permitted frequency") == true)
-        #expect(CaseProgressViewModel(.published(publicationID: 1), day: id, now: hour + 3600).note == nil)
-        #expect(CaseProgressViewModel(state, day: 20_000, now: hour + 3600).note?.contains("overrun") == false)
+        let onTime = CaseProgressViewModel(state, day: id, now: hour + 899)
+        let late = CaseProgressViewModel(state, day: id, now: hour + 900)
+        #expect(onTime.timing == nil)
+        #expect(late.timing?.label == "Administrative delay" && late.timing?.elapsed == true)
+        #expect(late.notes.contains { $0.contains("permitted frequency") })
+        #expect(CaseProgressViewModel(.published(publicationID: 1), day: id, now: hour + 3600).notes.isEmpty)
+        #expect(CaseProgressViewModel(state, day: 20_000, now: hour + 3600).timing == nil)
     }
 }
 

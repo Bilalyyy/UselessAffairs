@@ -7,25 +7,56 @@ const source = new URL("../../Public/assets/consultations/progress.js", import.m
 const script = new Script(readFileSync(source, "utf8"), { filename: source.pathname });
 
 function fixture(...replies) {
+  return openCard({}, ...replies);
+}
+
+function openCard(initial, ...replies) {
   const calls = [];
-  let timer, visibility;
-  function fragment(day, published = false, suspended = false) {
+  const timers = new Map();
+  let now = 0;
+  let visibility;
+  const listeners = new Map();
+  const motion = {
+    matches: !!initial.reduce,
+    addEventListener(_, fn) { this.change = fn; },
+    removeEventListener() { this.change = undefined; },
+  };
+  function fragment(input) {
+    const options = typeof input === "object" ? input : {
+      day: input === "suspended" ? "42" : input, suspended: input === "suspended", published: input === "42",
+    };
+    const { day = "42", published, suspended, sealed, elapsed, at, serverTime = 100 } = options;
+    const label = elapsed ? "Administrative delay" : sealed ? "Scheduled publication in" : "Next review in";
+    const clock = at === undefined ? null : {
+      dataset: { at, label }, hidden: true,
+      hasAttribute: name => name === "data-elapsed" && elapsed,
+    };
+    const notes = Array.from({ length: options.notes ?? 0 }, () => ({
+      setAttribute(name, value) { this[name] = value; },
+    }));
     return {
-      dataset: { caseDay: day },
-      published, suspended,
+      dataset: { caseDay: day, caseNow: serverTime },
+      innerHTML: JSON.stringify({ day, published, suspended, sealed, elapsed, at }),
+      published: !!published, suspended: !!suspended, notes, clock,
       hasAttribute(name) {
         if (name === "data-suspended") return suspended;
+        if (name === "data-sealed") return sealed;
         return name === "data-pending" && !published && !suspended;
+      },
+      setAttribute(name, value) { this[name] = value; },
+      querySelectorAll(selector) {
+        assert.equal(selector, ".case-minute span");
+        return notes;
       },
       querySelector(selector) {
         if (selector === ".case-status a") return published;
-        return selector === '[aria-current="step"]';
+        if (selector === ".case-clock") return clock;
+        if (selector === '[aria-current="step"]') return { textContent: published ? "Decree" : "Inquiry" };
       },
-      isEqualNode(other) { return published === other.published && suspended === other.suspended; },
       replaceWith(other) { card = other; },
     };
   }
-  let card = fragment("42");
+  let card = fragment(initial);
   const document = {
     hidden: false,
     querySelector(selector) {
@@ -36,13 +67,16 @@ function fixture(...replies) {
     removeEventListener(_, fn) { if (visibility === fn) visibility = undefined; },
   };
   script.runInNewContext({
-    document, AbortSignal,
+    document, AbortSignal, performance: { now: () => now },
     window: {
-      clearTimeout() { timer = undefined; },
-      setTimeout(fn, wait) { timer = { fn, wait }; return 1; },
+      matchMedia: () => motion,
+      addEventListener(name, fn) { listeners.set(name, fn); },
+      removeEventListener(name) { listeners.delete(name); },
+      clearTimeout(fn) { timers.delete(fn); },
+      setTimeout(fn, wait) { timers.set(fn, wait); return fn; },
     },
     DOMParser: class {
-      parseFromString(body) { return { querySelector: () => body === "suspended" ? fragment("42", false, true) : fragment(body, body === "42") }; }
+      parseFromString(body) { return { querySelector: () => fragment(body) }; }
     },
     async fetch(url, options) {
       calls.push([url, options.credentials, options.cache]);
@@ -50,12 +84,22 @@ function fixture(...replies) {
       return { ok: !!reply, text: async () => reply };
     },
   });
+  const task = name => [...timers.keys()].find(fn => fn.name === name);
   return {
-    calls,
-    get wait() { return timer?.wait; },
+    calls, timers,
+    get card() { return card; },
+    get wait() { return timers.get(task("refresh")); },
     get published() { return card.published; },
     get suspended() { return card.suspended; },
-    async tick() { const fn = timer.fn; timer = undefined; await fn(); },
+    async tick(name = "refresh") {
+      const fn = task(name);
+      assert.ok(fn, "Expected a scheduled " + name);
+      timers.delete(fn);
+      await fn();
+    },
+    advance(ms) { now += ms; },
+    restore() { listeners.get("pageshow")?.({ persisted: true }); },
+    reconnect() { listeners.get("online")?.(); },
     hide(hidden) { document.hidden = hidden; visibility?.(); },
   };
 }
@@ -95,4 +139,99 @@ test("administrative suspension stops polling without announcing a decree", asyn
   page.hide(true);
   page.hide(false);
   assert.equal(page.wait, undefined);
+});
+
+test("a sealed decree checks at the deadline and retries until the register confirms publication", async () => {
+  const page = openCard({ at: 103, sealed: true, notes: 3 },
+    { at: 103, serverTime: 104, elapsed: true, sealed: true, notes: 2 }, "42");
+  assert.equal(page.card.clock.textContent, "Scheduled publication in 00:03");
+  assert.equal(page.wait, 4000);
+  page.advance(3000);
+  await page.tick("updateClock");
+  assert.equal(page.card.clock.hidden, false);
+  assert.equal(page.card.clock.textContent, "Awaiting confirmation");
+  assert.equal(page.published, false);
+  await page.tick();
+  assert.equal(page.card.clock.textContent, "Administrative delay 00:01");
+  assert.equal(page.wait, 5000);
+  page.advance(5000);
+  await page.tick("updateClock");
+  assert.equal(page.card.clock.textContent, "Administrative delay 00:06");
+  await page.tick();
+  assert.equal(page.published, true);
+  assert.equal(page.card["data-advanced"], "");
+  assert.equal(page.timers.size, 0);
+  page.restore();
+  assert.equal(page.wait, undefined);
+});
+
+test("unchanged fragments keep rotating the same notes without fetching on each tick", async () => {
+  const state = { at: 4000, notes: 3 };
+  const page = openCard(state, { ...state, serverTime: 160 });
+  const card = page.card;
+  const visible = () => card.notes.findIndex(n => n["aria-hidden"] === "false");
+  assert.equal(visible(), 0);
+  assert.ok([...page.timers.values()].includes(25000));
+  await page.tick("nextNote");
+  assert.equal(visible(), 1);
+  assert.equal(page.calls.length, 0);
+  assert.equal(card.clock.textContent, "Next review in 01:05:00");
+  await page.tick();
+  assert.equal(page.card, card);
+  assert.equal(visible(), 1);
+  assert.equal(card.clock.textContent, "Next review in 01:04:00");
+  page.hide(true);
+  assert.equal(page.timers.size, 0);
+  page.hide(false);
+  assert.equal(page.wait, 0);
+});
+
+test("reduced motion suppresses rotation, without disabling the live register or the clock", async () => {
+  const page = openCard({ at: 140, notes: 3, reduce: true }, "42");
+  assert.equal(page.timers.size, 2);
+  assert.equal(page.card.clock.textContent, "Next review in 00:40");
+  page.restore();
+  assert.equal(page.wait, 0);
+  await page.tick();
+  assert.equal(page.published, true);
+  assert.equal(page.timers.size, 0);
+});
+
+test("a late sealed decree returns to regular polling after a minute", () => {
+  const page = openCard({ at: 40, sealed: true, elapsed: true });
+  assert.equal(page.wait, 60_000);
+  assert.equal(page.card.clock.textContent, "Administrative delay 01:00");
+});
+
+test("a network failure near publication does not postpone the deadline check by two minutes", async () => {
+  const page = openCard({ at: 167, sealed: true }, null, null, "42");
+  page.advance(60_000);
+  await page.tick();
+  assert.equal(page.wait, 8000);
+  page.advance(8000);
+  await page.tick();
+  assert.equal(page.published, false);
+  assert.equal(page.wait, 15_000);
+  await page.tick();
+  assert.equal(page.published, true);
+  assert.equal(page.timers.size, 0);
+});
+
+test("a reconnect bypasses network backoff only while a pending card is visible", async () => {
+  const page = openCard({ at: 110 }, null, "42");
+  page.advance(11_000);
+  await page.tick("updateClock");
+  await page.tick();
+  assert.equal(page.card.clock.textContent, "Awaiting confirmation");
+  assert.equal(page.wait, 120_000);
+  page.reconnect();
+  assert.equal(page.wait, 0);
+  page.hide(true);
+  page.reconnect();
+  assert.equal(page.wait, undefined);
+  page.hide(false);
+  await page.tick();
+  assert.equal(page.published, true);
+  page.reconnect();
+  assert.equal(page.timers.size, 0);
 });

@@ -1,9 +1,12 @@
-<div class="case-progress" data-case-day="#(proceedings.day)"#if(proceedings.pending): data-pending#endif#if(proceedings.suspended): data-suspended#endif>
-  <p class="case-status" role="status">
+<div class="case-progress" data-case-day="#(proceedings.day)" data-case-now="#(proceedings.timestamp)"#if(proceedings.pending): data-pending#endif#if(proceedings.sealed): data-sealed#endif#if(proceedings.suspended): data-suspended#endif>
+  <p class="case-status">
     <strong>Case status</strong>
-    <span>#(proceedings.status)</span>
+    <span role="status">#(proceedings.status)</span>
     #if(proceedings.decreeLink):
       <a href="#(proceedings.decreeLink)">Read decree #(proceedings.decreeReference)</a>
+    #elseif(proceedings.timing):
+      <span class="case-clock" role="timer" hidden data-label="#(proceedings.timing.label)"
+            data-at="#(proceedings.timing.at)"#if(proceedings.timing.elapsed): data-elapsed#endif></span>
     #endif
   </p>
   <ol class="case-track" aria-label="Case progress">
@@ -11,7 +14,9 @@
       <li#if(step.current): aria-current="step"#endif>#(step.label)</li>
     #endfor
   </ol>
-  #if(proceedings.note):
-    <p class="case-minute">#(proceedings.note)</p>
+  #if(count(proceedings.notes) > 0):
+    <p class="case-minute">
+      #for(note in proceedings.notes):<span>#(note)</span>#endfor
+    </p>
   #endif
 </div>
