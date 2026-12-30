@@ -186,6 +186,8 @@ The hour opens with an ordinary case. The next two sittings share a first-in, fi
 
 The Court of Administrative Appeals can affirm, vary or reverse the original ruling. The Office of Further Clarification illustrates the original wording without amending it. Both procedures preserve the original decree. Citizens submit no text or personal details. A filing books a hearing without calling a provider. At the hearing, the worker uses the published record alone and charges the original case for each reserved deliberation. [Citizen proceedings](docs/ARCHITECTURE.md#citizen-proceedings) describes retries and quota limits.
 
+At :45 the Office of Ministerial Consistency can [review its own record](docs/ARCHITECTURE.md#ex-officio-review). It checks decrees, appeal rulings and clarifications for incompatible instructions or unintended consequences. A corrective order appears alongside the original text with links to its supporting passages. If no action is warranted, no public entry is added. A new citizen order can bring the file back for review.
+
 Use a separate database for a trial and leave Buffer disconnected. Every ordinary ballot and decree creates a notice. Back up the database before switching schedules. Session identifiers sort after historical daily identifiers. To reverse a trial, restore the matching pre-trial database and configuration together.
 
 ### Schedule on a Sprite

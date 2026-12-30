@@ -38,8 +38,8 @@ struct OpenRouterCitizenDesk: CitizenDesk {
         """
         let fields: [String: Any] = [
             "disposition": ["type": "string", "enum": brief.motion.dispositions.map(\.rawValue)] as [String: Any],
-            "decision": ["type": "string", "minLength": 1, "maxLength": CitizenAnswer.decisionLimit] as [String: Any],
-            "reason": ["type": "string", "minLength": 1, "maxLength": CitizenAnswer.reasonLimit] as [String: Any]
+            "decision": ["type": "string", "minLength": 1, "maxLength": OrderText.decisionLimit] as [String: Any],
+            "reason": ["type": "string", "minLength": 1, "maxLength": OrderText.reasonLimit] as [String: Any]
         ]
         let schema: [String: Any] = [
             "type": "object", "properties": fields, "required": fields.keys.sorted(), "additionalProperties": false

@@ -199,8 +199,8 @@ struct CitizenProceedingsTests {
         func record(_ motion: CitizenMotion, _ booked: Int, closed: Date? = nil) -> CitizenProceeding {
             CitizenProceeding(motion: motion, bookedFor: booked, calledIn: nil, closedAt: closed, answer: nil)
         }
-        func rows(_ records: [CitizenProceeding]) -> [CitizenProceedingViewModel] {
-            CitizenProceedingViewModel.register(records, publicationID: 1, accepting: true, now: now)
+        func rows(_ records: [CitizenProceeding]) -> [ProceedingViewModel] {
+            ProceedingViewModel.register(records, publicationID: 1, accepting: true, now: now)
         }
 
         let appeal = record(.appeal, slot, closed: now.addingTimeInterval(30))

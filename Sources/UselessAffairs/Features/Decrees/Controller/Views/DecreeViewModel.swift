@@ -8,11 +8,12 @@ struct DecreeViewModel: Encodable, Sendable {
     let content: Content?
     let statement: Statement?
 
-    let proceedings: [CitizenProceedingViewModel]
+    let proceedings: [ProceedingViewModel]
 
-    init(_ entry: PublishedDecree, records: [CitizenProceeding] = [], accepting: Bool = false, now: Date = Date()) {
-        proceedings = entry.content == nil ? [] : CitizenProceedingViewModel.register(
-            records, publicationID: entry.publicationID, accepting: accepting, now: now
+    init(_ entry: PublishedDecree, records: [CitizenProceeding] = [], reviews: [RecordedReview] = [],
+         accepting: Bool = false, now: Date = Date()) {
+        proceedings = entry.content == nil ? [] : ProceedingViewModel.register(
+            records, reviews: reviews, publicationID: entry.publicationID, accepting: accepting, now: now
         )
         metadata = PageMetadata(
             "\(entry.title) · \(entry.reference)",

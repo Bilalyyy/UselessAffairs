@@ -54,7 +54,7 @@ struct FluentPublishedDecreeReader: PublishedDecreeReader, DecreePageReader {
     }
 }
 
-private extension PublishedDecree {
+extension PublishedDecree {
     init(_ record: PublishedDecreeRecord) throws {
         self.init(
             publicationID: try record.requireID(), reference: record.reference,

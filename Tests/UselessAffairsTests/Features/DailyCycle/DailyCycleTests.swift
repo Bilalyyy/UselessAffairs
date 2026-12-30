@@ -1074,3 +1074,53 @@ extension DailyCycleTests {
         }
     }
 }
+
+extension DailyCycleTests {
+    private struct NoGrounds: ReviewDesk {
+        func examine(_ brief: ReviewBrief) async throws -> ReviewFinding? { nil }
+    }
+
+    @Test func exOfficioUsesOnlyTheLastSeatThenOpensTheNextOrdinaryBallot() async throws {
+        try await withApp(configure: prepare) { app in
+            let policy = try ConsultationPolicy(schedule: .sessions)
+            func scheduled(at time: TimeInterval) -> RunDailyCycle {
+                var wake = cycle(app, at: time, schedule: .sessions)
+                let docket = FluentReviewDocket(database: app.db, now: { time })
+                wake.reviewDecrees = ReviewDecrees(docket: docket) { _ in NoGrounds() }
+                return wake
+            }
+
+            let first = try await scheduled(at: start + 900)(policy: policy)
+            let slot = Sitting(at: start + 2700)
+            #expect(first.ballot == .opened(slot.id - 1))
+            let before = try await scheduled(at: start + 1800)(policy: policy)
+            #expect(before.investigation != nil)
+            #expect(before.ballot == .reserved(slot.id))
+            #expect(before.review == nil)
+            let result = try await scheduled(at: slot.start)(policy: policy)
+            #expect(result.appointment?.procedure == .exOfficio)
+            #expect(result.review == .noGrounds)
+            #expect(result.ballot == .opened(slot.next.id))
+            let replay = try await scheduled(at: slot.start + 300)(policy: policy)
+            #expect(replay.review == nil)
+            #expect(replay.ballot == .existing(slot.next.id))
+            #expect(try await PublishedDecreeRecord.query(on: app.db).count() == 1)
+            #expect(try await AppointmentRecord.query(on: app.db).count() == 1)
+            #expect(try await ConsultationRecord.query(on: app.db).count() == 2)
+        }
+    }
+
+    @Test func emptyMinisterialSeatFallsBackToOrdinaryVoting() async throws {
+        try await withApp(configure: prepare) { app in
+            let time = start + 1800
+            var wake = cycle(app, at: time, schedule: .sessions)
+            wake.reviewDecrees = ReviewDecrees(docket: FluentReviewDocket(database: app.db, now: { time })) { _ in
+                Issue.record("No published record to examine")
+                return NoGrounds()
+            }
+            let result = try await wake(policy: ConsultationPolicy(schedule: .sessions))
+            #expect(result.ballot == .opened(Sitting(at: time).next.id))
+            #expect(try await AppointmentRecord.query(on: app.db).count() == 0)
+        }
+    }
+}

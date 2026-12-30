@@ -1,10 +1,10 @@
 import Foundation
 
-struct CitizenProceedingViewModel: Encodable, Sendable {
+struct ProceedingViewModel: Encodable, Sendable {
     let id: String
     let office: String
-    let description: String
-    let button: String
+    var description: String?
+    var button: String?
     let action: String?
     let reasonsHeading: String
     var dateTime: String?
@@ -13,27 +13,66 @@ struct CitizenProceedingViewModel: Encodable, Sendable {
     var status: String?
     var decision: String?
     var reason: String?
+    var issue: String?
+    var citations: [Citation] = []
+
+    struct Citation: Encodable, Sendable {
+        let label: String
+        let text: String
+        let path: String
+
+        init(_ passage: ReviewPassage) {
+            label = passage.reference + " · " + passage.label
+            text = passage.text
+            let anchor: String = switch passage.id {
+            case "appeal", "appealReasons": "appeal"
+            case "clarification", "clarificationReasons": "clarification"
+            case "grounds": "grounds"
+            case "reply": "reply"
+            default: passage.id.hasPrefix("ex-officio-") ? passage.id : "ruling"
+            }
+            path = PublicRecordPath.decree(passage.publicationID) + "#" + anchor
+        }
+    }
 
     static func register(
-        _ records: [CitizenProceeding], publicationID: Int, accepting: Bool, now: Date
+        _ records: [CitizenProceeding], reviews: [RecordedReview] = [],
+        publicationID: Int, accepting: Bool, now: Date
     ) -> [Self] {
-        // A delayed hearing can close out of booking order. Keep pending hearings
-        // after the recorded decisions, then offer any motions not yet filed.
-        let ordered = records.sorted { lhs, rhs in
-            switch (lhs.closedAt, rhs.closedAt) {
-            case let (a?, b?) where a != b: return a < b
-            case (_?, nil): return true
-            case (nil, _?): return false
-            default: return lhs.bookedFor < rhs.bookedFor
+        // A delayed hearing can close out of booking order. Keep the original
+        // slot as a stable tie-breaker, with scheduled hearings after orders.
+        var filed = reviews.map { ($0.recordedAt, Self(review: $0)) }
+        var pending: [Self] = []
+        for record in records.sorted(by: { $0.bookedFor < $1.bookedFor }) {
+            let row = Self(motion: record.motion, publicationID: publicationID, record: record, now: now)
+            if let date = record.closedAt {
+                filed.append((date, row))
+            } else {
+                pending.append(row)
             }
         }
-        var rows = ordered.map { Self(motion: $0.motion, publicationID: publicationID, record: $0, now: now) }
+        var rows = filed.sorted { $0.0 < $1.0 }.map(\.1) + pending
         if accepting {
             for motion in CitizenMotion.allCases where !records.contains(where: { $0.motion == motion }) {
                 rows.append(Self(motion: motion, publicationID: publicationID, record: nil, now: now))
             }
         }
         return rows
+    }
+
+    private init(review: RecordedReview) {
+        id = review.anchor
+        office = ReviewOrder.office
+        action = nil
+        reasonsHeading = "Reasons and passages cited"
+        dateTime = review.recordedAt.ISO8601Format()
+        appointment = "Recorded · " + review.recordedAt.formatted(Date.VerbatimFormatStyle.utcMinute) + " (UTC)"
+        status = review.order.kind == .contradiction
+            ? "Ex officio order · Contradiction" : "Ex officio order · Unintended consequence"
+        issue = review.order.issue
+        decision = review.order.decision
+        reason = review.order.reason
+        citations = review.order.citations.map(Citation.init)
     }
 
     private init(motion: CitizenMotion, publicationID: Int, record: CitizenProceeding?, now: Date) {

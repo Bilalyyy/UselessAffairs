@@ -24,6 +24,7 @@ struct RunDailyCycle: Sendable {
         let refinementFailed: Bool
         let appointment: Appointment?
         let hearing: HearCitizenMotion.Outcome?
+        let review: ReviewDecrees.Outcome?
     }
 
     let ballots: any DailyBallots
@@ -34,6 +35,7 @@ struct RunDailyCycle: Sendable {
     var refine: RefineReserve?
     var agenda: (any SessionAgenda)?
     var hearMotion: HearCitizenMotion?
+    var reviewDecrees: ReviewDecrees?
 
     // SQLite owns the checkpoints. A single wake handles at most today's edition
     // and one due case, including a newly opened ballot with an immediate result.
@@ -87,13 +89,13 @@ struct RunDailyCycle: Sendable {
 
     private func result(
         for ballot: Ballot, day: Int, report: InvestigationReport?, appointment: Appointment? = nil,
-        hearing: HearCitizenMotion.Outcome? = nil
+        hearing: HearCitizenMotion.Outcome? = nil, review: ReviewDecrees.Outcome? = nil
     ) async throws -> Result {
         // Use a separate idle wake. A late decision must not delay a poll or
         // turn a successful publication into a failed cycle.
         var refinement: RefinementStage?
         var failed = false
-        if ballot == .existing(day), report == nil, appointment == nil, hearing == nil, let refine {
+        if ballot == .existing(day), report == nil, appointment == nil, hearing == nil, review == nil, let refine {
             do {
                 refinement = try await refine(day: day)
             } catch is CancellationError {
@@ -104,7 +106,7 @@ struct RunDailyCycle: Sendable {
             }
         }
         return Result(ballot: ballot, investigation: report, refinement: refinement, refinementFailed: failed,
-                      appointment: appointment, hearing: hearing)
+                      appointment: appointment, hearing: hearing, review: review)
     }
 
     // Always give a real winner priority. If the work crosses a boundary,
@@ -135,6 +137,19 @@ struct RunDailyCycle: Sendable {
                 hearing = .deferred
             }
         }
+        // A called review survives missed wakes, but never pre-empts a
+        // winning case or an active citizen hearing.
+        var review: ReviewDecrees.Outcome?
+        if report == nil, hearing == nil, let reviewDecrees {
+            do {
+                review = try await reviewDecrees()
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                try Task.checkCancellation()
+                review = .deferred
+            }
+        }
         let upcoming = Sitting(at: now()).next
         let ballot: Ballot
         do {
@@ -146,7 +161,8 @@ struct RunDailyCycle: Sendable {
         } catch InvestigationError.modelBudgetExceeded {
             ballot = .deferred(upcoming.id)
         }
-        return try await result(for: ballot, day: upcoming.id, report: report, appointment: appointment, hearing: hearing)
+        return try await result(for: ballot, day: upcoming.id, report: report,
+                                appointment: appointment, hearing: hearing, review: review)
     }
 
     private func prepare(_ slot: Sitting, policy: ConsultationPolicy, agenda: any SessionAgenda) async throws -> Ballot {
@@ -156,6 +172,9 @@ struct RunDailyCycle: Sendable {
             if latest.closes > now() { return .waiting(latest.day) }
         }
         if try await agenda.reserved(for: slot) { return .reserved(slot.id) }
+        if slot.procedure == .exOfficio, let reviewDecrees, try await reviewDecrees.docket.schedule(for: slot) {
+            return .reserved(slot.id)
+        }
         guard slot.start - now() >= Sitting.minimumVotingTime else { return .deferred(slot.id) }
         var edition = try await editions.load(day: slot.id)
         if edition.shortlist == nil {

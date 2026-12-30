@@ -50,7 +50,7 @@ private func registerPublicRecords(_ app: Application, sessions: Bool) throws {
     let register = ReadDecreeRegister(reader: reader, treasury: treasury)
     let citizens = FluentCitizenRegister(database: app.db)
     try app.register(collection: DecreeRegisterViewController(
-        readRegister: register, citizens: citizens, accepting: sessions
+        readRegister: register, citizens: citizens, reviews: FluentReviewDocket(database: app.db), accepting: sessions
     ))
     if sessions {
         try app.register(collection: CitizenActionController(writer: citizens, origin: .configured))

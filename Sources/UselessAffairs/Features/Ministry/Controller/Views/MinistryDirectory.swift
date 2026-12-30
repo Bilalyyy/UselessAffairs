@@ -113,6 +113,11 @@ struct MinistryDirectory: Encodable, Sendable {
             duty: "Provides additional clarification where the original clarification has proved insufficiently clear."
         ),
         .init(
+            title: ReviewOrder.office,
+            designation: .swift("Ex officio review", "ExOfficio/Application/ReviewDecrees.swift"),
+            duty: "Examines the Ministry’s own decisions for problems of its own making. Where two instructions cannot both be obeyed, the Office issues a third."
+        ),
+        .init(
             title: "Office of Public Communications",
             designation: .init("Buffer · LinkedIn", "https://buffer.com/linkedin"),
             duty: "Ensures that matters of no public interest receive the widest possible public attention. Prepares an official notice for each ballot and decree."

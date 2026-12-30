@@ -1,6 +1,6 @@
 #extend("Shared/layout"):
   #export("head"):
-    <link rel="stylesheet" href="/assets/decrees/register.css?v=3">
+    <link rel="stylesheet" href="/assets/decrees/register.css?v=4">
   #endexport
   #export("content"):
     <a class="back-link" href="/decrees"><span aria-hidden="true">←</span> Register of Decrees</a>
@@ -34,17 +34,17 @@
             </section>
           </div>
         #endif
-        <section class="ruling">
+        <section class="ruling" id="ruling">
           <h2>Ministerial decree</h2>
           #if(content.debate):
             <strong>#(content.conclusion)</strong>
           #endif
           <p>#(content.decision)</p>
         </section>
-        <h2>Statement of reasons</h2>
+        <h2 id="grounds">Statement of reasons</h2>
         <p>#(content.reason)</p>
         #if(content.reply):
-          <h2>Response to the objection</h2>
+          <h2 id="reply">Response to the objection</h2>
           <p>#(content.reply)</p>
         #endif
         <h2>#(content.sourceHeading)</h2>
@@ -78,9 +78,9 @@
         <a class="report" href="#(content.consultation)">Consultation and electoral integrity report</a>
         #if(count(proceedings) > 0):
           <section class="citizen-register" aria-labelledby="proceedings">
-            <h2 id="proceedings">Citizen proceedings</h2>
-            <p>Each decree allows one collective appeal and one request for clarification.
-              The original text remains on record.</p>
+            <h2 id="proceedings">Subsequent proceedings</h2>
+            <p>Citizens may file one collective appeal and one request for clarification per decree.
+              The Ministry may also act on its own initiative. The original text remains on record.</p>
             #for(item in proceedings):
               <section class="citizen-motion" id="#(item.id)">
                 <h3>#(item.office)</h3>
@@ -99,11 +99,20 @@
                       <button type="submit">Check hearing status</button>
                     </form>
                   #endif
+                  #if(item.issue):
+                    <p class="review-issue">#(item.issue)</p>
+                  #endif
                   #if(item.decision):
                     <p><strong>#(item.decision)</strong></p>
                     <details class="order-reasons">
                       <summary>#(item.reasonsHeading)</summary>
                       <p>#(item.reason)</p>
+                      #for(citation in item.citations):
+                        <blockquote class="review-citation">
+                          <a href="#(citation.path)">#(citation.label)</a>
+                          <p>#(citation.text)</p>
+                        </blockquote>
+                      #endfor
                     </details>
                   #endif
                 #endif

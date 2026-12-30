@@ -30,23 +30,15 @@ enum CitizenMotion: String, CaseIterable, Codable, Sendable {
 struct CitizenAnswer: Codable, Equatable, Sendable {
     enum Disposition: String, Codable, Sendable { case affirmed, varied, reversed, clarified }
 
-    static let decisionLimit = WebFinding.summaryLimit(forDecree: true)
-    static let reasonLimit = WebFinding.reasonLimit
-
     let disposition: Disposition
     let decision: String
     let reason: String
 
     func validate(for motion: CitizenMotion) throws {
         guard motion.dispositions.contains(disposition),
-              Self.publishable(decision, limit: Self.decisionLimit), Self.publishable(reason, limit: Self.reasonLimit),
+              OrderText.isValid(decision, limit: OrderText.decisionLimit),
+              OrderText.isValid(reason, limit: OrderText.reasonLimit),
               Topic.key(decision) != Topic.key(reason) else { throw InvestigationError.invalidPlan }
-    }
-
-    private static func publishable(_ text: String, limit: Int) -> Bool {
-        QuestionAssessment.isPlainText(text, maximumBytes: 4 * limit) && text.unicodeScalars.count <= limit
-            && text.contains(where: \.isLetter) && !text.contains("://") && !text.contains("@")
-            && !text.lowercased().contains("www.") && !text.contains("<") && !text.contains(">")
     }
 }
 

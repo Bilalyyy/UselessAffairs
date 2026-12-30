@@ -126,7 +126,7 @@ struct MinistryTests {
                          "Founding Commission", "Office of Rejected Affairs Appeals", "National Reserve of Unresolved Affairs",
                          "Directorate of Investigations", "Decrees", "Treasury",
                          "Court of Administrative Appeals", "Office of Further Clarification",
-                         "Office of Public Communications", "Buffer", "LinkedIn"] {
+                         "Office of Ministerial Consistency", "Office of Public Communications", "Buffer", "LinkedIn"] {
                 #expect(html.contains(term), "Missing directory entry for \(term)")
             }
             let directory = MinistryDirectory()

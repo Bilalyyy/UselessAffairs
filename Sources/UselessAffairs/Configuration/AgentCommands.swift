@@ -89,6 +89,7 @@ func registerDailyCommands(
     let refinements = FluentRefinementStore(database: app.db)
     let agenda = FluentSessionAgenda(database: app.db)
     let docket = FluentCitizenRegister(database: app.db)
+    let reviews = FluentReviewDocket(database: app.db)
     let archive = FluentTopicArchive(database: app.db)
     let cycle = DailyCycleCommand(policy: policy, maintainArchive: archive.maintain) { [client = app.http.client.shared] model in
         try SpriteGateway.validateFreeID(model)
@@ -103,8 +104,16 @@ func registerDailyCommands(
                 transport: SpriteTransport(client: client)
             )
         }
+        let review = ReviewDecrees(docket: reviews) { attempt in
+            let models = try [model] + fallbackModels(primary: model)
+            return try OpenRouterReviewDesk(
+                model: models[(attempt - 1) % models.count], gateway: ConnectorDiscovery.openRouter(),
+                transport: SpriteTransport(client: client)
+            )
+        }
         return try RunDailyCycle(ballots: ballots, select: makeSelection(model),
-                                 investigate: makeWorker(model), refine: refine, agenda: agenda, hearMotion: hearing)
+                                 investigate: makeWorker(model), refine: refine, agenda: agenda,
+                                 hearMotion: hearing, reviewDecrees: review)
     }
     app.asyncCommands.use(SelectTopicCommand(schedule: policy.schedule, makeSelection: makeSelection), as: "select-topic")
     app.asyncCommands.use(InvestigateDueCommand(worker: makeWorker), as: "investigate-due")

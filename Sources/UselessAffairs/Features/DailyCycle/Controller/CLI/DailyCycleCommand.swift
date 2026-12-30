@@ -31,6 +31,13 @@ struct DailyCycleCommand: AsyncCommand {
         case .unresolved: context.console.warning("Citizen hearing closed without an order. Check the connector and model limits.")
         case nil: break
         }
+        switch result.review {
+        case .published: context.console.info("Ex officio order entered in the register.")
+        case .noGrounds: context.console.print("Ex officio examination found no grounds for intervention.")
+        case .deferred: context.console.warning("Ex officio examination deferred until a later wake.")
+        case .unresolved: context.console.warning("Ex officio examination closed without a decision.")
+        case nil: break
+        }
         switch result.ballot {
         case .reserved(let slot): context.console.print("Sitting \(slot) reserved for a pending matter.")
         case .deferred(let slot): context.console.print("Sitting \(slot) deferred pending time or funds.")

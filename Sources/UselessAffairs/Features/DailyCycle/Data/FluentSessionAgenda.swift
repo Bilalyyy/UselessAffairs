@@ -78,7 +78,7 @@ struct FluentSessionAgenda: SessionAgenda {
         return try row.appointment()
     }
 
-    private static func hasEdition(_ slot: Sitting, on db: any Database) async throws -> Bool {
+    static func hasEdition(_ slot: Sitting, on db: any Database) async throws -> Bool {
         try await TopicRecord.query(on: db).field(\.$id).filter(\.$id == slot.id).first() != nil
     }
 

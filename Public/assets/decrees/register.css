@@ -102,3 +102,8 @@
   text-decoration: underline;
   text-underline-offset: .2em;
 }
+
+.review-issue { font-style: italic; }
+.review-citation { margin: 1rem 0 0; padding-left: 1rem; border-left: 2px solid #987337; }
+.review-citation a { font: 600 .925rem/1.5 system-ui, sans-serif; }
+.review-citation p { font-size: 1rem; }

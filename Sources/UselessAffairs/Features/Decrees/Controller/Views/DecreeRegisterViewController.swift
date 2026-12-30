@@ -3,6 +3,7 @@ import Vapor
 struct DecreeRegisterViewController: RouteCollection, Sendable {
     let readRegister: ReadDecreeRegister
     let citizens: any CitizenProceedingReader
+    let reviews: any ReviewReader
     let accepting: Bool
 
     func boot(routes: any RoutesBuilder) throws {
@@ -14,7 +15,8 @@ struct DecreeRegisterViewController: RouteCollection, Sendable {
         guard let id = request.parameters.get("publication", as: Int.self),
               let decree = try await readRegister.publication(id: id) else { throw Abort(.notFound) }
         let records = decree.content == nil ? [] : try await citizens.proceedings(for: id)
-        let model = DecreeViewModel(decree, records: records, accepting: accepting)
+        let orders = decree.content == nil ? [] : try await reviews.reviews(for: id)
+        let model = DecreeViewModel(decree, records: records, reviews: orders, accepting: accepting)
         if model.proceedings.contains(where: { $0.action != nil || $0.refresh != nil }) {
             return try await request.renderPage("Decrees/show", model, allowing: .forms)
         }

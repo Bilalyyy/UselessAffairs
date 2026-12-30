@@ -10,6 +10,8 @@ The Ministry invites citizens to choose between absurd questions about anything 
 
 In session mode, citizens can appeal a published decree or request clarification. The Court challenges an assumption in the original decision and rules on a consequence the Ministry overlooked. The Office of Further Clarification explains how the original wording applies to a borderline case. The Ministry publishes both orders alongside the decree.
 
+The Office of Ministerial Consistency can act on its own initiative when the Ministry has created a problem. It can issue a corrective order citing the instructions in question. The original decisions remain available for comparison.
+
 Consider a hypothetical petition to count the time spent waiting for a lift as part of the journey.
 
 - **Thesis.** Pressing the call button commits the passenger to a destination. The journey has begun.
