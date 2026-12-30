@@ -1,5 +1,21 @@
 import Vapor
 
+enum SessionLayout: StorageKey {
+    typealias Value = Bool
+}
+
+private struct SessionPage<Model: Encodable & Sendable>: Encodable, Sendable {
+    let model: Model
+
+    private enum Keys: CodingKey { case sessionMode }
+
+    func encode(to encoder: any Encoder) throws {
+        try model.encode(to: encoder)
+        var layout = encoder.container(keyedBy: Keys.self)
+        try layout.encode(true, forKey: .sessionMode)
+    }
+}
+
 extension Request {
     /// The shared layout only needs local scripts and styles. Page-specific
     /// capabilities stay opt-in, even when displaying model-generated text.
@@ -12,7 +28,10 @@ extension Request {
     func renderPage(
         _ template: String, _ model: some Encodable & Sendable, allowing capabilities: PageCapability...
     ) async throws -> Response {
-        let page = try await view.render(template, model)
+        let sessions = application.storage[SessionLayout.self] == true
+        let page = try await sessions
+            ? view.render(template, SessionPage(model: model))
+            : view.render(template, model)
         let response = try await page.encodeResponse(for: self)
         var policy = [
             "default-src 'none'", "base-uri 'none'", "frame-ancestors 'none'",
@@ -20,7 +39,7 @@ extension Request {
             capabilities.contains(.forms) ? "form-action 'self'" : "form-action 'none'"
         ]
         if capabilities.contains(.images) { policy.append("img-src 'self'") }
-        if capabilities.contains(.localRequests) { policy.append("connect-src 'self'") }
+        if sessions || capabilities.contains(.localRequests) { policy.append("connect-src 'self'") }
         response.headers.replaceOrAdd(name: "Content-Security-Policy", value: policy.joined(separator: "; "))
         response.headers.replaceOrAdd(name: "X-Content-Type-Options", value: "nosniff")
         return response

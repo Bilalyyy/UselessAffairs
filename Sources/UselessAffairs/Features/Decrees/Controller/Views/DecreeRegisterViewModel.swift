@@ -4,7 +4,17 @@ struct DecreeRegisterViewModel: Encodable, Sendable {
     let navigation = SiteSection.decrees.navigation
 
     let metadata: PageMetadata
-    let entries: [RegisterCard]
+    struct Entry: Encodable, Sendable {
+        let card: RegisterCard
+        let proceedings: [Link]
+    }
+
+    struct Link: Encodable, Sendable {
+        let path: String
+        let label: String
+    }
+
+    let entries: [Entry]
     let isEmpty: Bool
     let isArchive: Bool
     let pagination: Pagination?
@@ -37,11 +47,21 @@ struct DecreeRegisterViewModel: Encodable, Sendable {
         entries = page.entries.map { entry in
             let outcome = entry.content?.disposition ?? "Archive entry"
             let cost = entry.expenditure.map { " · " + ministerialAmount($0.total) } ?? ""
-            return RegisterCard(
+            let card = RegisterCard(
                 reference: entry.reference, title: entry.title, path: PublicRecordPath.decree(entry.publicationID),
                 action: entry.content == nil ? "View entry" : "Read decree",
                 status: outcome + cost, dateLabel: "Issued", date: entry.content?.issuedAt
             )
+            let links = (page.proceedings[entry.publicationID] ?? []).map { item -> Link in
+                switch item {
+                case .citizen(let motion, let pending):
+                    let name = motion == .appeal ? "Appeal" : "Clarification"
+                    return Link(path: card.path + "#" + motion.rawValue, label: name + (pending ? " pending" : ""))
+                case .review(let revision):
+                    return Link(path: card.path + "#ex-officio-\(revision)", label: "Ex officio order")
+                }
+            }
+            return Entry(card: card, proceedings: links)
         }
         isEmpty = entries.isEmpty
     }

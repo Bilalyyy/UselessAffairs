@@ -91,6 +91,14 @@ Each wake checks one overdue investigation before considering a new ballot. The 
 
 `CreateSessionAppointments` stores bookings and assignments. `CreateOpenDecisionDays` indexes exceptional open decisions at the final investigation checkpoint to preserve the 30-day interval without loading thousands of journals. Older daily journals still participate in this check. Both migrations are additive. Reverting them removes the new records. Restore a matching backup and schedule before reverting a trial.
 
+### Pacing and publication
+
+The worker uses a UTC grid. The first wake refers an ordinary winner or calls a scheduled filing. Five minutes into the sitting the worker may take one research decision with its receipt, hear a citizen motion or examine a ministerial referral. From minute ten it can finish ordinary research within the existing time and spending limits or retry a failed order. No process sleeps between milestones. A missed wake shortens the remaining work window. The original booking determines the deadline even when the actual hearing starts late.
+
+The additive migration `AddSittingPublication` marks a completed investigation on the consultation queue and adds a pending result to each order docket. The ordinary journal remains the sole copy of a prepared decree. The next quarter-hour wake releases sealed work before new business. Pending orders are excluded from inference, including after the lease expires. Citizen rulings are released before checking the revision of any sealed ministerial review. A superseded review closes privately. No release consumes a model call. Back up the database before migration and restore the matching snapshot when reverting a trial with sealed work.
+
+The session-only `/sittings` page lists confirmed business, provisional seats and recent public decisions. The live fragment is read-only and uncached. Visible pages check it every 30 seconds and at the next boundary using server time. The refresh preserves keyboard focus and open reasons. It never replaces a voting form. The public board does not name the subject of an internal review until an order is issued.
+
 ## Citizen proceedings
 
 With voting enabled in session mode, the decree page offers two motions. The Court can affirm, vary or reverse a ruling. The Office can only clarify the original decree. Both work from the same immutable text, even if a previous order exists. The order appears alongside that decree and has no separate ballot or social notice. Other schedules display existing entries without accepting new ones.

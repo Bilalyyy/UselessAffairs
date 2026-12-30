@@ -1,6 +1,7 @@
 /// The active section follows the view, including archived consultation reports.
 enum SiteSection: String, CaseIterable, Sendable {
     case ministry = "/"
+    case sittings = "/sittings"
     case consultations = "/consultations"
     case decrees = "/decrees"
     case treasury = "/treasury"
@@ -15,10 +16,12 @@ enum SiteSection: String, CaseIterable, Sendable {
         let path: String
         let label: String
         let current: Bool
+        let sessionOnly: Bool
     }
 
     private var label: String {
         switch self {
+        case .sittings: "Sittings"
         case .decrees: "Decrees"
         case .consultations: "Consultations"
         case .treasury: "Treasury"
@@ -32,6 +35,6 @@ enum SiteSection: String, CaseIterable, Sendable {
 
     // Footer pages have no active item in the main navigation.
     static func navigation(current: SiteSection? = nil) -> [Link] {
-        allCases.map { Link(path: $0.rawValue, label: $0.label, current: $0 == current) }
+        allCases.map { Link(path: $0.rawValue, label: $0.label, current: $0 == current, sessionOnly: $0 == .sittings) }
     }
 }

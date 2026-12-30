@@ -15,7 +15,8 @@ func configure(_ app: Application, policy: ConsultationPolicy) async throws {
     registerInvestigationCommand(app)
 
     app.views.use(.leaf)
-    app.middleware.use(FileMiddleware(publicDirectory: app.directory.publicDirectory))
+    // Revalidate stable asset URLs with ETags so shared and feature styles stay in sync.
+    app.middleware.use(FileMiddleware(publicDirectory: app.directory.publicDirectory, cachePolicy: .noCache))
 
     try registerConsultations(app, policy: policy)
     try registerPublicRecords(app, sessions: policy.schedule == .sessions)
@@ -53,6 +54,8 @@ private func registerPublicRecords(_ app: Application, sessions: Bool) throws {
         readRegister: register, citizens: citizens, reviews: FluentReviewDocket(database: app.db), accepting: sessions
     ))
     if sessions {
+        app.storage[SessionLayout.self] = true
+        try app.register(collection: SittingViewController(reader: FluentSittingReader(database: app.db)))
         try app.register(collection: CitizenActionController(writer: citizens, origin: .configured))
     }
 }

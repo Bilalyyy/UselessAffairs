@@ -55,7 +55,7 @@ struct MinistryDirectory: Encodable, Sendable {
         .init(
             title: "General Secretariat",
             designation: .init("Daily cycle · Fly Automations", "https://docs.fly.io/sprites/sprites-2/automations"),
-            duty: "Convenes the daily sitting. An overdue inquiry takes precedence over the preparation of new business."
+            duty: "Convenes the Ministry at the appointed hour. An overdue inquiry takes precedence over the preparation of new business."
         ),
         .init(
             title: "Founding Commission",

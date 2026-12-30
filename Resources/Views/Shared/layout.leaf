@@ -13,11 +13,15 @@
   #if(metadata.absoluteURL):
     <meta property="og:url" content="#(metadata.absoluteURL)">
   #endif
-  <link rel="stylesheet" href="/assets/shared/site.css">
+  <link rel="stylesheet" href="/assets/shared/site.css?v=2">
   <script defer src="/assets/shared/navigation.js"></script>
   #if(!isLegalPage):
     <link rel="stylesheet" href="/assets/shared/cookie-notice.css">
     <script defer src="/assets/shared/cookie-notice.js"></script>
+  #endif
+  #if(sessionMode):
+    <link rel="stylesheet" href="/assets/sittings/board.css?v=2">
+    <script defer src="/assets/sittings/live.js?v=2"></script>
   #endif
   #import("head")
 </head>
@@ -35,9 +39,18 @@
     <button hidden class="menu-toggle" type="button" aria-expanded="false" aria-controls="primary">Menu</button>
     <nav id="primary" aria-label="Main">
       #for(link in navigation):
-        <a href="#(link.path)"#if(link.current): aria-current="page"#endif>#(link.label)</a>
+        #if(sessionMode || !link.sessionOnly):
+          <a href="#(link.path)"#if(link.current): aria-current="page"#endif>#(link.label)</a>
+        #endif
       #endfor
     </nav>
+    #if(sessionMode):
+      <a class="sitting-strip" href="/sittings">
+        <span class="board-link">Order of business <span aria-hidden="true">→</span></span>
+        <span data-activity>Quarter-hour sittings</span>
+        <span class="next-clock">Next sitting in <strong data-countdown>—</strong></span>
+      </a>
+    #endif
   </header>
   <main id="main" tabindex="-1">
     #import("content")

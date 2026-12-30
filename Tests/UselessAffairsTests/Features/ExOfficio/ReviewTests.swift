@@ -390,7 +390,7 @@ extension ReviewTests {
             #expect(row.pending == nil && row.resolution == .superseded)
             #expect(try await docket.reviews(for: 1).isEmpty)
             let client = try app.testing()
-            for path in ["/decrees", "/decrees/1"] {
+            for path in ["/decrees", "/decrees/1", "/sittings/live"] {
                 let response = try await client.sendRequest(.GET, path)
                 #expect(response.status == .ok)
                 let page = response.body.string

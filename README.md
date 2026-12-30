@@ -182,6 +182,10 @@ With voting enabled, set `PUBLIC_CONSULTATION_SCHEDULE=sessions` on both the wor
 
 Use the same `daily-cycle` command and an external wake every five minutes. Each sitting begins on a UTC quarter hour. An ordinary ballot closes when its sitting begins. An earlier ballot always retains its original deadline. The worker skips missed voting windows and preserves unfinished investigations. It requires at least one minute of voting time.
 
+Visit `/sittings` to see the order of business. The masthead shows the current procedure and counts down to the next sitting using server time. The board distinguishes booked matters from provisional slots. An open vote never identifies a winner.
+
+A sitting opens the file at minute zero. At minute five, the worker can take one research step or hear an order. At minute ten, it can complete the investigation or resume interrupted work. A validated outcome stays sealed until the first wake at or after minute fifteen. The worker never waits in memory or calls a model just to fill the interval. Late work skips elapsed milestones.
+
 The hour opens with an ordinary case. The next two sittings share a first-in, first-out queue for appeals and clarifications. The final sitting is reserved for a ministerial initiative. An empty seat goes to an ordinary ballot. Each complete decree accepts one collective appeal and one request for clarification. The appointment and any subsequent order appear on the decree page.
 
 The Court of Administrative Appeals can affirm, vary or reverse the original ruling. The Office of Further Clarification illustrates the original wording without amending it. Both procedures preserve the original decree. Citizens submit no text or personal details. A filing books a hearing without calling a provider. At the hearing, the worker uses the published record alone and charges the original case for each reserved deliberation. [Citizen proceedings](docs/ARCHITECTURE.md#citizen-proceedings) describes retries and quota limits.

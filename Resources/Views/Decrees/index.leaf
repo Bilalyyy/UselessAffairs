@@ -1,7 +1,7 @@
 #extend("Shared/layout"):
   #export("head"):
     <link rel="stylesheet" href="/assets/shared/register.css">
-    <link rel="stylesheet" href="/assets/decrees/register.css">
+    <link rel="stylesheet" href="/assets/decrees/register.css?v=5">
   #endexport
   #export("content"):
     <h1>Register of Decrees</h1>
@@ -18,8 +18,17 @@
       </div>
       #extend("Decrees/pagination")
       <ul class="register-list">
-        #for(card in entries):
-          <li id="#(card.reference)">#extend("Shared/register-card")</li>
+        #for(entry in entries):
+          <li id="#(entry.card.reference)">
+            #with(entry):#extend("Shared/register-card")#endwith
+            #if(count(entry.proceedings) > 0):
+              <div class="register-orders">
+                #for(order in entry.proceedings):
+                  <a href="#(order.path)">#(order.label) <span aria-hidden="true">→</span></a>
+                #endfor
+              </div>
+            #endif
+          </li>
         #endfor
       </ul>
       #extend("Decrees/pagination")

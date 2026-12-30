@@ -6,6 +6,11 @@ struct DecreePage: Sendable {
     let through: Int?
     let hasNewerPublications: Bool
     var entries: [PublishedDecree]
+    enum Proceeding: Sendable {
+        case citizen(CitizenMotion, pending: Bool)
+        case review(revision: Int)
+    }
+    var proceedings: [Int: [Proceeding]] = [:]
 }
 
 protocol DecreePageReader: Sendable {

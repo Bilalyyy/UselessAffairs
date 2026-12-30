@@ -1,0 +1,13 @@
+<li class="sitting-row">
+  #if(row.path):<a href="#(row.path)">#else:<div>#endif
+    <time datetime="#(row.stamp)">#(row.clock)</time>
+    <span class="sitting-subject">
+      <span class="sitting-kind">#(row.kind)</span>
+      <strong>#(row.question)</strong>
+    </span>
+    <span class="sitting-status">
+      #if(row.late):<span class="overrun">Overdue#if(row.delay > 0): · #(row.delay) min#endif</span>#endif
+      #(row.status)#if(row.path): <span aria-hidden="true">→</span>#endif
+    </span>
+  #if(row.path):</a>#else:</div>#endif
+</li>

@@ -47,10 +47,28 @@ struct FluentPublishedDecreeReader: PublishedDecreeReader, DecreePageReader {
             .sort(\.$id, .descending)
             .page(withIndex: number, size: DecreePage.size)
         guard !result.items.isEmpty else { return nil }
-        return DecreePage(
+        var page = DecreePage(
             number: number, pageCount: result.metadata.pageCount, through: bound,
             hasNewerPublications: hasNewerPublications, entries: try result.items.map(PublishedDecree.init)
         )
+        // Batch by page, including pending citizen business. A review is public
+        // only after an order has actually entered the register.
+        let ids = page.entries.filter { $0.content != nil }.map(\.publicationID)
+        guard !ids.isEmpty else { return page }
+        let citizens = try await CitizenFilingRecord.query(on: database)
+            .field(\.$publicationID).field(\.$motion).field(\.$closedAt)
+            .filter(\.$publicationID ~~ ids).sort(\.$motion).all()
+        for row in citizens {
+            page.proceedings[row.publicationID, default: []].append(.citizen(row.motion, pending: row.closedAt == nil))
+        }
+        let reviews = try await MinisterialReviewRecord.query(on: database)
+            .field(\.$publicationID).field(\.$revision).field(\.$resolution)
+            .filter(\.$publicationID ~~ ids).filter(\.$closedAt != nil).sort(\.$revision).all()
+        for row in reviews {
+            guard case .issued = row.resolution else { continue }
+            page.proceedings[row.publicationID, default: []].append(.review(revision: row.revision))
+        }
+        return page
     }
 }
 

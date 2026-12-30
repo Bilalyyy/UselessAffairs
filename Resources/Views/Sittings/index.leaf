@@ -1,0 +1,15 @@
+#extend("Shared/layout"):
+  #export("content"):
+    <div class="sitting-page">
+      <p class="sitting-kicker">Office of the Clerk · All times UTC</p>
+      <h1>Order of business</h1>
+      #extend("Sittings/board")
+      <section class="sitting-notes">
+        <h2>Standing arrangements</h2>
+        <p>Each sitting lasts fifteen minutes. The Ministry may reach a decision early. It will nevertheless observe the full period of official consideration.</p>
+        <p>The hour opens with ordinary business. The next two sittings hear citizen requests in order of receipt. At a quarter to the hour, the Ministry examines difficulties of its own making. Vacant sittings may be put to a vote.</p>
+        <a href="/decrees">File an appeal or request clarification</a>
+      </section>
+    </div>
+  #endexport
+#endextend

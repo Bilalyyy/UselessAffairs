@@ -1,0 +1,23 @@
+<div id="sitting-board" data-now="#(timestamp)" data-next="#(next)" data-headline="#(headline)">
+  <section class="current-sitting">
+    <h2>Before the Ministry</h2>
+    #if(count(current) > 0):
+      <ul>#for(row in current):#extend("Sittings/row")#endfor</ul>
+    #else:
+      <p>The Clerk is awaiting the next item of business.</p>
+    #endif
+    #if(delayed):
+      <p class="overrun">The sitting has overrun. The delay has been duly recorded and will be dealt with in due course.</p>
+    #endif
+  </section>
+  <section>
+    <h2>Forthcoming sittings</h2>
+    <ul>#for(row in upcoming):#extend("Sittings/row")#endfor</ul>
+  </section>
+  #if(count(recent) > 0):
+    <section id="recent-decisions">
+      <h2>Decisions entered in the register</h2>
+      <ul>#for(row in recent):#extend("Sittings/row")#endfor</ul>
+    </section>
+  #endif
+</div>

@@ -1141,3 +1141,72 @@ extension DailyCycleTests {
         }
     }
 }
+
+extension DailyCycleTests {
+    private struct Orders: CitizenDesk {
+        func decide(_ brief: CitizenBrief) async throws -> CitizenAnswer {
+            brief.motion == .appeal ? ReviewTests.appeal : ReviewTests.clarification
+        }
+    }
+
+    @Test func fourSittingsShareTheHourAndReleaseEachDecisionOnce() async throws {
+        try await withApp(configure: prepare) { app in
+            let policy = try ConsultationPolicy(schedule: .sessions)
+            let original = PublishedDecreeRecord()
+            original.reference = "MUA-DEC-42"
+            original.title = "Can a shadow be taxed?"
+            original.content = try ReviewTests.decree()
+            try await original.create(on: app.db)
+            let filings = FluentCitizenRegister(database: app.db, now: { start - 900 })
+            _ = try await filings.file(.appeal, publicationID: 1)
+            _ = try await filings.file(.clarification, publicationID: 1)
+            let board = FluentSittingReader(database: app.db)
+
+            @discardableResult
+            func advance(_ offset: Double) async throws -> RunDailyCycle.Result {
+                let time = start + offset
+                var wake = cycle(app, at: time, schedule: .sessions)
+                let docket = FluentCitizenRegister(database: app.db, now: { time })
+                wake.hearMotion = HearCitizenMotion(docket: docket) { _ in Orders() }
+                let reviews = FluentReviewDocket(database: app.db, now: { time })
+                wake.reviewDecrees = ReviewDecrees(docket: reviews) { _ in
+                    ReviewTests.Desk(recommendation: .issue(ReviewTests.conflict))
+                }
+                return try await wake(policy: policy)
+            }
+
+            try await advance(-900)
+            let expected: [Procedure] = [.ordinary, .appeal, .clarification, .exOfficio]
+            for (index, procedure) in expected.enumerated() {
+                let offset = Double(index * 900)
+                try await advance(offset + 2)
+                let opening = try await board.board(at: start + offset + 3)
+                #expect(opening.inSession.map(\.procedure) == [procedure])
+                #expect(opening.inSession.first?.state == .referred)
+                #expect(opening.decisions.count == index + 1)
+                try await advance(offset + 301)
+                try await advance(offset + 600)
+                let pending = try await board.board(at: start + offset + 899)
+                #expect(pending.inSession.first?.state == .sealed)
+                #expect(pending.decisions.count == index + 1)
+                let count = try await TreasuryEntryRecord.query(on: app.db).count()
+                try await advance(offset + 899)
+                #expect(try await TreasuryEntryRecord.query(on: app.db).count() == count)
+            }
+
+            let client = try app.testing()
+            let sealed = try await client.sendRequest(.GET, "/decrees").body.string
+            #expect(!sealed.contains("ex-officio-2"))
+            try await advance(3600)
+            try await advance(3601)
+            let final = try await board.board(at: start + 3601)
+            #expect(final.decisions.map(\.procedure) == [.exOfficio, .clarification, .appeal, .ordinary, .ordinary])
+            let html = try await client.sendRequest(.GET, "/decrees").body.string
+            for anchor in ["appeal", "clarification", "ex-officio-2"] {
+                #expect(html.contains("/decrees/1#" + anchor))
+            }
+            #expect(try await CitizenFilingRecord.query(on: app.db).count() == 2)
+            #expect(try await MinisterialReviewRecord.query(on: app.db).count() == 1)
+        }
+    }
+}

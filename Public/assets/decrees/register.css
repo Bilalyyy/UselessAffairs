@@ -107,3 +107,13 @@
 .review-citation { margin: 1rem 0 0; padding-left: 1rem; border-left: 2px solid #987337; }
 .review-citation a { font: 600 .925rem/1.5 system-ui, sans-serif; }
 .review-citation p { font-size: 1rem; }
+
+.register-orders {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem 1.35rem;
+  padding: .55rem clamp(1rem, 3vw, 1.6rem);
+  border-left: 4px solid #987337;
+  background: #f2efe6;
+  font: 600 .9rem/1.6 system-ui, sans-serif;
+}

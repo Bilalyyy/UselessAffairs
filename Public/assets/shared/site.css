@@ -1,3 +1,4 @@
+:root { --deadline-colour: #8b2035; }
 body {
   max-width: 60rem;
   margin: 0 auto;

@@ -3,7 +3,7 @@
 .admission { display: block; margin-top: .45rem; color: #73501e; font: 600 .875rem/1.5 system-ui, sans-serif; }
 .dates { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .3rem 1rem; border-block: 1px solid #a6afb5; padding: .9rem 0; }
 /* Emphasise the deadline even when the colour change is hard to distinguish. */
-.dates.closing-soon { color: #8b2035; font-weight: 600; }
+.dates.closing-soon { color: var(--deadline-colour); font-weight: 600; }
 .dates.closing-soon time { color: inherit; }
 section { padding: .3rem 1.5rem; border-left: 4px solid #987337; background: #f2efe6; }
 section h2 { margin-top: 1rem; }
