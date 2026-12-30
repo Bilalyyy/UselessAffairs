@@ -6,9 +6,13 @@ enum PressNotice {
             entry.title,
             "OFFICIAL GAZETTE · \(entry.reference)",
             content.decision,
+            "The Ministry’s autonomous AI agent conducted the inquiry, wrote the decree and selected it for the Gazette.",
             "Ministry of Useless Affairs\nSolving problems nobody has."
         ]
-        if let origin { sections.append("Read the decree\n" + origin.value + PublicRecordPath.decree(entry.publicationID)) }
+        if let origin {
+            let link = origin.value + PublicRecordPath.decree(entry.publicationID)
+            sections.append("Read the full decree and discover more problems no one asked us to solve.\n\(link)")
+        }
         return sections.joined(separator: "\n\n")
     }
 }

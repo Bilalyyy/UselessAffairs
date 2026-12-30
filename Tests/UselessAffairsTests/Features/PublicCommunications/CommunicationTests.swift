@@ -59,6 +59,18 @@ actor RecordingPage: CommunicationDestination {
 struct CommunicationTests {
     private let morning = 8.0 * 3600
     private let selected = PressEvent.decree(publicationID: 1)
+    private let expectedNotice = """
+        May clock 1 take a day off?
+
+        OFFICIAL GAZETTE · MUA-DEC-1
+
+        Clock 1 shall rest.
+
+        The Ministry’s autonomous AI agent conducted the inquiry, wrote the decree and selected it for the Gazette.
+
+        Ministry of Useless Affairs
+        Solving problems nobody has.
+        """
 
     private func pending(_ event: PressEvent, until deadline: TimeInterval, target: NoticeTarget? = nil,
                          on db: any Database) async throws {
@@ -94,16 +106,18 @@ struct CommunicationTests {
         try await pending(selected, until: morning + 3_600, target: target, on: app.db)
     }
 
-    @Test func draftReproducesOnlyThePublicQuestionAndRuling() async throws {
+    @Test func draftCreditsTheAgentAndInvitesReadersToExploreTheRegister() async throws {
         try await withApp(configure: prepare) { app async throws -> Void in
             let page = RecordingPage()
             let office = await page.office(app, at: morning + 10)
             #expect((try await office()).drafted == 1)
             let text = try #require(await page.drafts.first)
-            #expect(text.hasPrefix("May clock 1 take a day off?"))
-            #expect(text.contains("Clock 1 shall rest."))
-            #expect(text.hasSuffix("https://ministry.example.org/decrees/1"))
-            #expect(!text.contains("The hands need a break."))
+            #expect(text == """
+                \(expectedNotice)
+
+                Read the full decree and discover more problems no one asked us to solve.
+                https://ministry.example.org/decrees/1
+                """)
             let record = try #require(try await CommunicationRecord.find(selected.key, on: app.db))
             #expect(record.state == .drafted)
             #expect(record.channel == page.channelID)
@@ -111,6 +125,14 @@ struct CommunicationTests {
             #expect((try await office()).drafted == 0)
             #expect(await page.reads == 1)
         }
+    }
+
+    @Test func draftWithoutPublicOriginKeepsTheAttributionAndOmitsTheInvitation() throws {
+        let entry = PublishedDecree(
+            publicationID: 1, reference: PublishedDecree.reference(for: 1),
+            title: "May clock 1 take a day off?", content: try Decree.gazetteRuling(1)
+        )
+        #expect(PressNotice.decree(entry, origin: nil) == expectedNotice)
     }
 
     @Test func unselectedNoticesCannotBypassTheGazette() async throws {
