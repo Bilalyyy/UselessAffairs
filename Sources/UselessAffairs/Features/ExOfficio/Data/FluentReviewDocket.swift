@@ -6,12 +6,7 @@ struct FluentReviewDocket: ReviewDocket, ReviewReader {
     var now: @Sendable () -> TimeInterval = { Date().timeIntervalSince1970 }
 
     func reviews(for publicationID: Int) async throws -> [RecordedReview] {
-        try await MinisterialReviewRecord.query(on: database)
-            .filter(\.$publicationID == publicationID).filter(\.$closedAt != nil)
-            .sort(\.$revision).all().compactMap { row in
-                guard case .issued(let order) = row.resolution, let time = row.closedAt else { return nil }
-                return RecordedReview(revision: row.revision, recordedAt: Date(timeIntervalSince1970: time), order: order)
-            }
+        try await MinisterialReviewRecord.publishedOrders(for: publicationID, on: database)
     }
 
     // Read a bounded set of recent decrees and recent additions to older files.
@@ -81,12 +76,16 @@ struct FluentReviewDocket: ReviewDocket, ReviewReader {
               let publication = try await reader.publication(id: row.publicationID) else {
             throw ConsultationError.unavailable
         }
-        var related: PublishedDecree?
-        if let id = row.relatedID { related = try await reader.publication(id: id) }
+        var related: RelatedReviewFile?
+        if let id = row.relatedID, let comparison = try await reader.publication(id: id) {
+            related = try await RelatedReviewFile(publication: comparison, answers: answers(for: id, on: database),
+                                                  orders: reviews(for: id))
+        }
         return try await ReviewBrief(
             sitting: appointment.bookedFor, ticket: appointment.ticket, attempt: row.attempts + 1,
             publication: publication, answers: answers(for: row.publicationID, on: database),
-            previous: reviews(for: row.publicationID), related: related, previousRejection: row.rejection
+            previous: reviews(for: row.publicationID), related: related,
+            previousRejection: row.rejection(for: related)
         )
     }
 
@@ -96,19 +95,22 @@ struct FluentReviewDocket: ReviewDocket, ReviewReader {
             guard let row = try await MinisterialReviewRecord.find(brief.ticket, on: db),
                   row.publicationID == brief.publicationID, row.closedAt == nil, row.pending == nil, row.busyUntil <= time,
                   row.attempts + 1 == brief.attempt, brief.attempt <= ReviewDecrees.maximumAttempts,
-                  try await answers(for: row.publicationID, on: db).count == brief.revision else { return false }
+                  try await row.evidenceIsCurrent(for: brief, on: db)
+            else { return false }
             // Before the first debit the booking can absorb a new filing. Once
             // charged, retries and the fallback index belong to that revision.
             if row.attempts > 0 && row.revision != brief.revision {
                 try await row.close(.superseded, at: time, on: db)
                 return false
             }
-            guard row.rejection == brief.previousRejection,
+            guard row.rejection(for: brief.related) == brief.previousRejection,
                   try await FluentSessionAgenda.availableCalls(at: time, on: db) > 0,
                   let entry = try await FluentPublishedDecreeReader(database: db).publication(id: row.publicationID),
                   let id = entry.investigationID else { return false }
             try await updateBudget(on: db, timestamp: time, .investigate(id: id, resource: .deliberation))
             row.revision = brief.revision
+            row.relatedRevision = brief.related?.revision
+            row.rejection = brief.previousRejection
             row.attempts = brief.attempt
             row.busyUntil = time + 150
             try await row.update(on: db)
@@ -122,7 +124,7 @@ struct FluentReviewDocket: ReviewDocket, ReviewReader {
                   row.publicationID == brief.publicationID, row.closedAt == nil, row.pending == nil,
                   row.revision == brief.revision, row.attempts == brief.attempt, row.attempts > 0
             else { return false }
-            guard try await answers(for: row.publicationID, on: db).count == row.revision else {
+            guard try await row.evidenceIsCurrent(on: db) else {
                 try await row.close(.superseded, at: now(), on: db)
                 return false
             }
@@ -143,9 +145,9 @@ struct FluentReviewDocket: ReviewDocket, ReviewReader {
                 brief.attempt == row.attempts + 1 && row.busyUntil <= time
             guard exhausted || (row.attempts > 0 && row.attempts == brief.attempt && row.revision == brief.revision)
             else { return false }
-            // A new citizen order during inference supersedes the brief. Close
-            // this version silently and let the next sitting examine the new one.
-            let current = try await answers(for: row.publicationID, on: db).count == row.revision
+            // A new order on either file invalidates the comparison, even
+            // when the proposed remedy only quotes the primary decree.
+            let current = try await row.evidenceIsCurrent(on: db)
             if current, let publishAt {
                 row.pending = resolution
                 row.busyUntil = publishAt

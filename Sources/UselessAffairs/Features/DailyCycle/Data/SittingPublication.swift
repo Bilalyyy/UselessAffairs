@@ -41,9 +41,8 @@ extension FluentSessionAgenda {
                 .limit(8).all()
             for row in reviews {
                 guard let pending = row.pending else { continue }
-                let count = try await CitizenFilingRecord.query(on: db)
-                    .filter(\.$publicationID == row.publicationID).filter(\.$answer != nil).count()
-                try await row.close(count == row.revision ? pending : .superseded, at: time, on: db)
+                let current = try await row.evidenceIsCurrent(on: db)
+                try await row.close(current ? pending : .superseded, at: time, on: db)
             }
         }
     }

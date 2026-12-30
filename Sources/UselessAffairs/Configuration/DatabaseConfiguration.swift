@@ -49,4 +49,5 @@ func registerMigrations(_ app: Application) {
     app.migrations.add(AddReviewRejection())
     app.migrations.add(AddSittingPublication())
     app.migrations.add(AddCaseSuspension())
+    app.migrations.add(AddRelatedReviewRevision())
 }

@@ -24,12 +24,13 @@ struct ProceedingViewModel: Encodable, Sendable {
         init(_ passage: ReviewPassage) {
             label = passage.reference + " · " + passage.label
             text = passage.text
-            let anchor: String = switch passage.id {
+            let section = String(passage.id.trimmingPrefix("related-"))
+            let anchor: String = switch section {
             case "appeal", "appealReasons": "appeal"
             case "clarification", "clarificationReasons": "clarification"
             case "grounds": "grounds"
             case "reply": "reply"
-            default: passage.id.hasPrefix("ex-officio-") ? passage.id : "ruling"
+            default: section.hasPrefix("ex-officio-") ? section : "ruling"
             }
             path = PublicRecordPath.decree(passage.publicationID) + "#" + anchor
         }

@@ -6,7 +6,7 @@ import Testing
 @testable import UselessAffairs
 
 struct ReviewEvidenceTests {
-    private func file(related: PublishedDecree? = nil, rejection: ReviewRejection? = nil) throws -> ReviewBrief {
+    private func file(related: RelatedReviewFile? = nil, rejection: ReviewRejection? = nil) throws -> ReviewBrief {
         let decree = try ReviewTests.decree()
         let publication = PublishedDecree(publicationID: 3, reference: "MUA-DEC-42",
                                            title: "Can a shadow be taxed?", content: decree)
@@ -58,6 +58,28 @@ struct ReviewEvidenceTests {
         #expect(ReviewSelection.choose(from: [old], answers: [1: 2], examined: [1: [2]]) == nil)
     }
 
+    @Test(arguments: CitizenMotion.appeal.dispositions)
+    func comparisonsCiteTheOperativeInstructionsInTheirOwnFile(disposition: CitizenAnswer.Disposition) throws {
+        let publication = PublishedDecree(publicationID: 4, reference: "MUA-DEC-42",
+                                          title: "Must a shadow declare its length?", content: try ReviewTests.decree())
+        let appeal = CitizenAnswer(disposition: disposition, decision: "Length is measured at noon.",
+                                   reason: "Longer shadows are harder to file.")
+        let correction = try file().resolve(ReviewTests.consequence)
+        let order = RecordedReview(revision: 1, recordedAt: .distantPast, order: correction)
+        let related = RelatedReviewFile(publication: publication,
+                                        answers: [.appeal: appeal, .clarification: ReviewTests.clarification],
+                                        orders: [order])
+        let brief = try file(related: related)
+        let passages = brief.passages.filter { $0.publicationID == 4 }
+        #expect(passages.contains { $0.id == "related" } == (disposition == .affirmed))
+        #expect(passages.suffix(3).map(\.text) == [appeal.decision, ReviewTests.clarification.decision, correction.decision])
+        #expect(passages.suffix(3).map { ProceedingViewModel.Citation($0).path } ==
+                ["/decrees/4#appeal", "/decrees/4#clarification", "/decrees/4#ex-officio-1"])
+        let finding = ReviewFinding(kind: .contradiction, evidence: ["related-appeal", "related-clarification"],
+                                    issue: "An issue.", decision: "A decision.", reason: "A reason.")
+        #expect(throws: ReviewRejection.missingPrimary) { try brief.resolve(finding) }
+    }
+
     @Test func freeReviewUsesOnlyAdoptedPassagesAndAcceptsAnExplicitDismissal() async throws {
         let title = "Does a shadow on private land owe tax?"
         let json = """
@@ -65,7 +87,8 @@ struct ReviewEvidenceTests {
          "reason":"The tax office closes after dark.","sources":[]}
         """
         let other = try JSONDecoder().decode(Decree.self, from: Data(json.utf8))
-        let related = PublishedDecree(publicationID: 4, reference: "MUA-DEC-43", title: title, content: other)
+        let publication = PublishedDecree(publicationID: 4, reference: "MUA-DEC-43", title: title, content: other)
+        let related = RelatedReviewFile(publication: publication, answers: [:], orders: [])
         let brief = try file(related: related)
         let gateway = try SpriteGateway(discovery: """
         {"match":"connected","connector":{"provider":"openrouter","gateway_base_url":"http://sprite.internal/v1/gateway/openrouter/test"}}

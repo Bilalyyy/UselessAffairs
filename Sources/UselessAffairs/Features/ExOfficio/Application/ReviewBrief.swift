@@ -1,5 +1,44 @@
 import Foundation
 
+/// One optional comparison, limited to the public instructions on that file.
+struct RelatedReviewFile: Sendable {
+    let publicationID: Int
+    let question: String
+    let revision: Int
+    let passages: [ReviewPassage]
+
+    init?(publication: PublishedDecree, answers: [CitizenMotion: CitizenAnswer], orders: [RecordedReview]) {
+        guard let content = publication.content else { return nil }
+        publicationID = publication.publicationID
+        question = publication.title
+        // Signed answers and published orders are immutable and append-only.
+        revision = answers.count + orders.count
+
+        var texts: [ReviewPassage] = []
+        func add(_ id: String, _ label: String, _ text: String) {
+            texts.append(ReviewPassage(id: id, publicationID: publication.publicationID, reference: publication.reference,
+                                       label: label, text: text))
+        }
+        // Never present a displaced ruling as a live instruction alongside its replacement.
+        if answers[.appeal]?.changesRuling != true {
+            add("related", "Related decree", content.decision)
+        }
+        for motion in CitizenMotion.allCases {
+            guard let answer = answers[motion] else { continue }
+            let label = "Related " + motion.rawValue + " · " + answer.disposition.rawValue
+            add("related-" + motion.rawValue, label, answer.decision)
+        }
+        for review in orders {
+            add("related-" + review.anchor, "Related ex officio order", review.order.decision)
+        }
+        passages = texts
+    }
+}
+
+private extension CitizenAnswer {
+    var changesRuling: Bool { disposition == .varied || disposition == .reversed }
+}
+
 /// Only adopted texts and their reasons are evidence. Neither side of the
 /// original debate, a pending filing nor a withdrawn proposal is an order.
 struct ReviewBrief: Sendable {
@@ -9,13 +48,13 @@ struct ReviewBrief: Sendable {
     let publicationID: Int
     let revision: Int
     let question: String
-    let relatedQuestion: String?
+    let related: RelatedReviewFile?
     let appealChangedRuling: Bool
     let previousRejection: ReviewRejection?
     let passages: [ReviewPassage]
 
     init(sitting: Int, ticket: UUID, attempt: Int, publication: PublishedDecree, answers: [CitizenMotion: CitizenAnswer],
-         previous: [RecordedReview], related: PublishedDecree?,
+         previous: [RecordedReview], related: RelatedReviewFile?,
          previousRejection: ReviewRejection? = nil) throws {
         guard let decree = publication.content else { throw ConsultationError.unavailable }
         self.sitting = sitting
@@ -25,8 +64,7 @@ struct ReviewBrief: Sendable {
         publicationID = publication.publicationID
         question = publication.title
         revision = answers.count
-        let outcome = answers[.appeal]?.disposition
-        appealChangedRuling = outcome == .varied || outcome == .reversed
+        appealChangedRuling = answers[.appeal]?.changesRuling == true
         var texts: [ReviewPassage] = []
         func add(_ id: String, _ label: String, _ text: String, _ source: PublishedDecree) {
             texts.append(ReviewPassage(id: id, publicationID: source.publicationID, reference: source.reference,
@@ -44,11 +82,11 @@ struct ReviewBrief: Sendable {
         for review in previous {
             add(review.anchor, "Earlier ex officio order", review.order.decision, publication)
         }
-        if let related, related.publicationID != publicationID, let content = related.content {
-            relatedQuestion = related.title
-            add("related", "Related decree", content.decision, related)
+        if let related, related.publicationID != publicationID {
+            self.related = related
+            texts += related.passages
         } else {
-            relatedQuestion = nil
+            self.related = nil
         }
         passages = texts
     }

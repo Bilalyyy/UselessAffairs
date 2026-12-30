@@ -58,7 +58,20 @@ struct ReviewTests {
         return FluentReviewDocket(database: app.db, now: { slot.start })
     }
 
-    private func sign(_ motion: CitizenMotion, at time: Double, in app: Application) async throws {
+    private func bookWithComparison(_ app: Application) async throws -> FluentReviewDocket {
+        let row = PublishedDecreeRecord()
+        row.reference = "MUA-DEC-43"
+        row.title = "Must a shadow register with the collector?"
+        let json = """
+        {"day":43,"issuedAt":0,"outcome":"ruling","decision":"Collectors must register every shadow.",
+         "reason":"The tax register has room in the margins.","sources":[]}
+        """
+        row.content = try JSONDecoder().decode(Decree.self, from: Data(json.utf8))
+        try await row.create(on: app.db)
+        return try await book(app)
+    }
+
+    private func sign(_ motion: CitizenMotion, at time: Double, in app: Application, publishAt: Double? = nil) async throws {
         let intake = FluentCitizenRegister(database: app.db, now: { time })
         let appointment = try await intake.file(motion, publicationID: 1)
         let start = Sitting.start(of: appointment.bookedFor)
@@ -67,7 +80,8 @@ struct ReviewTests {
         let docket = FluentCitizenRegister(database: app.db, now: { start })
         let brief = try #require(try await docket.next())
         try #require(try await docket.reserve(brief))
-        try #require(try await docket.finish(brief, answer: motion == .appeal ? Self.appeal : Self.clarification))
+        let answer = motion == .appeal ? Self.appeal : Self.clarification
+        try #require(try await docket.finish(brief, answer: answer, publishAt: publishAt))
     }
 
     @Test func concurrentWakesPublishOneGroundedOrderAfterBothCitizenDecisions() async throws {
@@ -372,6 +386,94 @@ extension ReviewTests {
             #expect(order.recordedAt.timeIntervalSince1970 == hour + 3620)
             #expect(try await worker(pacedBy: desk.now) == nil)
             #expect(try await TreasuryEntryRecord.query(on: app.db).count() == 1)
+        }
+    }
+
+    @Test func anAmendedComparisonIsReloadedBeforeSpendingAndLinksToTheAppeal() async throws {
+        try await withApp(configure: prepare) { app in
+            let docket = try await bookWithComparison(app)
+            let original = try #require(try await docket.next())
+            #expect(original.publicationID == 2 && original.related?.publicationID == 1)
+            #expect(original.passages.contains { $0.id == "related" })
+            try await sign(.appeal, at: hour + 3600, in: app)
+            let later = FluentReviewDocket(database: app.db, now: { hour + 5400 })
+            #expect(try await !later.reserve(original))
+            #expect(try await TreasuryEntryRecord.query(on: app.db).count() == 1)
+            let fresh = try #require(try await later.next())
+            #expect(fresh.attempt == 1 && fresh.revision == 0 && fresh.related?.revision == 1)
+            #expect(!fresh.passages.contains { $0.id == "related" })
+            let finding = ReviewFinding(kind: .consequence, evidence: ["decree", "related-appeal"],
+                                        issue: "The tax register now follows a moving boundary.",
+                                        decision: "Collectors shall register the shadow at noon.",
+                                        reason: "Only one length can fit in the margin.")
+            let worker = ReviewDecrees(docket: later) { _ in Desk(recommendation: .issue(finding)) }
+            #expect(try await worker() == .published)
+            let entry = try #require(try await later.reviews(for: 2).first)
+            #expect(entry.order.citations.last?.text == Self.appeal.decision)
+            let html = try await app.testing().sendRequest(.GET, "/decrees/2").body.string
+            #expect(html.contains("/decrees/1#appeal") && !html.contains("/decrees/1#ruling"))
+            #expect(try await TreasuryEntryRecord.query(on: app.db).count() == 2)
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func aChangedComparisonInvalidatesBothLiveAndSealedOrders(sealed: Bool) async throws {
+        try await withApp(configure: prepare) { app in
+            let docket = try await bookWithComparison(app)
+            let brief = try #require(try await docket.next())
+            try #require(try await docket.reserve(brief))
+            // A comparison can influence an order even if the final text only cites the primary.
+            let outcome = ReviewResolution.issued(try brief.resolve(Self.consequence))
+            if sealed {
+                try #require(try await docket.finish(brief, resolution: outcome, publishAt: hour + 3600))
+            }
+            // A late wake may have both orders to release in the same transaction.
+            try await sign(.clarification, at: hour + 3600, in: app, publishAt: sealed ? hour + 5400 : nil)
+            let later = FluentReviewDocket(database: app.db, now: { hour + 5400 })
+            if sealed {
+                try await FluentSessionAgenda(database: app.db, now: later.now).releaseOrders()
+            } else {
+                #expect(try await !later.finish(brief, resolution: outcome))
+            }
+            let row = try #require(try await MinisterialReviewRecord.find(brief.ticket, on: app.db))
+            #expect(row.pending == nil && row.resolution == .superseded)
+            #expect(try await later.reviews(for: 2).isEmpty)
+            #expect(try await TreasuryEntryRecord.query(on: app.db).count() == 2)
+        }
+    }
+
+    @Test func legacySealedComparisonCanOnlyUseAnUnamendedDecree() async throws {
+        try await withApp(configure: prepare) { app in
+            let docket = try await bookWithComparison(app)
+            let brief = try #require(try await docket.next())
+            try #require(try await docket.reserve(brief))
+            try #require(try await docket.finish(brief, resolution: .noGrounds(reason: nil), publishAt: hour + 3600))
+            let legacy = try #require(try await MinisterialReviewRecord.find(brief.ticket, on: app.db))
+            legacy.relatedRevision = nil
+            try await legacy.update(on: app.db)
+            #expect(try await legacy.evidenceIsCurrent(on: app.db))
+            try await sign(.appeal, at: hour + 3600, in: app)
+            try await FluentSessionAgenda(database: app.db, now: { hour + 5400 }).releaseOrders()
+            #expect(try await MinisterialReviewRecord.find(brief.ticket, on: app.db)?.resolution == .superseded)
+        }
+    }
+
+    @Test func aNewComparisonBetweenAttemptsRetainsTheDebitButDropsStaleGuidance() async throws {
+        try await withApp(configure: prepare) { app in
+            let docket = try await bookWithComparison(app)
+            let brief = try #require(try await docket.next())
+            try #require(try await docket.reserve(brief))
+            try #require(try await docket.recordRejection(.unknownPassage, for: brief))
+            try await sign(.clarification, at: hour + 3600, in: app)
+            let later = FluentReviewDocket(database: app.db, now: { hour + 5400 })
+            let retry = try #require(try await later.next())
+            #expect(retry.attempt == 2 && retry.previousRejection == nil)
+            #expect(retry.passages.contains { $0.id == "related-clarification" })
+            try #require(try await later.reserve(retry))
+            let row = try #require(try await MinisterialReviewRecord.find(brief.ticket, on: app.db))
+            #expect(row.rejection == nil && row.relatedRevision == 1)
+            #expect(try await later.finish(retry, resolution: .noGrounds(reason: nil)))
+            #expect(try await TreasuryEntryRecord.query(on: app.db).count() == 3)
         }
     }
 
