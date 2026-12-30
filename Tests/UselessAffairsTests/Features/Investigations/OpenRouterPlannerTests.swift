@@ -317,7 +317,7 @@ struct OpenRouterPlannerTests {
             let limits = InvestigationLimits(maximumModelUsage: adapter.maximumUsagePerCall)
             let run = RunInvestigation(planner: adapter, store: store, limits: limits)
             await #expect(throws: ConnectorError.invalidResponse) { try await run(.sample) }
-            await #expect(throws: InvestigationError.modelBudgetExceeded) { try await run(.sample) }
+            await #expect(throws: InvestigationError.caseBudgetExceeded) { try await run(.sample) }
             let saved = try await store.acquire(.sample)
             #expect(saved.progress == .pending)
             #expect(saved.modelUsage == adapter.maximumUsagePerCall)

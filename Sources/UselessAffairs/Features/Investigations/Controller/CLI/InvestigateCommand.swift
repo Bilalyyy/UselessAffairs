@@ -75,7 +75,7 @@ struct InvestigateCommand: AsyncCommand {
                 console.warning("Time limit reached. Run investigate to resume from the last checkpoint.")
             case .searchBudgetExceeded:
                 console.warning("No search credits available today. Resume after the next UTC budget refresh.")
-            case .modelBudgetExceeded, .toolLimitReached, .stepLimitReached:
+            case .modelBudgetExceeded, .caseBudgetExceeded, .toolLimitReached, .stepLimitReached:
                 console.warning("Case budget exhausted. Review the limits before retrying.")
             case .leaseLost:
                 console.warning("Case lease lost. This worker has stopped.")

@@ -74,7 +74,7 @@ struct InvestigationBudgetTests {
                 limits: .init(maximumModelUsage: cap), fallbackPlanners: [backup]
             )
             if status == 429 {
-                await #expect(throws: InvestigationError.modelBudgetExceeded) { try await run(.sample) }
+                await #expect(throws: InvestigationError.caseBudgetExceeded) { try await run(.sample) }
             } else {
                 await #expect(throws: ConnectorError.gatewayStatus(status)) { try await run(.sample) }
             }
@@ -122,7 +122,7 @@ struct InvestigationBudgetTests {
             let store = FluentInvestigationStore(database: app.db)
             let run = RunInvestigation(planner: planner, store: store, limits: .init(maximumModelUsage: cap))
             _ = try await run(.sample, oneStep: true)
-            await #expect(throws: InvestigationError.modelBudgetExceeded) { try await run(.sample) }
+            await #expect(throws: InvestigationError.caseBudgetExceeded) { try await run(.sample) }
             #expect(await planner.budgets.count == 1)
         }
     }

@@ -97,7 +97,7 @@ struct FluentSittingReader: SittingReader {
         let rows = try await ConsultationSchedule.query(on: db)
             .join(ConsultationRecord.self, on: \ConsultationSchedule.$id == \ConsultationRecord.$id)
             .field(\.$id).field(\.$ready).field(ConsultationRecord.self, \.$poll)
-            .sort(\.$id, .descending).limit(6).all()
+            .filter(\.$suspension == nil).sort(\.$id, .descending).limit(6).all()
         let ids = try rows.map { Investigation.id(forConsultation: try $0.requireID()) }
         guard !ids.isEmpty else { return [] }
         let opened = try await InvestigationRecord.query(on: db).field(\.$id).filter(\.$id ~~ ids).all()

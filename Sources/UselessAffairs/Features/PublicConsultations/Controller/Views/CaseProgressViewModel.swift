@@ -18,6 +18,7 @@ struct CaseProgressViewModel: Encodable {
     let status: String
     let day: Int
     let pending: Bool
+    let suspended: Bool
     let steps: [Step]
     let note: String?
     let decreeLink: String?
@@ -41,6 +42,10 @@ struct CaseProgressViewModel: Encodable {
             default: "Examination adjourned pending the next sitting"
             }
             message = Self.minute(activity, pause: pause, alternate: alternate)
+        case .suspended(let examined):
+            milestone = examined ? .inquiry : .referral
+            status = "Proceedings suspended pending administrative review"
+            message = "The file has been placed in the safekeeping of the Ministry. The Ministry remains at work."
         case .sealed:
             milestone = .inquiry
             status = "Decree sealed pending the close of the sitting"
@@ -51,7 +56,8 @@ struct CaseProgressViewModel: Encodable {
             message = nil
         }
         steps = Milestone.allCases.map { Step(label: $0.rawValue, current: $0 == milestone) }
-        pending = milestone != .decree
+        if case .suspended = state { suspended = true } else { suspended = false }
+        pending = milestone != .decree && !suspended
         if pending, let now, Sitting.isOverdue(day, at: now) {
             note = "The sitting has overrun. The delay has been entered in the minutes." + (message.map { " " + $0 } ?? "")
         } else {

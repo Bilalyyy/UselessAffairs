@@ -139,6 +139,8 @@ struct WinningCaseTests {
         try await withApp(configure: prepare) { app in
             let migration = CreateConsultationSchedule()
             let publication = AddSittingPublication()
+            let suspension = AddCaseSuspension()
+            try await suspension.revert(on: app.db)
             try await publication.revert(on: app.db)
             try await migration.revert(on: app.db)
             let row = ConsultationRecord()
@@ -151,11 +153,14 @@ struct WinningCaseTests {
             try await row.create(on: app.db)
             try await migration.prepare(on: app.db)
             try await publication.prepare(on: app.db)
+            try await suspension.prepare(on: app.db)
             let entry = try await ConsultationSchedule.find(41, on: app.db)
             #expect(entry?.nextAttempt == 90)
             #expect(entry?.ready == nil)
+            #expect(entry?.suspension == nil)
             try await open(app)
             await #expect(throws: ConsultationError.self) { try await worker(app, at: 160)() }
+            #expect(try await ConsultationSchedule.find(41, on: app.db)?.suspension == .invalidRecord)
             let report = try #require(try await worker(app, at: 161)())
             #expect(report.investigation.id == "consultation-42")
         }
@@ -545,6 +550,10 @@ struct WinningCaseTests {
             #expect(try await ConsultationSchedule.find(item.day, on: app.db) != nil)
             let journal = try await treasury.journal(for: item.seed.id)
             #expect(journal.charges.map(\.service) == [.opening, .counting, .publication])
+            // An interrupted worker leaves the completed journal for the next wake.
+            #expect(try await worker(app, at: 500)(scheduled: true) == nil)
+            #expect(try await ConsultationSchedule.find(item.day, on: app.db)?.suspension == .invalidRecord)
+            #expect(try await PublishedDecreeRecord.query(on: app.db).count() == 0)
         }
     }
 
@@ -702,6 +711,48 @@ extension WinningCaseTests {
             for text in ["http_429", "unknownCitation", "Private draft", "Private rationale"] {
                 #expect(!register.body.string.contains(text))
             }
+        }
+    }
+}
+
+extension FluentWinningCaseQueue {
+    /// Exercise just the durable handoff, without running a planner.
+    func prepareNext() async throws -> WinningCase? {
+        guard let claim = try await claimNext() else { return nil }
+        return try await prepare(claim)
+    }
+}
+
+extension WinningCaseTests {
+    @Test func delayedFailureCannotParkANewerClaimOrALiveWorker() async throws {
+        try await withApp(configure: prepare) { app in
+            try await open(app)
+            let first = FluentWinningCaseQueue(database: app.db, now: { 160 })
+            let old = try #require(try await first.claimNext())
+            let next = FluentWinningCaseQueue(database: app.db, now: { 460 })
+            let current = try #require(try await next.claimNext())
+            try await first.suspend(old, reason: .invalidRecord)
+            #expect(try await first.prepare(old) == nil)
+            let item = try #require(try await next.prepare(current))
+            let store = FluentInvestigationStore(database: app.db, now: { 460 })
+            let session = try await store.acquire(item.seed)
+            try await next.suspend(current, reason: .allowance)
+            let row = try #require(try await ConsultationSchedule.find(42, on: app.db))
+            #expect(row.suspension == nil && row.nextAttempt == 760)
+            try await store.release(session)
+            #expect(try await worker(app, at: 760)()?.progress.isComplete == true)
+        }
+    }
+
+    @Test func cancellationStillStopsTheWakeAndPreservesTheCase() async throws {
+        try await withApp(configure: prepare) { app in
+            try await open(app)
+            let queue = FluentWinningCaseQueue(database: app.db, now: { 160 })
+            let run = RunDueInvestigation(queue: queue) { _ in throw CancellationError() }
+            await #expect(throws: CancellationError.self) { try await run(scheduled: true) }
+            let row = try #require(try await ConsultationSchedule.find(42, on: app.db))
+            #expect(row.suspension == nil && row.nextAttempt == 460)
+            #expect(try await worker(app, at: 460)()?.progress.isComplete == true)
         }
     }
 }

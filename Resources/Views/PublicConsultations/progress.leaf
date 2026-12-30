@@ -1,4 +1,4 @@
-<div class="case-progress" data-case-day="#(proceedings.day)"#if(proceedings.pending): data-pending#endif>
+<div class="case-progress" data-case-day="#(proceedings.day)"#if(proceedings.pending): data-pending#endif#if(proceedings.suspended): data-suspended#endif>
   <p class="case-status" role="status">
     <strong>Case status</strong>
     <span>#(proceedings.status)</span>

@@ -6,7 +6,12 @@ final class ConsultationSchedule: Model, @unchecked Sendable {
     @ID(custom: "day", generatedBy: .user) var id: Int?
     @Field(key: "next_attempt") var nextAttempt: Double
     @OptionalField(key: "ready") var ready: Bool?
+    @OptionalField(key: "suspension") var suspension: CaseSuspension?
     init() {}
+
+    func matches(_ claim: CaseClaim) -> Bool {
+        suspension == nil && nextAttempt == claim.retryAt && (ready == true) == claim.sealed
+    }
 
     static func enqueue(_ poll: Consultation, on database: any Database) async throws {
         let entry = ConsultationSchedule()
@@ -44,5 +49,16 @@ struct CreateConsultationSchedule: AsyncMigration {
 
     func revert(on database: any Database) async throws {
         try await database.schema(ConsultationSchedule.schema).delete()
+    }
+}
+
+struct AddCaseSuspension: AsyncMigration {
+    func prepare(on database: any Database) async throws {
+        // Existing scheduled and sealed cases remain active.
+        try await database.schema(ConsultationSchedule.schema).field("suspension", .string).update()
+    }
+
+    func revert(on database: any Database) async throws {
+        try await database.schema(ConsultationSchedule.schema).deleteField("suspension").update()
     }
 }

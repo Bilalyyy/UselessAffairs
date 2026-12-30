@@ -95,32 +95,3 @@ struct WinningCase: Sendable {
         )
     }
 }
-
-protocol WinningCaseQueue: Sendable {
-    func hasDueCase() async throws -> Bool
-    func prepareNext() async throws -> WinningCase?
-    func finish(_ item: WinningCase) async throws
-}
-
-struct RunDueInvestigation: Sendable {
-    let queue: any WinningCaseQueue
-    var diagnostics = InvestigationDiagnostics()
-    let makeRunner: @Sendable (WinningCase) throws -> RunInvestigation
-
-    func callAsFunction(oneStep: Bool = false, pacedAt: TimeInterval? = nil) async throws -> InvestigationReport? {
-        guard let item = try await diagnostics.observe(.referral, { try await queue.prepareNext() }) else { return nil }
-        var trace = diagnostics
-        trace.day = item.day
-        var runner = try await trace.observe(.setup) { try makeRunner(item) }
-        runner.diagnostics = trace
-        // A single research decision includes the receipt for any search it requested.
-        let firstReading = Sitting.isSession(item.day) && pacedAt.map { $0 < SittingClock(item.day).deliberation } == true
-        let report = try await runner(item.seed, oneStep: oneStep || firstReading)
-        if report.progress.isComplete {
-            try await trace.observe(.publication, step: report.progress.steps.count) {
-                try await queue.finish(item)
-            }
-        }
-        return report
-    }
-}

@@ -9,16 +9,19 @@ const script = new Script(readFileSync(source, "utf8"), { filename: source.pathn
 function fixture(...replies) {
   const calls = [];
   let timer, visibility;
-  function fragment(day, published = false) {
+  function fragment(day, published = false, suspended = false) {
     return {
       dataset: { caseDay: day },
-      published,
-      hasAttribute(name) { return name === "data-pending" && !published; },
+      published, suspended,
+      hasAttribute(name) {
+        if (name === "data-suspended") return suspended;
+        return name === "data-pending" && !published && !suspended;
+      },
       querySelector(selector) {
         if (selector === ".case-status a") return published;
         return selector === '[aria-current="step"]';
       },
-      isEqualNode(other) { return published === other.published; },
+      isEqualNode(other) { return published === other.published && suspended === other.suspended; },
       replaceWith(other) { card = other; },
     };
   }
@@ -39,7 +42,7 @@ function fixture(...replies) {
       setTimeout(fn, wait) { timer = { fn, wait }; return 1; },
     },
     DOMParser: class {
-      parseFromString(body) { return { querySelector: () => fragment(body, body === "42") }; }
+      parseFromString(body) { return { querySelector: () => body === "suspended" ? fragment("42", false, true) : fragment(body, body === "42") }; }
     },
     async fetch(url, options) {
       calls.push([url, options.credentials, options.cache]);
@@ -51,6 +54,7 @@ function fixture(...replies) {
     calls,
     get wait() { return timer?.wait; },
     get published() { return card.published; },
+    get suspended() { return card.suspended; },
     async tick() { const fn = timer.fn; timer = undefined; await fn(); },
     hide(hidden) { document.hidden = hidden; visibility?.(); },
   };
@@ -80,5 +84,15 @@ test("failures and other cases leave the card intact and back off until recovery
   }
   await page.tick();
   assert.equal(page.published, true);
+  assert.equal(page.wait, undefined);
+});
+
+test("administrative suspension stops polling without announcing a decree", async () => {
+  const page = fixture("suspended");
+  await page.tick();
+  assert.equal(page.suspended, true);
+  assert.equal(page.published, false);
+  page.hide(true);
+  page.hide(false);
   assert.equal(page.wait, undefined);
 });

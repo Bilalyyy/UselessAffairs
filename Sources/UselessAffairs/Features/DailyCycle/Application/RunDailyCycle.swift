@@ -64,7 +64,7 @@ struct RunDailyCycle: Sendable {
                     // open immediately, even if the connectors are unavailable.
                     if try await investigate.queue.hasDueCase() {
                         checkedQueue = true
-                        report = try await investigate()
+                        report = try await investigate(scheduled: true)
                     }
                     try Task.checkCancellation()
                     edition = try await select(day: day)
@@ -79,11 +79,11 @@ struct RunDailyCycle: Sendable {
         } catch {
             // A ballot failure must not starve a winner that became due during selection.
             try Task.checkCancellation()
-            if !checkedQueue { _ = try await investigate() }
+            if !checkedQueue { _ = try await investigate(scheduled: true) }
             throw error
         }
         try Task.checkCancellation()
-        if !checkedQueue { report = try await investigate() }
+        if !checkedQueue { report = try await investigate(scheduled: true) }
         return try await result(for: ballot, day: day, report: report)
     }
 
@@ -114,15 +114,7 @@ struct RunDailyCycle: Sendable {
     private func runSession(_ policy: ConsultationPolicy) async throws -> Result {
         guard let agenda else { throw ConsultationError.configuration }
         try await agenda.releaseOrders()
-        let report: InvestigationReport?
-        do {
-            report = try await investigate(pacedAt: now())
-        } catch InvestigationError.modelBudgetExceeded {
-            // A shared quota pause is expected. A case-specific failure still
-            // needs the normal diagnostic and retry path.
-            guard try await agenda.availableCalls() == 0 else { throw InvestigationError.modelBudgetExceeded }
-            report = nil
-        }
+        let report = try await investigate(pacedAt: now(), scheduled: true)
         try Task.checkCancellation()
         let appointment = try await agenda.callNext()
         // A delayed winner takes priority. The durable docket can resume

@@ -50,7 +50,8 @@ struct FluentRefinementStore: RefinementStore {
         guard Int(time / 86_400) == Sitting.day(of: day),
               let row = try await ConsultationRecord.query(on: db).field(\.$poll)
                 .filter(\.$id == day).first(),
-              try await ConsultationSchedule.query(on: db).field(\.$id).filter(\.$id < day).first() == nil
+              try await ConsultationSchedule.query(on: db).field(\.$id)
+                    .filter(\.$suspension == nil).filter(\.$id < day).first() == nil
         else { return false }
         let period = BudgetPeriod(Date(timeIntervalSince1970: time))
         var budget = try await ResearchBudgetRecord.find(period.month, on: db)?.ledger ?? ResearchBudget()

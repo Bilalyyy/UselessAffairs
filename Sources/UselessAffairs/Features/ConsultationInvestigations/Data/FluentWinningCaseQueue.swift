@@ -9,26 +9,20 @@ struct FluentWinningCaseQueue: WinningCaseQueue {
     // Scheduling hint only. Ownership still requires the transactional claim below.
     func hasDueCase() async throws -> Bool {
         try await ConsultationSchedule.query(on: database).field(\.$id)
-            .filter(\.$nextAttempt <= now()).first() != nil
+            .filter(\.$suspension == nil).filter(\.$nextAttempt <= now()).first() != nil
     }
 
-    func prepareNext() async throws -> WinningCase? {
-        let claimed: Int? = try await sqliteTransaction(on: database) { db in
+    func claimNext() async throws -> CaseClaim? {
+        try await sqliteTransaction(on: database) { db in
             let timestamp = now()
             // Do this before the claim, including wakes with a deferred or empty queue.
             // Later provider failures cannot roll back the removal of closed markers.
             try await ParticipationRecord.clearAfterClosure(at: timestamp, on: db)
-            // Release completed work without taking the new sitting's investigation turn.
-            if let sealed = try await ConsultationSchedule.query(on: db)
-                .filter(\.$ready == true).filter(\.$nextAttempt <= timestamp).sort(\.$id).first() {
-                let item = try await winningCase(day: sealed.requireID(), at: timestamp, on: db)
-                guard let record = try await InvestigationRecord.find(item.seed.id, on: db),
-                      record.progress.isComplete else { throw InvestigationError.invalidCheckpoint }
-                try await publishAndFinish(item, record: record, on: db)
-            }
+            // Claim sealed work before attempting publication. A bad journal must
+            // not roll back marker cleanup or sit permanently at the head of the queue.
             guard let entry = try await ConsultationSchedule.query(on: db)
-                .filter(\.$nextAttempt <= timestamp)
-                .sort(\.$nextAttempt, .ascending).sort(\.$id, .ascending).first() else { return nil }
+                .filter(\.$suspension == nil).filter(\.$nextAttempt <= timestamp)
+                .sort(\.$ready, .descending).sort(\.$nextAttempt).sort(\.$id).first() else { return nil }
             let day = try entry.requireID()
             // Defer this job before provider access. A failed run cannot starve
             // later ballots. The investigation lease protects long-running work.
@@ -36,17 +30,50 @@ struct FluentWinningCaseQueue: WinningCaseQueue {
             let milestone = Sitting.isSession(day) ? SittingClock(day).nextMilestone(after: timestamp) : nil
             entry.nextAttempt = milestone ?? (timestamp + ConsultationSchedule.retryDelay)
             try await entry.update(on: db)
-            return day
+            return CaseClaim(day: day, retryAt: entry.nextAttempt, sealed: entry.ready == true)
         }
-        // Commit the retry delay even if an old ballot has missing evidence.
-        guard let day = claimed else { return nil }
+    }
+
+    func suspend(_ claim: CaseClaim, reason: CaseSuspension) async throws {
+        try await sqliteTransaction(on: database) { db in
+            guard let entry = try await ConsultationSchedule.find(claim.day, on: db),
+                  entry.matches(claim) else { return }
+            let id = Investigation.id(forConsultation: claim.day)
+            // A damaged journal must not have to decode successfully to be parked.
+            let query = InvestigationRecord.query(on: db).field(\.$leaseUntil).filter(\.$id == id)
+            if reason == .allowance { query.field(\.$progress) }
+            if let record = try await query.first() {
+                guard record.leaseUntil <= now() else { return }
+                if reason == .allowance && record.progress.isComplete { return }
+            }
+            entry.suspension = reason
+            try await entry.update(on: db)
+        }
+    }
+
+    func prepare(_ claim: CaseClaim) async throws -> WinningCase? {
+        do {
+            return try await transfer(claim)
+        } catch FluentError.invalidField(let name, _, _) where ["edition", "snapshot", "progress", "model_usage"].contains(name) {
+            throw InvestigationError.invalidCheckpoint
+        } catch let error as any DatabaseError where error.isConstraintFailure {
+            // Replaying an inconsistent ledger cannot repair a duplicate civic charge.
+            throw InvestigationError.invalidCheckpoint
+        }
+    }
+
+    private func transfer(_ claim: CaseClaim) async throws -> WinningCase? {
+        let day = claim.day
         return try await sqliteTransaction(on: database) { db in
-            guard try await ConsultationSchedule.find(day, on: db) != nil else { return nil }
+            guard let entry = try await ConsultationSchedule.find(day, on: db),
+                  entry.matches(claim) else { return nil }
             // A retry or a month boundary can separate the claim from the
             // actual transfer. Date the charge in the transaction that posts it.
             let timestamp = now()
             var item = try await winningCase(day: day, at: timestamp, on: db)
-            if let existing = try await InvestigationRecord.find(item.seed.id, on: db) {
+            let existing = try await InvestigationRecord.find(item.seed.id, on: db)
+            if claim.sealed && existing?.progress.isComplete != true { throw InvestigationError.invalidCheckpoint }
+            if let existing {
                 guard existing.snapshot == item.seed,
                       existing.progress.steps.starts(with: item.initial.steps) else {
                     throw InvestigationError.invalidCheckpoint

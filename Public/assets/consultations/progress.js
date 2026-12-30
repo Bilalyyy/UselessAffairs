@@ -27,7 +27,7 @@
       const fragment = new DOMParser().parseFromString(await response.text(), "text/html");
       const next = fragment.querySelector(".case-progress[data-case-day]");
       if (next?.dataset.caseDay !== day || !next.querySelector('[aria-current="step"]') ||
-          (!next.hasAttribute("data-pending") && !next.querySelector(".case-status a"))) {
+          (!next.hasAttribute("data-pending") && !next.hasAttribute("data-suspended") && !next.querySelector(".case-status a"))) {
         throw new Error("Unexpected case");
       }
       if (!card.isEqualNode(next)) {

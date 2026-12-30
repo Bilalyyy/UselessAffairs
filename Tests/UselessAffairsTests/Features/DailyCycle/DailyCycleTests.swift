@@ -83,14 +83,15 @@ struct DailyCycleTests {
     private func cycle(
         _ app: Application, at time: TimeInterval, qualifying: Int = 8,
         failAfterSearch: Bool = false, failSelection: Bool = false, ordinaryIDs: Set<Int>? = nil,
-        schedule: BallotSchedule = .duration, noticeTarget: NoticeTarget? = nil
+        schedule: BallotSchedule = .duration, noticeTarget: NoticeTarget? = nil,
+        diagnostics: InvestigationDiagnostics = .init()
     ) -> RunDailyCycle {
         let clock: @Sendable () -> TimeInterval = { time }
         let store = FluentTopicStore(database: app.db, now: clock, schedule: schedule)
         let polls = FluentConsultations(database: app.db, noticeTarget: noticeTarget, now: clock)
         let queue = FluentWinningCaseQueue(database: app.db, noticeTarget: noticeTarget, now: clock)
         let cases = FluentInvestigationStore(database: app.db, now: clock)
-        let worker = RunDueInvestigation(queue: queue) { item in
+        let worker = RunDueInvestigation(queue: queue, diagnostics: diagnostics) { item in
             let planner = Planner(failAfterSearch: failAfterSearch, allowNoSearch: schedule == .sessions)
             let limits = try item.limits(modelAllowance: OpenRouterPlanner.researchAllowance,
                                         perCall: planner.maximumUsagePerCall)
@@ -557,9 +558,10 @@ struct DailyCycleTests {
             }
             _ = try await cycle(app, at: ballot.closes - 0.01)(policy: policy)
             #expect(try await ParticipationRecord.query(on: app.db).count() == 6)
-            await #expect(throws: ConnectorError.transportFailure) {
-                try await cycle(app, at: ballot.closes, failAfterSearch: true)(policy: policy)
-            }
+            let interrupted = try await cycle(app, at: ballot.closes, failAfterSearch: true)(policy: policy)
+            #expect(interrupted.investigation == nil)
+            let pending = try #require(try await ConsultationSchedule.find(day, on: app.db))
+            #expect(pending.suspension == nil && pending.nextAttempt == ballot.closes + 300)
             #expect(try await ParticipationRecord.query(on: app.db).count() == 0)
             _ = try await cycle(app, at: ballot.closes + 1)(policy: policy)
             let closed = try #require(try await polls.latestPoll())
@@ -575,9 +577,10 @@ struct DailyCycleTests {
     @Test func failedPlannerResumesAfterBackoffWithoutRepeatingTheSearch() async throws {
         try await withApp(configure: prepare) { app in
             let policy = try ConsultationPolicy(enabled: "false")
-            await #expect(throws: ConnectorError.transportFailure) {
-                try await cycle(app, at: start, failAfterSearch: true)(policy: policy)
-            }
+            let interrupted = try await cycle(app, at: start, failAfterSearch: true)(policy: policy)
+            #expect(interrupted.investigation == nil)
+            let pending = try #require(try await ConsultationSchedule.find(day, on: app.db))
+            #expect(pending.suspension == nil && pending.nextAttempt == start + 300)
             let early = try await cycle(app, at: start + 299)(policy: policy)
             #expect(early.investigation == nil)
             let retry = try await cycle(app, at: start + 300)(policy: policy)
@@ -1207,6 +1210,116 @@ extension DailyCycleTests {
             }
             #expect(try await CitizenFilingRecord.query(on: app.db).count() == 2)
             #expect(try await MinisterialReviewRecord.query(on: app.db).count() == 1)
+        }
+    }
+}
+
+extension DailyCycleTests {
+    @Test func exhaustedCaseIsParkedOnceAndTheNextWinnerPublishes() async throws {
+        try await withApp(configure: prepare) { app in
+            let policy = try ConsultationPolicy(schedule: .sessions)
+            let day = Sitting(at: start).id
+            _ = try await cycle(app, at: start - 900, schedule: .sessions)(policy: policy)
+            // The worker referred the file, then stopped before opening the next vote.
+            let queue = FluentWinningCaseQueue(database: app.db, now: { start })
+            _ = try await queue.prepareNext()
+            let id = Investigation.id(forConsultation: day)
+            let record = try #require(try await InvestigationRecord.find(id, on: app.db))
+            record.modelUsage = OpenRouterPlanner.researchAllowance
+            try await record.update(on: app.db)
+            let before = try await TreasuryEntryRecord.query(on: app.db).count()
+            let log = FluentInvestigationDiagnostics(database: app.db)
+
+            for offset in [300, 600, 899] {
+                let time = start + Double(offset)
+                let wake = cycle(app, at: time, failSelection: true, schedule: .sessions,
+                                 diagnostics: .init(record: log.record))
+                let result = try await wake(policy: policy)
+                #expect(result.ballot == (offset == 300 ? .opened(day + 1) : .existing(day + 1)))
+                #expect(result.investigation == nil)
+                #expect(try await ConsultationSchedule.find(day, on: app.db)?.suspension == .allowance)
+            }
+            #expect(try await TreasuryEntryRecord.query(on: app.db).count() == before)
+            let incidents = try await InvestigationIncidentRecord.query(on: app.db).all()
+            #expect(incidents.map(\.cause) == ["caseBudgetExceeded"])
+            #expect(incidents.first?.day == day)
+            let board = try await FluentSittingReader(database: app.db).board(at: start + 700)
+            #expect(board.inSession.isEmpty && board.upcoming.first?.state == .voting)
+            let html = try await app.testing().sendRequest(.GET, "/consultations/\(day)/progress").body.string
+            #expect(html.contains("Proceedings suspended") && html.contains("data-suspended"))
+            #expect(!html.contains("data-pending") && !html.contains("caseBudgetExceeded"))
+            for offset in [900, 1200, 1500, 1800] {
+                _ = try await cycle(app, at: start + Double(offset), schedule: .sessions)(policy: policy)
+            }
+            let publications = try await PublishedDecreeRecord.query(on: app.db).all()
+            #expect(publications.compactMap { $0.content?.day } == [day + 1])
+            let saved = try #require(try await InvestigationRecord.find(id, on: app.db))
+            #expect(saved.progress == record.progress && saved.modelUsage == record.modelUsage)
+            #expect(try await ConsultationSchedule.find(day, on: app.db)?.suspension == .allowance)
+        }
+    }
+
+    @Test func sharedQuotaPauseResumesAtTheNextFundedSitting() async throws {
+        try await withApp(configure: prepare) { app in
+            let policy = try ConsultationPolicy(schedule: .sessions)
+            _ = try await cycle(app, at: start - 900, schedule: .sessions)(policy: policy)
+            let day = Sitting(at: start).id
+            let ledger = try #require(try await ResearchBudgetRecord.query(on: app.db).first())
+            let period = BudgetPeriod(Date(timeIntervalSince1970: start))
+            ledger.ledger.modelCallsToday += ledger.ledger.availableCalls(in: period)
+            try await ledger.update(on: app.db)
+            let result = try await cycle(app, at: start + 600, schedule: .sessions)(policy: policy)
+            #expect(result.ballot == .opened(day + 1) && result.investigation == nil)
+            let entry = try #require(try await ConsultationSchedule.find(day, on: app.db))
+            #expect(entry.suspension == nil && entry.nextAttempt == start + 900)
+            let resumed = try await cycle(app, at: start + 900, schedule: .sessions)(policy: policy)
+            #expect(resumed.investigation?.progress.isComplete == true)
+            #expect(try await PublishedDecreeRecord.query(on: app.db).first()?.content?.day == day)
+        }
+    }
+
+    @Test func aProviderInterruptionDoesNotCancelACitizenHearing() async throws {
+        try await withApp(configure: prepare) { app in
+            let policy = try ConsultationPolicy(schedule: .sessions)
+            let original = PublishedDecreeRecord()
+            original.reference = "MUA-DEC-42"
+            original.title = "Can a shadow be taxed?"
+            original.content = try ReviewTests.decree()
+            try await original.create(on: app.db)
+            let filings = FluentCitizenRegister(database: app.db, now: { start - 900 })
+            let appeal = try await filings.file(.appeal, publicationID: 1)
+            _ = try await cycle(app, at: start - 900, schedule: .sessions)(policy: policy)
+            let time = start + 1200
+            var wake = cycle(app, at: time, failAfterSearch: true, schedule: .sessions)
+            wake.hearMotion = HearCitizenMotion(docket: FluentCitizenRegister(database: app.db, now: { time })) { _ in Court() }
+            let result = try await wake(policy: policy)
+            #expect(result.appointment?.ticket == appeal.ticket && result.hearing == .sealed)
+            #expect(result.ballot == .opened(appeal.bookedFor + 1))
+            let day = Sitting(at: start).id
+            let pending = try #require(try await ConsultationSchedule.find(day, on: app.db))
+            #expect(pending.suspension == nil)
+            let retry = try await cycle(app, at: time + 300, schedule: .sessions)(policy: policy)
+            #expect(retry.investigation?.previousStepCount == 3)
+            #expect(try await ResearchBudgetRecord.query(on: app.db).first()?.ledger.searchesToday == 1)
+        }
+    }
+
+    @Test func aBrokenSealDoesNotBlockTheNextReferral() async throws {
+        try await withApp(configure: prepare) { app in
+            let policy = try ConsultationPolicy(schedule: .sessions)
+            for offset in [-900, 0, 300, 600] {
+                _ = try await cycle(app, at: start + Double(offset), schedule: .sessions)(policy: policy)
+            }
+            let day = Sitting(at: start).id
+            #expect(try await ConsultationSchedule.find(day, on: app.db)?.ready == true)
+            let record = try #require(try await InvestigationRecord.find(Investigation.id(forConsultation: day), on: app.db))
+            record.progress = .pending
+            try await record.update(on: app.db)
+            let result = try await cycle(app, at: start + 900, schedule: .sessions)(policy: policy)
+            #expect(result.ballot == .opened(day + 2))
+            #expect(try await ConsultationSchedule.find(day, on: app.db)?.suspension == .invalidRecord)
+            #expect(try await InvestigationRecord.find(Investigation.id(forConsultation: day + 1), on: app.db) != nil)
+            #expect(try await PublishedDecreeRecord.query(on: app.db).count() == 0)
         }
     }
 }

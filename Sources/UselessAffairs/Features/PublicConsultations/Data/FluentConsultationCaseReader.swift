@@ -18,6 +18,12 @@ struct FluentConsultationCaseReader: ConsultationCaseReader {
             }
             guard let schedule = try await ConsultationSchedule.find(day, on: db) else { return nil }
 
+            if schedule.suspension != nil {
+                let id = Investigation.id(forConsultation: day)
+                let examined = try await TreasuryEntryRecord.query(on: db).field(\.$number)
+                    .filter(\.$investigationID == id).filter(\.$phase == .investigation).first() != nil
+                return .suspended(examined: examined)
+            }
             if schedule.ready == true { return .sealed }
 
             // A lease is sufficient to distinguish active work from a pause.

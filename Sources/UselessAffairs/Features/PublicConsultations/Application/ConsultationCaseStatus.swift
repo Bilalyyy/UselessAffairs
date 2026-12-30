@@ -2,6 +2,7 @@
 /// between sittings. Only a public register entry can certify publication.
 enum ConsultationCaseStatus: Sendable, Equatable {
     case awaitingReferral, sealed
+    case suspended(examined: Bool)
     case referred(lastActivity: TreasuryResource?, pause: Pause?)
     case published(publicationID: Int)
 

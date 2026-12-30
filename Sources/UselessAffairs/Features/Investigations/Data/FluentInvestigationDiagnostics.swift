@@ -65,6 +65,7 @@ struct FluentInvestigationDiagnostics: Sendable {
             case .noObservations: return "noObservations"
             case .stepLimitReached: return "stepLimitReached"
             case .toolLimitReached: return "toolLimitReached"
+            case .caseBudgetExceeded: return "caseBudgetExceeded"
             case .modelBudgetExceeded: return "modelBudgetExceeded"
             case .executionTimedOut: return "executionTimedOut"
             case .plannerTimedOut: return "plannerTimedOut"

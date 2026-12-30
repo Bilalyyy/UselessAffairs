@@ -72,6 +72,14 @@ Each scheduled invocation of `daily-cycle` advances the current edition and hand
 
 The launcher resolves paths relative to the installed release. Connector discovery is validated only when provider access is needed. The application can open a prepared ballot or publish an already completed case without remote calls.
 
+### Isolating a blocked investigation
+
+Each claim commits a retry deadline before opening the file. A scheduled wake records a case failure and continues with independent business. A sealed decree has a separate publication turn. A failed release cannot roll back the claim or voter marker cleanup. The standalone `investigate-due` command still reports the original error. Cancellation and unexpected storage failures interrupt the wake.
+
+Shared quota limits, provider errors and lease contention keep the normal retry schedule. A case that cannot afford another primary reservation under its own cumulative ceiling is suspended, as is a case with no remaining steps or tools. An inconsistent stored file is held for review. A newer claim or a live lease prevents stale suspension. No suspension publishes a decision, clears evidence or refunds a reservation.
+
+Run the additive `AddCaseSuspension` migration before starting the worker and HTTP service. Existing rows remain eligible. Suspended cases stay on their consultation reports and leave the active docket. Inspect them privately with `SELECT day, suspension FROM consultation_schedule WHERE suspension IS NOT NULL;`. After correcting the underlying problem, pause workers, back up the database and clear only the affected row's suspension. Its original checkpoint, costs and retry deadline still apply. Reverting the migration removes all holds, so restore a matching backup to preserve them.
+
 ### Quarter-hour schedule
 
 With `PUBLIC_CONSULTATION_SCHEDULE=sessions`, the next UTC quarter hour is the next ordinary closing time. The edition key is 1,000,000 plus the number of elapsed 900-second intervals since the Unix epoch. Existing daily keys, votes and investigation IDs retain their meaning. Use the closing date for the three-day cooling period and 30-day retention period. The reserve office still gets at most one job per UTC date.

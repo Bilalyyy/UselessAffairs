@@ -9,6 +9,7 @@ enum InvestigationError: Error, Equatable {
     case stepLimitReached
     case toolLimitReached
     case modelBudgetExceeded
+    case caseBudgetExceeded
     case executionTimedOut
     case plannerTimedOut
     case alreadyRunning
@@ -106,7 +107,15 @@ struct RunInvestigation: Sendable {
         let allowance = current.maximumUsagePerCall
         let nextStep = progress.steps.count + 1
         let reserved = try await diagnostics.observe(.reservation, step: nextStep) {
-            try spent.reserving(allowance, within: limits.maximumModelUsage)
+            do {
+                return try spent.reserving(allowance, within: limits.maximumModelUsage)
+            } catch InvestigationError.modelBudgetExceeded {
+                // A larger fallback may be unaffordable while the primary still fits on resume.
+                if index > 0, (try? spent.reserving(planner.maximumUsagePerCall, within: limits.maximumModelUsage)) != nil {
+                    throw InvestigationError.modelBudgetExceeded
+                }
+                throw InvestigationError.caseBudgetExceeded
+            }
         }
         // Failed attempts can leave less capacity than the step count suggests.
         // Keep one full model call for evaluating any newly purchased evidence.
