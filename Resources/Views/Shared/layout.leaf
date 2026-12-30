@@ -21,7 +21,7 @@
   #endif
   #if(sessionMode):
     <link rel="stylesheet" href="/assets/sittings/board.css?v=2">
-    <script defer src="/assets/sittings/live.js?v=2"></script>
+    <script defer src="/assets/sittings/live.js?v=3"></script>
   #endif
   #import("head")
 </head>

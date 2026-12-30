@@ -5,7 +5,7 @@ import { Script } from "node:vm";
 
 const script = new Script(readFileSync(new URL("../../Public/assets/sittings/live.js", import.meta.url), "utf8"));
 
-function openPage(pathname = "/consultations") {
+function openPage(pathname = "/consultations", search = "") {
   let now = 0;
   const timers = new Map();
   const listeners = {};
@@ -32,7 +32,7 @@ function openPage(pathname = "/consultations") {
     getElementById: () => null,
     addEventListener: (event, fn) => { listeners[event] = fn; },
     querySelector: selector => ({
-      "[data-activity]": label, "[data-countdown]": clock, "article.decree": current, "#main": current,
+      "[data-activity]": label, "[data-countdown]": clock, "article.decree": current, "#decree-results": current,
     })[selector],
   };
   class DOMParser {
@@ -49,8 +49,8 @@ function openPage(pathname = "/consultations") {
     }
   }
   script.runInNewContext({
-    document, location: { pathname }, window: { addEventListener() {} },
-    performance: { now: () => now }, AbortSignal, DOMParser,
+    document, location: { pathname, search }, window: { addEventListener() {} },
+    performance: { now: () => now }, AbortSignal, DOMParser, URLSearchParams,
     setTimeout(fn, ms) { timers.set(fn, ms); return fn; },
     clearTimeout(fn) { timers.delete(fn); },
     async fetch(path, options) {
@@ -111,6 +111,26 @@ test("a new filing refreshes the register before an order is issued", async () =
   view.page.pending = 0;
   await view.run("refresh");
   assert.equal(view.requests.filter(path => path === "/decrees").length, 3);
+});
+
+test("submitting an empty search restores live register updates", async () => {
+  for (const search of ["?q=", "?q=++%20"]) {
+    const view = openPage("/decrees", search);
+    await view.run("refresh");
+    assert.deepEqual(view.requests, ["/sittings/live", "/decrees"]);
+    assert.equal(view.page.record, "new");
+  }
+});
+
+test("sitting updates never repeat a search or replace a pinned page", async () => {
+  for (const search of ["?q=lift", "?q=&q=lift", "?page=2&through=12", "?through=12&q="]) {
+    const view = openPage("/decrees", search);
+    await view.run("refresh");
+    view.page.links.unshift("/decrees/13");
+    await view.run("refresh");
+    assert.deepEqual(view.requests, ["/sittings/live", "/sittings/live"]);
+    assert.equal(view.page.record, "old");
+  }
 });
 
 test("a failed decree refresh leaves the sitting clock running and retries the record", async () => {

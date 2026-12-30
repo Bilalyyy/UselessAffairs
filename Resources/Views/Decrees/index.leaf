@@ -1,37 +1,51 @@
 #extend("Shared/layout"):
   #export("head"):
     <link rel="stylesheet" href="/assets/shared/register.css">
-    <link rel="stylesheet" href="/assets/decrees/register.css?v=5">
+    <link rel="stylesheet" href="/assets/decrees/register.css?v=6">
   #endexport
   #export("content"):
     <h1>Register of Decrees</h1>
-    #if(isEmpty):
-      <p>No decrees have been published.</p>
-    #else:
+    <form class="register-search" role="search" method="get" action="/decrees">
+      <label for="decree-query">Search by keyword or reference</label>
+      <input id="decree-query" type="search" name="q" value="#(search)" maxlength="#(searchLimit)">
+      <button type="submit">Search</button>
+    </form>
+    <div id="decree-results">
       <div class="register-heading">
-        #if(isArchive):
+        #if(search):
+          <h2>Search results (#(total))</h2>
+          <a href="/decrees">Clear search</a>
+        #elseif(isArchive):
           <h2>Earlier publications</h2>
           <a href="/decrees">Latest publications</a>
-        #else:
+        #elseif(!isEmpty):
           <h2>Latest publications</h2>
         #endif
       </div>
-      #extend("Decrees/pagination")
-      <ul class="register-list">
-        #for(entry in entries):
-          <li id="#(entry.card.reference)">
-            #with(entry):#extend("Shared/register-card")#endwith
-            #if(count(entry.proceedings) > 0):
-              <div class="register-orders">
-                #for(order in entry.proceedings):
-                  <a href="#(order.path)">#(order.label) <span aria-hidden="true">→</span></a>
-                #endfor
-              </div>
-            #endif
-          </li>
-        #endfor
-      </ul>
-      #extend("Decrees/pagination")
-    #endif
+      #if(isEmpty):
+        #if(search):
+          <p>No decrees match your search. Try another keyword or reference.</p>
+        #else:
+          <p>No decrees have been published.</p>
+        #endif
+      #else:
+        #extend("Decrees/pagination")
+        <ul class="register-list">
+          #for(entry in entries):
+            <li id="#(entry.card.reference)">
+              #with(entry):#extend("Shared/register-card")#endwith
+              #if(count(entry.proceedings) > 0):
+                <div class="register-orders">
+                  #for(order in entry.proceedings):
+                    <a href="#(order.path)">#(order.label) <span aria-hidden="true">→</span></a>
+                  #endfor
+                </div>
+              #endif
+            </li>
+          #endfor
+        </ul>
+        #extend("Decrees/pagination")
+      #endif
+    </div>
   #endexport
 #endextend

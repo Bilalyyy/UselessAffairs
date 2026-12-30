@@ -15,6 +15,9 @@ struct DecreeRegisterViewModel: Encodable, Sendable {
     }
 
     let entries: [Entry]
+    let search: String?
+    let searchLimit = DecreeSearch.maximumLength
+    let total: Int
     let isEmpty: Bool
     let isArchive: Bool
     let pagination: Pagination?
@@ -25,9 +28,11 @@ struct DecreeRegisterViewModel: Encodable, Sendable {
         let newer: String?
         let older: String?
 
-        init?(_ page: DecreePage) {
+        init?(_ page: DecreePage, search: String?) {
             guard page.pageCount > 1, let bound = page.through else { return nil }
-            func link(_ number: Int) -> String { SiteSection.register(page: number, through: bound) }
+            func link(_ number: Int) -> String {
+                SiteSection.register(page: number, through: bound, search: search)
+            }
             number = page.number
             pageCount = page.pageCount
             newer = number > 1 ? link(number - 1) : nil
@@ -35,15 +40,18 @@ struct DecreeRegisterViewModel: Encodable, Sendable {
         }
     }
 
-    init(_ page: DecreePage) {
+    init(_ page: DecreePage, search: DecreeSearch?) {
+        self.search = search?.text
+        total = page.total
         let suffix = page.number > 1 ? " · Page \(page.number)" : ""
+        let title = search == nil ? "Register of Decrees" : "Search results · Register of Decrees"
         metadata = PageMetadata(
-            "Register of Decrees" + suffix,
+            title + suffix,
             description: "Browse ministerial rulings, the arguments heard, cited sources and recorded costs.",
-            path: SiteSection.register(page: page.number > 1 ? page.number : nil)
+            path: SiteSection.register(page: search == nil && page.number > 1 ? page.number : nil)
         )
         isArchive = page.number > 1 || page.hasNewerPublications
-        pagination = Pagination(page)
+        pagination = Pagination(page, search: self.search)
         entries = page.entries.map { entry in
             let outcome = entry.content?.disposition ?? "Archive entry"
             let cost = entry.expenditure.map { " · " + ministerialAmount($0.total) } ?? ""

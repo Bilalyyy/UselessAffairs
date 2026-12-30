@@ -1,3 +1,25 @@
+.register-search {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: .55rem .75rem;
+  margin-bottom: 2rem;
+  font: 1rem/1.5 system-ui, sans-serif;
+}
+.register-search label { grid-column: 1 / -1; font-weight: 600; }
+.register-search input {
+  min-width: 0;
+  min-height: 44px;
+  padding: .55rem .8rem;
+  font: inherit;
+  color: inherit;
+  background: #fffefb;
+  border: 1px solid #657687;
+  border-radius: 0;
+}
+@media (max-width: 22rem) {
+  .register-search { grid-template-columns: 1fr; }
+}
+
 .register-heading, .pagination {
   align-items: center;
   font: .95rem/1.5 system-ui, sans-serif;
@@ -82,8 +104,8 @@
 .order-reasons[open] summary::after { content: "−"; }
 .order-reasons summary:hover { text-decoration: underline; text-underline-offset: .2em; }
 .order-reasons p { margin: .15rem 0 0; }
-.citizen-entry, .citizen-motion button { font: .95rem/1.5 system-ui, sans-serif; }
-.citizen-motion button {
+.citizen-entry, .citizen-motion button, .register-search button { font: .95rem/1.5 system-ui, sans-serif; }
+.register-search button, .citizen-motion button {
   background: #172e45;
   color: white;
   min-height: 44px;
@@ -92,7 +114,7 @@
   font-weight: 600;
   cursor: pointer;
 }
-.citizen-motion button:hover { background: #234965; }
+.register-search button:hover, .citizen-motion button:hover { background: #234965; }
 .citizen-motion button:focus-visible { outline: 3px solid #73501e; outline-offset: 3px; }
 .citizen-motion form[method="get"] button {
   padding-inline: 0;

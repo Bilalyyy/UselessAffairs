@@ -44,11 +44,19 @@
     return new DOMParser().parseFromString(await response.text(), "text/html");
   }
 
+  function isLatestRegister() {
+    // The GET form sends ?q= when the user clears the field. Keep real searches and archive pages pinned.
+    for (const [key, value] of new URLSearchParams(location.search)) {
+      if (key !== "q" || value.trim()) return false;
+    }
+    return true;
+  }
+
   async function refreshRecord(next) {
     const path = location.pathname;
     const detail = /^\/decrees\/\d+$/.test(path);
     const selector = detail ? "article.decree" : path === "/" ? '.case-file[aria-labelledby="file-title"]' :
-      path === "/decrees" && !location.search ? "#main" : null;
+      path === "/decrees" && isLatestRegister() ? "#decree-results" : null;
     if (!selector) return;
     const current = document.querySelector(selector);
     if (!current || current.contains(document.activeElement)) return;

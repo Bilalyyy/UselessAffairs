@@ -26,6 +26,8 @@ Run `sh Tests/Scripts/daily-cycle.sh` to exercise the launcher with local stand-
 
 Select a card in [the register](http://127.0.0.1:8080/decrees) to read a decree at its permanent address, `/decrees/<publication-id>`. Each published case links to its electoral report. Use **Older** and **Newer** to browse the archive. The links preserve the publication order as it was when you started browsing. Select **Latest publications** to include any decrees issued since then.
 
+Enter a reference such as `MUA-DEC-42` or keywords from the title or public text. Select **Search** or press **Enter** to submit. A search for `lift waiting` requires both words in the same decree, in any order. The search ignores case and Latin accents and accepts word prefixes of at least three letters. Paging preserves the search. Select **Clear search** to return to the latest publications.
+
 ## Public site address
 
 Set `PUBLIC_SITE_ORIGIN` to the public HTTPS origin, for example `https://ministry.example.org`. For Sprite deployments, set the GitHub Actions variable of the same name before deploying. The HTTP service then emits absolute canonical and Open Graph URLs and serves `/robots.txt` and `/sitemap.xml`. Without a valid origin, canonical links remain relative and both discovery routes are absent. This setting leaves Sprite access controls unchanged.

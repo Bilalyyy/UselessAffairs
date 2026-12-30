@@ -31,7 +31,8 @@ struct MinistryTests {
                 #expect(directives.contains("default-src 'none'"))
                 #expect(directives.contains("frame-ancestors 'none'"))
                 #expect(directives.contains("script-src 'self'"))
-                #expect(directives.contains(active == "/consultations" ? "form-action 'self'" : "form-action 'none'"))
+                let allowsForms = active == "/consultations" || active == "/decrees"
+                #expect(directives.contains(allowsForms ? "form-action 'self'" : "form-action 'none'"))
                 #expect(directives.contains("img-src 'self'") == (active == "/"))
                 #expect(html.contains("href=\"#main\""))
                 #expect(html.contains("aria-controls=\"primary\""))

@@ -6,16 +6,20 @@ actor SubmissionThrottle {
     private var attempts: [Int: Int] = [:]
     private var total = 0
 
-    func allow(_ marker: String) -> Bool {
+    /// Anonymous reads use only the process-wide limit.
+    func allow(_ marker: String?) -> Bool {
         if start.duration(to: .now) >= .seconds(60) {
             start = .now
             attempts.removeAll()
             total = 0
         }
-        let bucket = marker.hashValue
-        guard total < 300, attempts[bucket, default: 0] < 5 else { return false }
+        guard total < 300 else { return false }
+        if let marker {
+            let bucket = marker.hashValue
+            guard attempts[bucket, default: 0] < 5 else { return false }
+            attempts[bucket, default: 0] += 1
+        }
         total += 1
-        attempts[bucket, default: 0] += 1
         return true
     }
 }

@@ -51,4 +51,5 @@ func registerMigrations(_ app: Application) {
     app.migrations.add(AddCaseSuspension())
     app.migrations.add(AddRelatedReviewRevision())
     app.migrations.add(CreateGazetteEditions())
+    app.migrations.add(CreateDecreeSearch())
 }

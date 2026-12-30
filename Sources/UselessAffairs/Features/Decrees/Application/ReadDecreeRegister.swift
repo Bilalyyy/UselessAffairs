@@ -3,6 +3,7 @@ struct DecreePage: Sendable {
 
     let number: Int
     let pageCount: Int
+    let total: Int
     let through: Int?
     let hasNewerPublications: Bool
     var entries: [PublishedDecree]
@@ -17,8 +18,8 @@ protocol DecreePageReader: Sendable {
     func publication(id: Int) async throws -> PublishedDecree?
 
     /// Keep the same upper publication bound across pages. Only the first
-    /// page of an empty register can be empty. Missing pages return nil.
-    func page(_ number: Int, through: Int?) async throws -> DecreePage?
+    /// page can be empty, including when no decrees match. Missing pages return nil.
+    func page(_ number: Int, through: Int?, search: DecreeSearch?) async throws -> DecreePage?
 }
 
 struct ReadDecreeRegister: Sendable {
@@ -33,8 +34,10 @@ struct ReadDecreeRegister: Sendable {
         return entry
     }
 
-    func callAsFunction(page number: Int = 1, through: Int? = nil) async throws -> DecreePage? {
-        guard var page = try await reader.page(number, through: through) else { return nil }
+    func callAsFunction(
+        page number: Int = 1, through: Int? = nil, search: DecreeSearch? = nil
+    ) async throws -> DecreePage? {
+        guard var page = try await reader.page(number, through: through, search: search) else { return nil }
         let ids = page.entries.compactMap(\.investigationID)
         guard !ids.isEmpty else { return page }
         // Batch the displayed cases across both ledgers. Older decrees without a journal

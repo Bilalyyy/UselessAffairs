@@ -1,4 +1,6 @@
 import Fluent
+import FluentSQLiteDriver
+import Foundation
 
 struct FluentPublishedDecreeReader: PublishedDecreeReader, DecreePageReader {
     let database: any Database
@@ -15,7 +17,7 @@ struct FluentPublishedDecreeReader: PublishedDecreeReader, DecreePageReader {
             .map(PublishedDecree.init)
     }
 
-    func page(_ number: Int, through: Int?) async throws -> DecreePage? {
+    func page(_ number: Int, through: Int?, search: DecreeSearch?) async throws -> DecreePage? {
         // Fluent computes its range by multiplying the requested page and size.
         guard (1...(Int.max / DecreePage.size)).contains(number) else { return nil }
 
@@ -36,19 +38,27 @@ struct FluentPublishedDecreeReader: PublishedDecreeReader, DecreePageReader {
             let latest: Int? = try await PublishedDecreeRecord.query(on: database).max(\.$id)
             guard let latest else {
                 guard number == 1 else { return nil }
-                return DecreePage(number: 1, pageCount: 1, through: nil, hasNewerPublications: false, entries: [])
+                return DecreePage(number: 1, pageCount: 1, total: 0, through: nil, hasNewerPublications: false, entries: [])
             }
             bound = latest
             hasNewerPublications = false
         }
 
-        let result = try await PublishedDecreeRecord.query(on: database)
-            .filter(\.$id <= bound)
-            .sort(\.$id, .descending)
-            .page(withIndex: number, size: DecreePage.size)
-        guard !result.items.isEmpty else { return nil }
+        let query = PublishedDecreeRecord.query(on: database)
+        if let search {
+            // FTS rowids are publication IDs. Bound and order the index itself so SQLite
+            // can walk matches newest first without sorting or collecting every ID.
+            query.join(DecreeSearchHit.self, on: \PublishedDecreeRecord.$id == \DecreeSearchHit.$id)
+                .filter(DecreeSearchHit.matching(search))
+                .filter(DecreeSearchHit.self, \.$id <= bound)
+                .sort(DecreeSearchHit.self, \.$id, .descending)
+        } else {
+            query.filter(\.$id <= bound).sort(\.$id, .descending)
+        }
+        let result = try await query.page(withIndex: number, size: DecreePage.size)
+        guard number == 1 || !result.items.isEmpty else { return nil }
         var page = DecreePage(
-            number: number, pageCount: result.metadata.pageCount, through: bound,
+            number: number, pageCount: result.metadata.pageCount, total: result.metadata.total, through: bound,
             hasNewerPublications: hasNewerPublications, entries: try result.items.map(PublishedDecree.init)
         )
         // Batch by page, including pending citizen business. A review is public
@@ -69,6 +79,24 @@ struct FluentPublishedDecreeReader: PublishedDecreeReader, DecreePageReader {
             page.proceedings[row.publicationID, default: []].append(.review(revision: row.revision))
         }
         return page
+    }
+}
+
+// Fluent requires a mutable ID. This read-only join never exposes a model instance.
+private final class DecreeSearchHit: Model, @unchecked Sendable {
+    static let schema = "decree_search"
+    @ID(custom: "rowid") var id: Int?
+
+    static func matching(_ search: DecreeSearch) -> DatabaseQuery.Filter {
+        // SQL binding protects the statement. Quote each term separately so FTS5
+        // treats operators as words and keeps hyphenated references together.
+        let match = search.terms.map { term -> String in
+            let literal = term.replacingOccurrences(of: "\"", with: "\"\"", options: .literal)
+            let prefix = term.count >= 3 && term.allSatisfy(\.isLetter)
+            return "\"\(literal)\"" + (prefix ? "*" : "")
+        }.joined(separator: " ")
+        let predicate: SQLQueryString = "\(ident: schema) MATCH \(bind: match)"
+        return .custom(predicate)
     }
 }
 

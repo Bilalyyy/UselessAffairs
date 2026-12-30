@@ -5,6 +5,7 @@ struct DecreeRegisterViewController: RouteCollection, Sendable {
     let citizens: any CitizenProceedingReader
     let reviews: any ReviewReader
     let accepting: Bool
+    private let searchThrottle = SubmissionThrottle()
 
     func boot(routes: any RoutesBuilder) throws {
         routes.get("decrees", use: index)
@@ -26,16 +27,42 @@ struct DecreeRegisterViewController: RouteCollection, Sendable {
     private struct Query: Decodable {
         let page: Int?
         let through: Int?
+        let q: String?
     }
 
     private func index(_ request: Request) async throws -> Response {
-        guard let query = try? request.query.decode(Query.self) else { throw Abort(.badRequest) }
+        do {
+            return try await renderRegister(request)
+        } catch {
+            // Vapor's error middleware logs the full URL, including rejected search terms.
+            request.url.query = nil
+            throw error
+        }
+    }
+
+    private func renderRegister(_ request: Request) async throws -> Response {
+        guard (request.url.query?.utf8.count ?? 0) <= 1024,
+              let query = try? request.query.decode(Query.self) else { throw Abort(.badRequest) }
         let number = query.page ?? 1
         guard number > 0 else { throw Abort(.badRequest) }
         if let through = query.through, through <= 0 { throw Abort(.badRequest) }
-        guard let page = try await readRegister(page: number, through: query.through) else {
+
+        let search: DecreeSearch?
+        do {
+            search = try DecreeSearch(query.q)
+        } catch {
+            throw Abort(.badRequest)
+        }
+        if search != nil, !(await searchThrottle.allow(nil)) { throw Abort(.tooManyRequests) }
+        guard let page = try await readRegister(page: number, through: query.through, search: search) else {
             throw Abort(.notFound)
         }
-        return try await request.renderPage("Decrees/index", DecreeRegisterViewModel(page))
+        let model = DecreeRegisterViewModel(page, search: search)
+        let response = try await request.renderPage("Decrees/index", model, allowing: .forms)
+        if search != nil {
+            response.headers.replaceOrAdd(name: "X-Robots-Tag", value: "noindex")
+            response.headers.replaceOrAdd(name: "Referrer-Policy", value: "no-referrer")
+        }
+        return response
     }
 }

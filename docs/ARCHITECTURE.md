@@ -243,11 +243,21 @@ Canonical links omit the browsing bound and identify each consultation by its da
 
 Both `page` and `through` accept positive integers. Malformed values return HTTP 400. Missing pages and unknown publication IDs return HTTP 404, including gaps in the publication sequence.
 
+### Register search
+
+The native GET form submits only `q` to `/decrees`. Blank input restores the register. A new search starts at the latest publication and page links preserve both the query and the upper bound. Live sitting updates replace only the unfiltered results list, leaving the form alone. A search with no matches returns an empty first page.
+
+The SQLite driver bundles FTS5. Fluent has no schema builder for virtual tables or native full-text predicate, so the migration uses SQLKit and the reader binds one `MATCH` expression. Each term is quoted to keep search operators literal. Alphabetic terms of three or more letters allow prefix matches. Fluent joins the matching rowids to published decrees, applying the bound and ordering on the index. It loads only the requested page of snapshots.
+
+`CreateDecreeSearch` builds a contentless index from references, titles and the published decision, reasons, reply, debate and fictional filing. A mismatched snapshot contributes only its title and reference. The migration backfills existing entries and installs triggers in one transaction. Reverting drops only those triggers and the index. Reapplying rebuilds it from the register. `DecreeSearchTests` covers upgrades, subsequent writes, public fields, escaped input and stable pagination.
+
+The route limits the encoded query string to 1 KiB and the search field to 100 UTF-16 code units. Control characters are rejected. A separate process-wide allowance admits 300 nonblank search requests per minute, including pagination, without tracking visitors. The query is visible in the browser URL. The controller removes it before Vapor logs an error. Search responses disable indexing and omit the referrer on navigation.
+
 ## Ministry directory
 
 The shared Leaf layout provides primary navigation, a skip link and the institutional disclosure. A small script enables the compact menu on narrow screens. Without JavaScript all destinations remain available and native disclosure controls still reveal office designations.
 
-All pages share a content security policy that permits local styles and scripts. Only consultations permit form submissions, restricted to the same origin. Only the Ministry page loads local images.
+All pages share a content security policy that permits local styles and scripts. Consultations, the decree register and decree pages with proceeding forms permit same-origin form submissions. Only the Ministry page loads local images.
 
 The footer links to `/legal`, a static disclosure with no database or provider dependency. The voting form links directly to the cookie section. The shared layout includes a satirical refusal notice on every page except `/legal`. It sits outside the voting form and reserves space below the footer. Without JavaScript the notice stays hidden and the disclosure remains accessible.
 
