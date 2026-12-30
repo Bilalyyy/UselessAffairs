@@ -19,6 +19,16 @@ table { width: 100%; border-collapse: collapse; }
 th, td { text-align: right; padding: .8rem .4rem; border-bottom: 1px solid #a6afb5; }
 th:first-child { text-align: left; }
 tbody th { font-weight: normal; }
+.report-details { margin-top: 1rem; border-block: 1px solid #cbc6b7; }
+.report-details summary {
+  padding: .75rem 1rem;
+  background: #f5f2e9;
+  color: #174e73;
+  font: 600 .95rem/1.5 system-ui, sans-serif;
+  cursor: pointer;
+}
+.report-details summary:hover { text-decoration: underline; text-underline-offset: .2em; }
+.report-details h2 { margin-top: 1.5rem; }
 dl { display: grid; grid-template-columns: 1fr auto; }
 dt, dd { padding: .55rem 0; border-bottom: 1px solid #a6afb5; margin: 0; border-top: 0; }
 @media (max-width: 32rem) {

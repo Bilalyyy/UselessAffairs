@@ -222,6 +222,7 @@ struct ConsultationTests {
             #expect(html.contains("Second and final candidacy · Consultation No. 20990"))
             #expect(!html.contains("secret query"))
             #expect(!html.contains("Official count"))
+            #expect(!html.contains("report-details"))
             #expect(html.contains("Closing time ·"))
             #expect(html.contains("data-seconds="))
             #expect(!html.contains("Case status"))
@@ -501,6 +502,33 @@ struct ConsultationTests {
             #expect(view.notes.allSatisfy { $0.contains("midnight UTC") })
             #expect(view.timing?.at == (Int(at.timeIntervalSince1970) / 86_400 + 1) * 86_400)
             #expect(try await reader.status(for: day, at: at.timeIntervalSince1970 + 86_400) == pending)
+        }
+    }
+
+    @Test func closedReportsCollapseOnlyTheDetailsBetweenCountAndRegister() async throws {
+        try await withApp(configure: prepare) { app in
+            for day in [1, 2] {
+                var candidates = options
+                if day == 2 { candidates[0].admission = .appeal }
+                let record = ConsultationRecord()
+                record.id = day
+                record.poll = try Consultation(day: day, options: candidates, now: Double(day * 100), duration: 60)
+                record.signingKey = Data(repeating: 0, count: 32)
+                try await record.create(on: app.db)
+            }
+            let client = try app.testing()
+            for path in ["/consultations", "/consultations/1"] {
+                let html = try await client.sendRequest(.GET, path).body.string
+                let start = try #require(html.range(of: #"<details class="report-details">"#))
+                let end = try #require(html[start.upperBound...].range(of: "</details>"))
+                let details = html[start.upperBound..<end.lowerBound]
+                #expect(html[..<start.lowerBound].contains("</table>"))
+                #expect(details.contains("<summary>Electoral integrity details</summary>"))
+                #expect(details.contains("Admission of candidacies") == (path == "/consultations"))
+                #expect(details.contains("Ballot reconciliation"))
+                #expect(details.contains("Assessment of irregularities"))
+                #expect(html[end.upperBound...].contains("<h2>Consultation register</h2>"))
+            }
         }
     }
 

@@ -50,30 +50,33 @@
           #endfor
           </tbody>
         </table>
-        #if(appeals > 0 || recalls > 0):
-          <h2>Admission of candidacies</h2>
+        <details class="report-details">
+          <summary>Electoral integrity details</summary>
+          #if(appeals > 0 || recalls > 0):
+            <h2>Admission of candidacies</h2>
+            <dl>
+              <dt>Appeals upheld</dt><dd>#(appeals)</dd>
+              <dt>Recalls from the National Reserve</dt><dd>#(recalls)</dd>
+              <dt>Final candidacies</dt><dd>#count(options)</dd>
+            </dl>
+          #endif
+          <h2>Ballot reconciliation</h2>
           <dl>
-            <dt>Appeals upheld</dt><dd>#(appeals)</dd>
-            <dt>Recalls from the National Reserve</dt><dd>#(recalls)</dd>
-            <dt>Final candidacies</dt><dd>#count(options)</dd>
+            <dt>Submissions examined</dt><dd>#(received)</dd>
+            <dt>Accepted ballots</dt><dd>#(accepted)</dd>
+            <dt>Rejected submissions</dt><dd>#(rejected)</dd>
+            <dt>Duplicate attempts rejected</dt><dd>#(duplicates)</dd>
+            <dt>Invalid candidate selections rejected</dt><dd>#(invalid)</dd>
+            <dt>Margin of victory in votes</dt><dd>#(margin)</dd>
+            <dt>Accepted ballots flagged for review</dt><dd>#(unusual)</dd>
           </dl>
-        #endif
-        <h2>Ballot reconciliation</h2>
-        <dl>
-          <dt>Submissions examined</dt><dd>#(received)</dd>
-          <dt>Accepted ballots</dt><dd>#(accepted)</dd>
-          <dt>Rejected submissions</dt><dd>#(rejected)</dd>
-          <dt>Duplicate attempts rejected</dt><dd>#(duplicates)</dd>
-          <dt>Invalid candidate selections rejected</dt><dd>#(invalid)</dd>
-          <dt>Margin of victory in votes</dt><dd>#(margin)</dd>
-          <dt>Accepted ballots flagged for review</dt><dd>#(unusual)</dd>
-        </dl>
-        <h2>Assessment of irregularities</h2>
-        <p><strong>#(sensitivity)</strong></p>
-        <p>Each ten-second interval from opening with six or more accepted ballots is flagged in full.
-        A surge in participation does not establish misconduct. All accepted ballots remain in the official count.</p>
-        <p>Only submissions with a valid voting credential and form received during the voting period and within rate limits enter this report.
-        The number of distinct individuals cannot be established.</p>
+          <h2>Assessment of irregularities</h2>
+          <p><strong>#(sensitivity)</strong></p>
+          <p>Each ten-second interval from opening with six or more accepted ballots is flagged in full.
+          A surge in participation does not establish misconduct. All accepted ballots remain in the official count.</p>
+          <p>Only submissions with a valid voting credential and form received during the voting period and within rate limits enter this report.
+          The number of distinct individuals cannot be established.</p>
+        </details>
       #else:
         <h1>Public consultation</h1>
         <p class="dates"><span>Closing time · <time datetime="#(deadline)">#(closedOn)</time> (UTC)</span>
