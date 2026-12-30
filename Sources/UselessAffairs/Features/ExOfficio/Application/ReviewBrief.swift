@@ -3,6 +3,7 @@ import Foundation
 /// Only adopted texts and their reasons are evidence. Neither side of the
 /// original debate, a pending filing nor a withdrawn proposal is an order.
 struct ReviewBrief: Sendable {
+    let sitting: Int
     let ticket: UUID
     let attempt: Int
     let publicationID: Int
@@ -13,10 +14,11 @@ struct ReviewBrief: Sendable {
     let previousRejection: ReviewRejection?
     let passages: [ReviewPassage]
 
-    init(ticket: UUID, attempt: Int, publication: PublishedDecree, answers: [CitizenMotion: CitizenAnswer],
+    init(sitting: Int, ticket: UUID, attempt: Int, publication: PublishedDecree, answers: [CitizenMotion: CitizenAnswer],
          previous: [RecordedReview], related: PublishedDecree?,
          previousRejection: ReviewRejection? = nil) throws {
         guard let decree = publication.content else { throw ConsultationError.unavailable }
+        self.sitting = sitting
         self.ticket = ticket
         self.previousRejection = previousRejection
         self.attempt = attempt

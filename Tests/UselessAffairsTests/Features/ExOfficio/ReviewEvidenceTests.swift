@@ -10,7 +10,7 @@ struct ReviewEvidenceTests {
         let decree = try ReviewTests.decree()
         let publication = PublishedDecree(publicationID: 3, reference: "MUA-DEC-42",
                                            title: "Can a shadow be taxed?", content: decree)
-        return try ReviewBrief(ticket: UUID(), attempt: rejection == nil ? 1 : 2, publication: publication,
+        return try ReviewBrief(sitting: Sitting(at: 2700).id, ticket: UUID(), attempt: rejection == nil ? 1 : 2, publication: publication,
                                answers: [.appeal: ReviewTests.appeal, .clarification: ReviewTests.clarification],
                                previous: [], related: related, previousRejection: rejection)
     }

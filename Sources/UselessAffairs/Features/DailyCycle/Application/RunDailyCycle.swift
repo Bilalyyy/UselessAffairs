@@ -113,9 +113,10 @@ struct RunDailyCycle: Sendable {
     // recalculate the next opening instead of replaying missed elections.
     private func runSession(_ policy: ConsultationPolicy) async throws -> Result {
         guard let agenda else { throw ConsultationError.configuration }
+        try await agenda.releaseOrders()
         let report: InvestigationReport?
         do {
-            report = try await investigate()
+            report = try await investigate(pacedAt: now())
         } catch InvestigationError.modelBudgetExceeded {
             // A shared quota pause is expected. A case-specific failure still
             // needs the normal diagnostic and retry path.
@@ -129,7 +130,7 @@ struct RunDailyCycle: Sendable {
         var hearing: HearCitizenMotion.Outcome?
         if report == nil, let hearMotion {
             do {
-                hearing = try await hearMotion()
+                hearing = try await hearMotion(pacedBy: now)
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
@@ -142,7 +143,7 @@ struct RunDailyCycle: Sendable {
         var review: ReviewDecrees.Outcome?
         if report == nil, hearing == nil, let reviewDecrees {
             do {
-                review = try await reviewDecrees()
+                review = try await reviewDecrees(pacedBy: now)
             } catch is CancellationError {
                 throw CancellationError()
             } catch {

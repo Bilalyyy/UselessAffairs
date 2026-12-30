@@ -48,6 +48,7 @@ struct CitizenProceeding: Sendable {
     let calledIn: Int?
     let closedAt: Date?
     let answer: CitizenAnswer?
+    var sealed = false
 }
 
 protocol CitizenFilingWriter: Sendable {
@@ -64,13 +65,14 @@ struct CitizenBrief: Sendable {
     let motion: CitizenMotion
     let title: String
     let decree: Decree
+    let sitting: Int
 }
 
 protocol CitizenDocket: Sendable {
     func next() async throws -> CitizenBrief?
     func reserve(_ brief: CitizenBrief) async throws -> Bool
     /// A nil answer records a terminal failure without inventing a ruling.
-    func finish(_ brief: CitizenBrief, answer: CitizenAnswer?) async throws -> Bool
+    func finish(_ brief: CitizenBrief, answer: CitizenAnswer?, publishAt: TimeInterval?) async throws -> Bool
 }
 
 protocol CitizenDesk: Sendable {
@@ -82,14 +84,16 @@ struct HearCitizenMotion: Sendable {
     let docket: any CitizenDocket
     let makeDesk: @Sendable (Int) throws -> any CitizenDesk
 
-    enum Outcome: Sendable { case published, deferred, unresolved }
+    enum Outcome: Sendable { case published, sealed, deferred, unresolved }
 
     /// Reserve at most one free model call per wake. Crashed attempts count towards
     /// the ceiling, including a crash after sending the last request.
-    func callAsFunction() async throws -> Outcome? {
+    func callAsFunction(pacedBy now: (@Sendable () -> TimeInterval)? = nil) async throws -> Outcome? {
         guard let brief = try await docket.next() else { return nil }
+        let clock = SittingClock(brief.sitting)
+        if let now, now() < clock.examination { return nil }
         if brief.attempt > Self.maximumAttempts {
-            return try await docket.finish(brief, answer: nil) ? .unresolved : nil
+            return try await docket.finish(brief, answer: nil, publishAt: nil) ? .unresolved : nil
         }
         let desk = try makeDesk(brief.attempt)
         try Task.checkCancellation()
@@ -104,8 +108,10 @@ struct HearCitizenMotion: Sendable {
             // A credential, billing or price failure cannot be fixed by trying
             // the next model. Leave the original decree in force without an order.
             if brief.attempt < Self.maximumAttempts, canSwitchModel(after: error) { return .deferred }
-            return try await docket.finish(brief, answer: nil) ? .unresolved : nil
+            return try await docket.finish(brief, answer: nil, publishAt: nil) ? .unresolved : nil
         }
-        return try await docket.finish(brief, answer: answer) ? .published : nil
+        let release = clock.release(after: now?())
+        guard try await docket.finish(brief, answer: answer, publishAt: release) else { return nil }
+        return release == nil ? .published : .sealed
     }
 }

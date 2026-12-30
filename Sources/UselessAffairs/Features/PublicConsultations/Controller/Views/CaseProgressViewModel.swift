@@ -36,6 +36,10 @@ struct CaseProgressViewModel: Encodable {
             status = pause == nil ? "Under examination by the Directorate of Investigations"
                                   : "Examination adjourned pending the next sitting"
             message = Self.minute(activity, pause: pause, alternate: alternate)
+        case .sealed:
+            milestone = .inquiry
+            status = "Decree sealed pending the close of the sitting"
+            message = "The decision has been reached. The appointed hour has not."
         case .published:
             milestone = .decree
             status = "Decree published"

@@ -10,6 +10,7 @@ final class CitizenFilingRecord: Model, @unchecked Sendable {
     @Field(key: "busy_until") var busyUntil: Double
     @OptionalField(key: "closed_at") var closedAt: Double?
     @OptionalField(key: "answer") var answer: CitizenAnswer?
+    @OptionalField(key: "pending") var pending: CitizenAnswer?
     init() {}
 }
 
@@ -71,14 +72,15 @@ struct FluentCitizenRegister: CitizenFilingWriter, CitizenProceedingReader, Citi
             let appointment = try row.joined(AppointmentRecord.self).appointment()
             return CitizenProceeding(motion: row.motion, bookedFor: appointment.bookedFor,
                                      calledIn: appointment.calledIn,
-                                     closedAt: row.closedAt.map(Date.init(timeIntervalSince1970:)), answer: row.answer)
+                                     closedAt: row.closedAt.map(Date.init(timeIntervalSince1970:)),
+                                     answer: row.answer, sealed: row.pending != nil)
         }
     }
 
     // A call survives a missed wake. Always resume the oldest handoff first,
     // even after its original quarter hour has ended.
     func next() async throws -> CitizenBrief? {
-        guard let row = try await filings(on: database).filter(\.$closedAt == nil)
+        guard let row = try await filings(on: database).filter(\.$closedAt == nil).filter(\.$pending == nil)
             .filter(AppointmentRecord.self, \.$calledIn != nil)
             .sort(AppointmentRecord.self, \.$calledIn).first(), row.busyUntil <= now() else { return nil }
         let appointment = try row.joined(AppointmentRecord.self).appointment()
@@ -86,7 +88,7 @@ struct FluentCitizenRegister: CitizenFilingWriter, CitizenProceedingReader, Citi
               let entry = try await FluentPublishedDecreeReader(database: database).publication(id: row.publicationID),
               let decree = entry.content else { throw ConsultationError.unavailable }
         return CitizenBrief(ticket: appointment.ticket, attempt: row.attempts + 1, motion: row.motion,
-                            title: entry.title, decree: decree)
+                            title: entry.title, decree: decree, sitting: appointment.bookedFor)
     }
 
     func reserve(_ brief: CitizenBrief) async throws -> Bool {
@@ -94,7 +96,7 @@ struct FluentCitizenRegister: CitizenFilingWriter, CitizenProceedingReader, Citi
             let time = now()
             guard let row = try await filings(on: db).filter(\.$id == brief.ticket)
                 .filter(AppointmentRecord.self, \.$calledIn != nil).first(),
-                  row.motion == brief.motion, row.closedAt == nil, row.busyUntil <= time,
+                  row.motion == brief.motion, row.closedAt == nil, row.pending == nil, row.busyUntil <= time,
                   row.attempts + 1 == brief.attempt, brief.attempt <= HearCitizenMotion.maximumAttempts
             else { return false }
             // Historical decrees predate quarter-hour pacing. Their reviews
@@ -110,18 +112,24 @@ struct FluentCitizenRegister: CitizenFilingWriter, CitizenProceedingReader, Citi
         }
     }
 
-    func finish(_ brief: CitizenBrief, answer: CitizenAnswer?) async throws -> Bool {
+    func finish(_ brief: CitizenBrief, answer: CitizenAnswer?, publishAt: TimeInterval? = nil) async throws -> Bool {
         try answer?.validate(for: brief.motion)
         return try await sqliteTransaction(on: database) { db in
             let time = now()
             guard let row = try await CitizenFilingRecord.find(brief.ticket, on: db),
-                  row.closedAt == nil, row.motion == brief.motion else { return false }
+                  row.closedAt == nil, row.pending == nil, row.motion == brief.motion else { return false }
             // A late provider response cannot supersede a newer reservation.
             // After a crash on the final attempt, only an expired lease can close the file.
             let current = row.attempts > 0 && row.attempts == brief.attempt
             let exhausted = answer == nil && row.attempts == HearCitizenMotion.maximumAttempts
                 && brief.attempt == row.attempts + 1 && row.busyUntil <= time
             guard current || exhausted else { return false }
+            if let publishAt, let answer {
+                row.pending = answer
+                row.busyUntil = publishAt
+                try await row.update(on: db)
+                return true
+            }
             row.answer = answer
             row.closedAt = time
             row.busyUntil = 0

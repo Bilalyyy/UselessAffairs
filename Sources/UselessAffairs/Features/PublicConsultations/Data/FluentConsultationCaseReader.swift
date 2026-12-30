@@ -18,6 +18,8 @@ struct FluentConsultationCaseReader: ConsultationCaseReader {
             }
             guard let schedule = try await ConsultationSchedule.find(day, on: db) else { return nil }
 
+            if schedule.ready == true { return .sealed }
+
             // A lease is sufficient to distinguish active work from a pause.
             // Never load private evidence, planner responses or ownership tokens.
             let id = Investigation.id(forConsultation: day)
@@ -34,8 +36,14 @@ struct FluentConsultationCaseReader: ConsultationCaseReader {
             guard record.leaseUntil <= time else {
                 return .referred(lastActivity: latest?.resource, pause: nil)
             }
+            if Sitting.isSession(day), time < SittingClock(day).examination {
+                return .referred(lastActivity: nil, pause: nil)
+            }
             let since = max(schedule.nextAttempt - ConsultationSchedule.retryDelay, latest?.recordedAt ?? 0)
             let reason = try await pause(for: day, since: since, at: time, on: db)
+            if reason == .nextSitting, Sitting.isSession(day), time < SittingClock(day).publication {
+                return .referred(lastActivity: latest?.resource, pause: nil)
+            }
             return .referred(lastActivity: latest?.resource, pause: reason)
         }
     }

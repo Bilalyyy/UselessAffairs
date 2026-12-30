@@ -5,6 +5,7 @@ final class ConsultationSchedule: Model, @unchecked Sendable {
     static let retryDelay: Double = 300
     @ID(custom: "day", generatedBy: .user) var id: Int?
     @Field(key: "next_attempt") var nextAttempt: Double
+    @OptionalField(key: "ready") var ready: Bool?
     init() {}
 
     static func enqueue(_ poll: Consultation, on database: any Database) async throws {
@@ -30,7 +31,11 @@ struct CreateConsultationSchedule: AsyncMigration {
             if let after { query.filter(\.$id > after) }
             let batch = try await query.sort(\.$id, .ascending).limit(64).all()
             for row in batch {
-                try await ConsultationSchedule.enqueue(row.poll, on: database)
+                // This backfill predates the publication marker. Insert only the
+                // columns available at this point in the migration sequence.
+                try await ConsultationSchedule.query(on: database)
+                    .set(["day": .bind(row.poll.day), "next_attempt": .bind(row.poll.closes)])
+                    .create()
                 after = try row.requireID()
             }
             if batch.count < 64 { break }

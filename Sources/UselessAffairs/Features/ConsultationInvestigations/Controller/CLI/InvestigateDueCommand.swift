@@ -19,6 +19,6 @@ struct InvestigateDueCommand: AsyncCommand {
             return
         }
         context.console.info("Case \(report.investigation.id) — \(report.investigation.source)")
-        context.console.info(report.progress.isComplete ? "Investigation complete. Decree published." : "Checkpoint saved.")
+        context.console.info(report.progress.isComplete ? "Investigation complete. The register follows the publication schedule." : "Checkpoint saved.")
     }
 }

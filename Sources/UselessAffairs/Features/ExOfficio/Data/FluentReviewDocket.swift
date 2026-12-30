@@ -74,7 +74,7 @@ struct FluentReviewDocket: ReviewDocket, ReviewReader {
         let pending = try await MinisterialReviewRecord.query(on: database)
             .join(AppointmentRecord.self, on: \MinisterialReviewRecord.$id == \AppointmentRecord.$id)
             .filter(\.$closedAt == nil).filter(AppointmentRecord.self, \.$calledIn != nil).first()
-        guard let row = pending, row.busyUntil <= now() else { return nil }
+        guard let row = pending, row.pending == nil, row.busyUntil <= now() else { return nil }
         let appointment = try row.joined(AppointmentRecord.self).appointment()
         let reader = FluentPublishedDecreeReader(database: database)
         guard appointment.procedure == .exOfficio, appointment.publicationID == row.publicationID,
@@ -83,17 +83,18 @@ struct FluentReviewDocket: ReviewDocket, ReviewReader {
         }
         var related: PublishedDecree?
         if let id = row.relatedID { related = try await reader.publication(id: id) }
-        return try await ReviewBrief(ticket: appointment.ticket, attempt: row.attempts + 1, publication: publication,
-                                     answers: answers(for: row.publicationID, on: database),
-                                     previous: reviews(for: row.publicationID), related: related,
-                                     previousRejection: row.rejection)
+        return try await ReviewBrief(
+            sitting: appointment.bookedFor, ticket: appointment.ticket, attempt: row.attempts + 1,
+            publication: publication, answers: answers(for: row.publicationID, on: database),
+            previous: reviews(for: row.publicationID), related: related, previousRejection: row.rejection
+        )
     }
 
     func reserve(_ brief: ReviewBrief) async throws -> Bool {
         try await sqliteTransaction(on: database) { db in
             let time = now()
             guard let row = try await MinisterialReviewRecord.find(brief.ticket, on: db),
-                  row.publicationID == brief.publicationID, row.closedAt == nil, row.busyUntil <= time,
+                  row.publicationID == brief.publicationID, row.closedAt == nil, row.pending == nil, row.busyUntil <= time,
                   row.attempts + 1 == brief.attempt, brief.attempt <= ReviewDecrees.maximumAttempts,
                   try await answers(for: row.publicationID, on: db).count == brief.revision else { return false }
             // Before the first debit the booking can absorb a new filing. Once
@@ -118,7 +119,7 @@ struct FluentReviewDocket: ReviewDocket, ReviewReader {
     func recordRejection(_ rejection: ReviewRejection, for brief: ReviewBrief) async throws -> Bool {
         try await sqliteTransaction(on: database) { db in
             guard let row = try await MinisterialReviewRecord.find(brief.ticket, on: db),
-                  row.publicationID == brief.publicationID, row.closedAt == nil,
+                  row.publicationID == brief.publicationID, row.closedAt == nil, row.pending == nil,
                   row.revision == brief.revision, row.attempts == brief.attempt, row.attempts > 0
             else { return false }
             guard try await answers(for: row.publicationID, on: db).count == row.revision else {
@@ -133,11 +134,11 @@ struct FluentReviewDocket: ReviewDocket, ReviewReader {
         }
     }
 
-    func finish(_ brief: ReviewBrief, resolution: ReviewResolution) async throws -> Bool {
+    func finish(_ brief: ReviewBrief, resolution: ReviewResolution, publishAt: TimeInterval? = nil) async throws -> Bool {
         try await sqliteTransaction(on: database) { db in
             let time = now()
             guard let row = try await MinisterialReviewRecord.find(brief.ticket, on: db),
-                  row.publicationID == brief.publicationID, row.closedAt == nil else { return false }
+                  row.publicationID == brief.publicationID, row.closedAt == nil, row.pending == nil else { return false }
             let exhausted = resolution == .failed && row.attempts == ReviewDecrees.maximumAttempts &&
                 brief.attempt == row.attempts + 1 && row.busyUntil <= time
             guard exhausted || (row.attempts > 0 && row.attempts == brief.attempt && row.revision == brief.revision)
@@ -145,6 +146,12 @@ struct FluentReviewDocket: ReviewDocket, ReviewReader {
             // A new citizen order during inference supersedes the brief. Close
             // this version silently and let the next sitting examine the new one.
             let current = try await answers(for: row.publicationID, on: db).count == row.revision
+            if current, let publishAt {
+                row.pending = resolution
+                row.busyUntil = publishAt
+                try await row.update(on: db)
+                return true
+            }
             try await row.close(current ? resolution : .superseded, at: time, on: db)
             return current
         }

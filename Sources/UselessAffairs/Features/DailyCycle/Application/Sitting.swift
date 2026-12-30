@@ -83,8 +83,30 @@ struct Appointment: Sendable, Equatable {
 
 protocol SessionAgenda: Sendable {
     func book(ticket: UUID, publicationID: Int, procedure: Procedure) async throws -> Appointment
+    func releaseOrders() async throws
     /// Durable handoff. A repeated wake reads the same assignment.
     func callNext() async throws -> Appointment?
     func reserved(for sitting: Sitting) async throws -> Bool
     func availableCalls() async throws -> Int
+}
+
+/// Derive milestones from the original appointment, never from the last wake.
+/// A late worker skips elapsed intervals rather than starting another 15 minutes.
+struct SittingClock: Sendable {
+    let start: TimeInterval
+    init(_ slot: Int) { start = Sitting.start(of: slot) }
+
+    func nextMilestone(after time: TimeInterval) -> TimeInterval? {
+        [examination, deliberation, publication].first { $0 > time }
+    }
+
+    // Recheck after inference. A response that crossed the boundary can publish now.
+    func release(after time: TimeInterval?) -> TimeInterval? {
+        guard let time, time < publication else { return nil }
+        return publication
+    }
+
+    var examination: TimeInterval { start + Sitting.seconds / 3 }
+    var deliberation: TimeInterval { start + 2 * Sitting.seconds / 3 }
+    var publication: TimeInterval { start + Sitting.seconds }
 }

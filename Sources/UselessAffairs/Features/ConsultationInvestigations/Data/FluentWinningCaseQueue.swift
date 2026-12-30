@@ -18,13 +18,23 @@ struct FluentWinningCaseQueue: WinningCaseQueue {
             // Do this before the claim, including wakes with a deferred or empty queue.
             // Later provider failures cannot roll back the removal of closed markers.
             try await ParticipationRecord.clearAfterClosure(at: timestamp, on: db)
+            // Release completed work without taking the new sitting's investigation turn.
+            if let sealed = try await ConsultationSchedule.query(on: db)
+                .filter(\.$ready == true).filter(\.$nextAttempt <= timestamp).sort(\.$id).first() {
+                let item = try await winningCase(day: sealed.requireID(), at: timestamp, on: db)
+                guard let record = try await InvestigationRecord.find(item.seed.id, on: db),
+                      record.progress.isComplete else { throw InvestigationError.invalidCheckpoint }
+                try await publishAndFinish(item, record: record, on: db)
+            }
             guard let entry = try await ConsultationSchedule.query(on: db)
                 .filter(\.$nextAttempt <= timestamp)
                 .sort(\.$nextAttempt, .ascending).sort(\.$id, .ascending).first() else { return nil }
             let day = try entry.requireID()
             // Defer this job before provider access. A failed run cannot starve
             // later ballots. The investigation lease protects long-running work.
-            entry.nextAttempt = timestamp + ConsultationSchedule.retryDelay
+            // Anchor the next reading to the quarter hour, even when a wake starts a few seconds late.
+            let milestone = Sitting.isSession(day) ? SittingClock(day).nextMilestone(after: timestamp) : nil
+            entry.nextAttempt = milestone ?? (timestamp + ConsultationSchedule.retryDelay)
             try await entry.update(on: db)
             return day
         }
@@ -32,18 +42,10 @@ struct FluentWinningCaseQueue: WinningCaseQueue {
         guard let day = claimed else { return nil }
         return try await sqliteTransaction(on: database) { db in
             guard try await ConsultationSchedule.find(day, on: db) != nil else { return nil }
-            // The worker has no use for the ballot signing key.
-            let poll = try await ConsultationRecord.query(on: db)
-                .field(\.$poll).filter(\.$id == day).first()?.poll
-            let edition = try await TopicRecord.query(on: db)
-                .field(\.$edition).filter(\.$id == day).first()?.edition
-            guard let poll, let edition else {
-                throw ConsultationError.unavailable
-            }
             // A retry or a month boundary can separate the claim from the
             // actual transfer. Date the charge in the transaction that posts it.
             let timestamp = now()
-            var item = try WinningCase(poll: poll, edition: edition, now: timestamp)
+            var item = try await winningCase(day: day, at: timestamp, on: db)
             if let existing = try await InvestigationRecord.find(item.seed.id, on: db) {
                 guard existing.snapshot == item.seed,
                       existing.progress.steps.starts(with: item.initial.steps) else {
@@ -73,8 +75,19 @@ struct FluentWinningCaseQueue: WinningCaseQueue {
                     at: Date(timeIntervalSince1970: timestamp)
                 )
             }
+            if Sitting.isSession(day), timestamp < SittingClock(day).examination { return nil }
             return item
         }
+    }
+
+    private func winningCase(day: Int, at timestamp: TimeInterval, on db: any Database) async throws -> WinningCase {
+        // Never load the ballot signing key into an investigation.
+        let poll = try await ConsultationRecord.query(on: db)
+            .field(\.$poll).filter(\.$id == day).first()?.poll
+        let edition = try await TopicRecord.query(on: db)
+            .field(\.$edition).filter(\.$id == day).first()?.edition
+        guard let poll, let edition else { throw ConsultationError.unavailable }
+        return try WinningCase(poll: poll, edition: edition, now: timestamp)
     }
 
     private func blockedSearch(in progress: InvestigationProgress, day: Int, on db: any Database) async throws -> Bool {
@@ -104,7 +117,16 @@ struct FluentWinningCaseQueue: WinningCaseQueue {
     private func publishAndFinish(
         _ item: WinningCase, record: InvestigationRecord, on db: any Database
     ) async throws {
-        let issuedAt = Date(timeIntervalSince1970: now())
+        let time = now()
+        if Sitting.isSession(item.day), let publication = SittingClock(item.day).release(after: time) {
+            // The completed journal is already durable. Never duplicate its contents or rerun the model.
+            guard let row = try await ConsultationSchedule.find(item.day, on: db) else { return }
+            row.nextAttempt = publication
+            row.ready = true
+            try await row.update(on: db)
+            return
+        }
+        let issuedAt = Date(timeIntervalSince1970: time)
         try await FluentDecreePublisher.publish(
             item, record: record, at: issuedAt, noticeTarget: noticeTarget, on: db
         )

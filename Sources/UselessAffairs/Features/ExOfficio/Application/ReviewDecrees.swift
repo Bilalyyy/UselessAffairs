@@ -14,7 +14,7 @@ protocol ReviewDocket: Sendable {
     func next() async throws -> ReviewBrief?
     func reserve(_ brief: ReviewBrief) async throws -> Bool
     func recordRejection(_ rejection: ReviewRejection, for brief: ReviewBrief) async throws -> Bool
-    func finish(_ brief: ReviewBrief, resolution: ReviewResolution) async throws -> Bool
+    func finish(_ brief: ReviewBrief, resolution: ReviewResolution, publishAt: TimeInterval?) async throws -> Bool
 }
 
 enum ReviewRecommendation: Sendable {
@@ -30,14 +30,16 @@ protocol ReviewDesk: Sendable {
 
 struct ReviewDecrees: Sendable {
     static let maximumAttempts = 3
-    enum Outcome: Sendable { case published, noGrounds, deferred, unresolved }
+    enum Outcome: Sendable { case published, sealed, noGrounds, deferred, unresolved }
     let docket: any ReviewDocket
     let makeDesk: @Sendable (Int) throws -> any ReviewDesk
 
-    func callAsFunction() async throws -> Outcome? {
+    func callAsFunction(pacedBy now: (@Sendable () -> TimeInterval)? = nil) async throws -> Outcome? {
         guard let brief = try await docket.next() else { return nil }
+        let clock = SittingClock(brief.sitting)
+        if let now, now() < clock.examination { return nil }
         if brief.attempt > Self.maximumAttempts {
-            return try await docket.finish(brief, resolution: .failed) ? .unresolved : nil
+            return try await docket.finish(brief, resolution: .failed, publishAt: nil) ? .unresolved : nil
         }
         let desk = try makeDesk(brief.attempt)
         try Task.checkCancellation()
@@ -62,9 +64,11 @@ struct ReviewDecrees: Sendable {
                 }
                 return .deferred
             }
-            return try await docket.finish(brief, resolution: .failed) ? .unresolved : nil
+            return try await docket.finish(brief, resolution: .failed, publishAt: nil) ? .unresolved : nil
         }
-        guard try await docket.finish(brief, resolution: resolution) else { return nil }
+        let release = clock.release(after: now?())
+        guard try await docket.finish(brief, resolution: resolution, publishAt: release) else { return nil }
+        if release != nil { return .sealed }
         if case .issued = resolution { return .published }
         return .noGrounds
     }

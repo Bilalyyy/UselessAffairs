@@ -109,11 +109,12 @@ struct ProceedingViewModel: Encodable, Sendable {
             reason = record.answer?.reason
         } else {
             refresh = PublicRecordPath.decree(publicationID) + "#" + id
-            if record.calledIn != nil {
-                status = "Under deliberation"
+            if Sitting.isOverdue(record.bookedFor, at: now.timeIntervalSince1970) {
+                status = "Hearing delayed. Your place in the queue is preserved."
+            } else if record.sealed {
+                status = "Order sealed pending the close of the sitting"
             } else {
-                status = Sitting.isOverdue(record.bookedFor, at: now.timeIntervalSince1970)
-                    ? "Hearing delayed. Your place in the queue is preserved." : "Entered on the docket"
+                status = record.calledIn == nil ? "Entered on the docket" : "Under deliberation"
             }
         }
     }

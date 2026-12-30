@@ -1000,8 +1000,15 @@ extension DailyCycleTests {
                 let time = midnight + Double(quarter * 900)
                 let result = try await cycle(app, at: time, schedule: .sessions)(policy: policy)
                 #expect(result.ballot == .opened(first + quarter + 1))
-                #expect(result.investigation?.investigation.id == Investigation.id(forConsultation: first + quarter))
+                #expect(result.investigation == nil)
+                #expect(try await PublishedDecreeRecord.query(on: app.db).count() == quarter)
+                let reading = try await cycle(app, at: time + 300, schedule: .sessions)(policy: policy)
+                #expect(reading.investigation?.investigation.id == Investigation.id(forConsultation: first + quarter))
+                _ = try await cycle(app, at: time + 600, schedule: .sessions)(policy: policy)
+                #expect(try await ConsultationSchedule.find(first + quarter, on: app.db)?.ready == true)
             }
+            let boundary = FluentWinningCaseQueue(database: app.db, now: { midnight + 86_400 })
+            _ = try await boundary.prepareNext()
             let budget = try #require(try await ResearchBudgetRecord.find(202704, on: app.db)?.ledger)
             // Eight admissible proposals per draw cover eight ballots in three draws.
             let draws = 96 * TopicEdition.ballotSize / TopicEdition.batchSize
@@ -1049,28 +1056,33 @@ extension DailyCycleTests {
     @Test func aCitizenHearingUsesItsReservedSlotAndLeavesTheNextBallotIntact() async throws {
         try await withApp(configure: prepare) { app in
             let policy = try ConsultationPolicy(schedule: .sessions)
-            _ = try await cycle(app, at: start - 900, schedule: .sessions)(policy: policy)
-            let first = try await cycle(app, at: start, schedule: .sessions)(policy: policy)
-            #expect(first.investigation != nil)
+            func sitting(_ time: Double) async throws -> RunDailyCycle.Result {
+                var wake = cycle(app, at: time, schedule: .sessions)
+                wake.hearMotion = HearCitizenMotion(docket: FluentCitizenRegister(database: app.db, now: { time })) { _ in Court() }
+                return try await wake(policy: policy)
+            }
+            for offset in [-1800, -900, -600, -300, 0] { _ = try await sitting(start + Double(offset)) }
             let intake = FluentCitizenRegister(database: app.db, now: { start + 60 })
             let ticket = try await intake.file(.appeal, publicationID: 1)
             // The :15 ballot was already sealed when the filing arrived.
             #expect(ticket.bookedFor == Sitting(at: start + 1800).id)
-            let before = try await cycle(app, at: start + 900, schedule: .sessions)(policy: policy)
+            for offset in [300, 600] { _ = try await sitting(start + Double(offset)) }
+            let before = try await sitting(start + 900)
             #expect(before.ballot == .reserved(ticket.bookedFor))
             let time = start + 1800
-            var wake = cycle(app, at: time, schedule: .sessions)
-            wake.hearMotion = HearCitizenMotion(docket: FluentCitizenRegister(database: app.db, now: { time })) { _ in Court() }
-            let result = try await wake(policy: policy)
+            for offset in [1200, 1500] { _ = try await sitting(start + Double(offset)) }
+            let result = try await sitting(time)
             #expect(result.appointment?.ticket == ticket.ticket)
-            #expect(result.hearing == .published)
+            #expect(result.hearing == nil)
             #expect(result.ballot == .opened(ticket.bookedFor + 1))
-            let replay = try await wake(policy: policy)
-            #expect(replay.hearing == nil)
-            #expect(replay.ballot == .existing(ticket.bookedFor + 1))
+            #expect(try await sitting(time + 300).hearing == .sealed)
+            #expect(try await sitting(time + 600).hearing == nil)
+            #expect(try await intake.proceedings(for: 1).first?.answer == nil)
+            #expect(try await CitizenFilingRecord.find(ticket.ticket, on: app.db)?.attempts == 1)
+            #expect(try await PublishedDecreeRecord.query(on: app.db).count() == 3)
+            #expect(try await ConsultationRecord.query(on: app.db).count() == 4)
+            _ = try await sitting(time + 900)
             #expect(try await intake.proceedings(for: 1).first?.answer?.disposition == .affirmed)
-            #expect(try await PublishedDecreeRecord.query(on: app.db).count() == 2)
-            #expect(try await ConsultationRecord.query(on: app.db).count() == 3)
         }
     }
 }
@@ -1090,23 +1102,28 @@ extension DailyCycleTests {
                 return wake
             }
 
-            let first = try await scheduled(at: start + 900)(policy: policy)
+            for offset in [0, 900, 1200, 1500] {
+                _ = try await scheduled(at: start + Double(offset))(policy: policy)
+            }
             let slot = Sitting(at: start + 2700)
-            #expect(first.ballot == .opened(slot.id - 1))
             let before = try await scheduled(at: start + 1800)(policy: policy)
-            #expect(before.investigation != nil)
+            #expect(before.investigation == nil)
             #expect(before.ballot == .reserved(slot.id))
             #expect(before.review == nil)
+            for offset in [2100, 2400] { _ = try await scheduled(at: start + Double(offset))(policy: policy) }
             let result = try await scheduled(at: slot.start)(policy: policy)
             #expect(result.appointment?.procedure == .exOfficio)
-            #expect(result.review == .noGrounds)
+            #expect(result.review == nil)
             #expect(result.ballot == .opened(slot.next.id))
             let replay = try await scheduled(at: slot.start + 300)(policy: policy)
-            #expect(replay.review == nil)
+            #expect(replay.review == .sealed)
             #expect(replay.ballot == .existing(slot.next.id))
-            #expect(try await PublishedDecreeRecord.query(on: app.db).count() == 1)
+            #expect(try await PublishedDecreeRecord.query(on: app.db).count() == 2)
             #expect(try await AppointmentRecord.query(on: app.db).count() == 1)
-            #expect(try await ConsultationRecord.query(on: app.db).count() == 2)
+            #expect(try await ConsultationRecord.query(on: app.db).count() == 3)
+            #expect(try await MinisterialReviewRecord.query(on: app.db).first()?.closedAt == nil)
+            _ = try await scheduled(at: slot.next.start)(policy: policy)
+            #expect(try await MinisterialReviewRecord.query(on: app.db).first()?.resolution == .noGrounds(reason: nil))
         }
     }
 

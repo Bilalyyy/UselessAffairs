@@ -348,3 +348,54 @@ extension ReviewTests {
         }
     }
 }
+
+extension ReviewTests {
+    @Test func reviewCompletedAfterTheBoundaryPublishesWithoutAnotherWake() async throws {
+        // The provider and the synchronous database clock share a single locked timestamp.
+        final class SlowDesk: ReviewDesk, @unchecked Sendable {
+            private let lock = NSLock()
+            private var time: TimeInterval
+            init(start: TimeInterval) { time = start }
+            func now() -> TimeInterval { lock.withLock { time } }
+            func examine(_ brief: ReviewBrief) async throws -> ReviewRecommendation {
+                lock.withLock { time += 30 }
+                return .issue(ReviewTests.consequence)
+            }
+        }
+        try await withApp(configure: prepare) { app in
+            _ = try await book(app)
+            let desk = SlowDesk(start: hour + 3590)
+            let docket = FluentReviewDocket(database: app.db, now: desk.now)
+            let worker = ReviewDecrees(docket: docket) { _ in desk }
+            #expect(try await worker(pacedBy: desk.now) == .published)
+            let order = try #require(try await docket.reviews(for: 1).first)
+            #expect(order.recordedAt.timeIntervalSince1970 == hour + 3620)
+            #expect(try await worker(pacedBy: desk.now) == nil)
+            #expect(try await TreasuryEntryRecord.query(on: app.db).count() == 1)
+        }
+    }
+
+    @Test func changedEvidencePreventsReleaseOfASealedReview() async throws {
+        try await withApp(configure: prepare) { app in
+            _ = try await book(app)
+            let docket = FluentReviewDocket(database: app.db, now: { hour + 3000 })
+            let worker = ReviewDecrees(docket: docket) { _ in Desk(recommendation: .issue(Self.consequence)) }
+            #expect(try await worker(pacedBy: { hour + 3000 }) == .sealed)
+            #expect(try await docket.reviews(for: 1).isEmpty)
+            // The worker slept through publication. A new instruction is already on file.
+            try await sign(.clarification, at: hour + 3600, in: app)
+            let resumed = FluentSessionAgenda(database: app.db, now: { hour + 5400 })
+            try await resumed.releaseOrders()
+            let row = try #require(try await MinisterialReviewRecord.query(on: app.db).first())
+            #expect(row.pending == nil && row.resolution == .superseded)
+            #expect(try await docket.reviews(for: 1).isEmpty)
+            let client = try app.testing()
+            for path in ["/decrees", "/decrees/1"] {
+                let response = try await client.sendRequest(.GET, path)
+                #expect(response.status == .ok)
+                let page = response.body.string
+                #expect(!page.contains(Self.consequence.decision) && !page.contains("ex-officio-0"))
+            }
+        }
+    }
+}

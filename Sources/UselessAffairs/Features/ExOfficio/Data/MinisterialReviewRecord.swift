@@ -12,9 +12,11 @@ final class MinisterialReviewRecord: Model, @unchecked Sendable {
     @OptionalField(key: "closed_at") var closedAt: Double?
     @OptionalField(key: "resolution") var resolution: ReviewResolution?
     @OptionalField(key: "rejection") var rejection: ReviewRejection?
+    @OptionalField(key: "pending") var pending: ReviewResolution?
     init() {}
 
     func close(_ result: ReviewResolution, at time: TimeInterval, on db: any Database) async throws {
+        pending = nil
         rejection = nil
         resolution = result
         closedAt = time

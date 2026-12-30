@@ -1,7 +1,7 @@
 /// A closed poll can be awaiting its first sitting, under examination or
 /// between sittings. Only a public register entry can certify publication.
 enum ConsultationCaseStatus: Sendable, Equatable {
-    case awaitingReferral
+    case awaitingReferral, sealed
     case referred(lastActivity: TreasuryResource?, pause: Pause?)
     case published(publicationID: Int)
 

@@ -26,12 +26,14 @@ struct DailyCycleCommand: AsyncCommand {
             context.console.print("Sitting \(item.calledIn ?? item.bookedFor) · \(item.procedure.rawValue) for decree \(item.publicationID).")
         }
         switch result.hearing {
+        case .sealed: context.console.info("Citizen ruling reserved for the close of the sitting.")
         case .published: context.console.info("Citizen order entered in the register.")
         case .deferred: context.console.warning("Citizen hearing deferred until a later wake.")
         case .unresolved: context.console.warning("Citizen hearing closed without an order. Check the connector and model limits.")
         case nil: break
         }
         switch result.review {
+        case .sealed: context.console.info("Review reserved for the close of the sitting.")
         case .published: context.console.info("Ex officio order entered in the register.")
         case .noGrounds: context.console.print("Ex officio examination found no grounds for intervention.")
         case .deferred: context.console.warning("Ex officio examination deferred until a later wake.")
@@ -51,7 +53,7 @@ struct DailyCycleCommand: AsyncCommand {
         case .dayChanged: context.console.print("Edition changed. Selection deferred to the next wake.")
         }
         if let report = result.investigation {
-            context.console.info("Decree published for \(report.investigation.id).")
+            context.console.info("Investigation advanced for \(report.investigation.id).")
         }
         if let outcome = result.refinement {
             context.console.info("Reserve refinement: \(outcome.rawValue).")

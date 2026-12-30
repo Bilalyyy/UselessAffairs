@@ -361,7 +361,7 @@ extension CitizenProceedingsTests {
         {"match":"connected","connector":{"provider":"openrouter","gateway_base_url":"http://sprite.internal/v1/gateway/openrouter/test"}}
         """)
         let brief = CitizenBrief(ticket: UUID(), attempt: 1, motion: motion,
-                                 title: "The single person queue", decree: try Self.decree())
+                                 title: "The single person queue", decree: try Self.decree(), sitting: Sitting(at: hour).id)
         let reply = try await Desk().decide(brief)
         let arguments = String(decoding: try JSONEncoder().encode(reply), as: UTF8.self)
         let transport = SpriteTransport { request, timeout in

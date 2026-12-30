@@ -138,6 +138,8 @@ struct WinningCaseTests {
     @Test func migrationSchedulesExistingBallotsAndIsolatesMissingEditions() async throws {
         try await withApp(configure: prepare) { app in
             let migration = CreateConsultationSchedule()
+            let publication = AddSittingPublication()
+            try await publication.revert(on: app.db)
             try await migration.revert(on: app.db)
             let row = ConsultationRecord()
             row.id = 41
@@ -148,8 +150,10 @@ struct WinningCaseTests {
             row.signingKey = Data(repeating: 0, count: 32)
             try await row.create(on: app.db)
             try await migration.prepare(on: app.db)
+            try await publication.prepare(on: app.db)
             let entry = try await ConsultationSchedule.find(41, on: app.db)
             #expect(entry?.nextAttempt == 90)
+            #expect(entry?.ready == nil)
             try await open(app)
             await #expect(throws: ConsultationError.self) { try await worker(app, at: 160)() }
             let report = try #require(try await worker(app, at: 161)())
