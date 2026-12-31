@@ -17,32 +17,42 @@ async function open() {
   const { scene, refreshLighting } = createChamber(renderer);
   const cast = await seatMembers(scene);
   function linkedView() {
-    return Math.max(0, shots.findIndex((shot) => shot.office && location.hash === '#' + shot.office));
+    return Math.max(
+      0,
+      shots.findIndex((shot) => shot.office && location.hash === '#' + shot.office),
+    );
   }
   let current = linkedView();
   let member = cast.get(shots[current].office);
   const director = new CameraDirector(shots[current], (camera) => renderer.render(scene, camera));
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const controls = document.querySelector<HTMLFieldSetElement>('#performance')!;
+  const reaction = document.querySelector<HTMLButtonElement>('#react')!;
   const speech = document.querySelector<HTMLButtonElement>('#speak')!;
   const frameDelay = 1000 / 24;
   let timer: number | undefined;
   let last = 0;
   let lost = false;
 
-  // Only run the close-up while the member is on screen. An explicit
-  // speaking test is available even when automatic motion is disabled.
-  function playback() {
-    clearTimeout(timer);
-    speech.hidden = nav.hidden || !member;
+  function scheduleFrame() {
     if (!member) return;
-    speech.setAttribute('aria-label', 'Test speech for ' + member.name);
-    if (reducedMotion.matches) member.listen.stop();
-    else member.listen.play();
-    speech.disabled = member.speak.isRunning();
-    last = performance.now();
-    if (!lost && !document.hidden && (member.listen.isRunning() || member.speak.isRunning())) {
+    const busy = member.busy();
+    controls.toggleAttribute('disabled', busy);
+    if (!lost && !document.hidden && (member.listen.isRunning() || busy)) {
       timer = window.setTimeout(tick, frameDelay);
     }
+  }
+  // Explicit gestures remain available when automatic motion is disabled.
+  function playback() {
+    clearTimeout(timer);
+    controls.hidden = nav.hidden || !member;
+    if (!member) return;
+    speech.setAttribute('aria-label', 'Test speech for ' + member.name);
+    reaction.setAttribute('aria-label', 'Indignation of ' + member.name);
+    if (reducedMotion.matches) member.listen.stop();
+    else member.listen.play();
+    last = performance.now();
+    scheduleFrame();
   }
   function tick() {
     if (!member) return;
@@ -50,11 +60,14 @@ async function open() {
     member.mixer.update((now - last) / 1000);
     last = now;
     if (!director.moving) renderer.render(scene, director.camera);
-    speech.disabled = member.speak.isRunning();
-    if (member.listen.isRunning() || member.speak.isRunning()) timer = window.setTimeout(tick, frameDelay);
+    scheduleFrame();
   }
   speech.onclick = () => {
-    member?.speak.reset().play();
+    member?.play('speaking');
+    playback();
+  };
+  reaction.onclick = () => {
+    member?.play('indignation');
     playback();
   };
   document.addEventListener('visibilitychange', playback);
@@ -139,7 +152,7 @@ async function open() {
         break;
       case 'h':
         nav.hidden = !nav.hidden;
-        speech.hidden = nav.hidden || !member;
+        controls.hidden = nav.hidden || !member;
         break;
       default:
         if (!/^[1-5]$/.test(event.key)) return;

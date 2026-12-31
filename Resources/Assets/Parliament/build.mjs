@@ -14,8 +14,8 @@ await build({
   outfile: exporter,
 });
 const { exportMember, models } = await import(pathToFileURL(exporter).href);
-for (const [name, create] of Object.entries(models)) {
-  await writeFile(outdir + '/' + name + '.glb', await exportMember(create));
+for (const [name, model] of Object.entries(models)) {
+  await writeFile(outdir + '/' + name + '.glb', await exportMember(model));
 }
 
 await build({

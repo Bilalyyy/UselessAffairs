@@ -3,7 +3,8 @@ import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { holloway } from '../characters/holloway';
 import { pritchard } from '../characters/pritchard';
 import { whitmore } from '../characters/whitmore';
-import { listening, speaking } from '../animation/seated';
+import { seatedClips } from '../animation/seated';
+import { impatient, sceptical, solemn } from '../animation/personalities';
 import { shadeCreases } from './occlusion.mjs';
 
 // Three's binary exporter reads Blobs through the browser FileReader API.
@@ -15,12 +16,12 @@ globalThis.FileReader ??= class {
 };
 
 export const models = {
-  'sir-reginald-whitmore': whitmore,
-  'margaret-holloway': holloway,
-  'eleanor-pritchard': pritchard,
+  'sir-reginald-whitmore': { create: whitmore, profile: solemn },
+  'margaret-holloway': { create: holloway, profile: impatient },
+  'eleanor-pritchard': { create: pritchard, profile: sceptical },
 };
 
-export async function exportMember(create) {
+export async function exportMember({ create, profile }) {
   const member = create();
   shadeCreases(member.geometry);
   // Keep the skeleton beside the mesh so both inherit the same station transform.
@@ -28,7 +29,7 @@ export async function exportMember(create) {
   root.add(member, member.skeleton.bones[0]);
   const glb = await new GLTFExporter().parseAsync(root, {
     binary: true,
-    animations: [listening, speaking],
+    animations: Object.values(seatedClips(profile)),
   });
   return new Uint8Array(glb);
 }

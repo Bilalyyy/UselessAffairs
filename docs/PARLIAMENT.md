@@ -64,9 +64,17 @@ Choose a camera with the five buttons or keys 1–5. Drag or use the arrow keys 
 | 3 | `index.html#speaker` | Sir Reginald Whitmore | `sir-reginald-whitmore.glb` |
 | 4 | `index.html#opposition` | Eleanor Pritchard | `eleanor-pritchard.glb` |
 
-Only the active close-up plays a listening loop. **Test speech** triggers a silent articulation study. Reduced motion switches to straight cuts and disables automatic character motion.
+Only the active close-up plays a listening loop. **Test speech** triggers a silent articulation study. **Indignation** plays the member's objection once. Both gestures move the head, so only one can run at a time. Reduced motion switches to straight cuts and disables automatic motion. Both buttons remain available.
 
-The build writes all three models to `runtime/parliament-3d/` and embeds them in the offline preview. Each file includes the shared clips and its own skeleton instance. The protractor and pencil follow hand joints. The plate, desk shadows and extra fabric detail belong to the preview.
+The build writes all three models to `runtime/parliament-3d/` and embeds them in the offline preview. Each file includes the resolved clips and its own skeleton instance. The protractor and pencil follow hand joints. The plate, desk shadows and extra fabric detail belong to the preview.
+
+### Animation profiles
+
+Assign a profile alongside the mesh factory in `tools/export.mjs` and rebuild. The same profile can serve several members regardless of their office. Omitting a profile or an individual gesture selects the neutral version.
+
+- `animation/seated.ts` supplies breathing, blinking and jaw articulation. Listening controls the neck over a 12-second loop. Speaking can override the head movement over 3.6 seconds. Indignation can move the head and either arm, with its duration set by the final key.
+- `animation/personalities.ts` defines the variations. Whitmore surveys the benches before a measured shake of the head. Holloway nods impatiently and raises her protractor. Pritchard tilts her head and taps her pencil twice.
+- Each key gives elapsed seconds and local pitch, yaw and roll in degrees. Start and finish each track at rest. Check hand clearance against the desk and props when assigning gestures to another mesh.
 
 ### Scene contract
 
@@ -74,6 +82,6 @@ The build writes all three models to `runtime/parliament-3d/` and embeds them in
 - `environment/` builds the architecture, seating, furniture, materials and lights. The workshop batches repeated static geometry. Keep movable objects outside those batches, as with the gavel. The cached sun shadow covers the static set. Moving actors will need their own shadow treatment.
 - `direction/` defines the camera positions and transitions independently of the scene geometry. The preview also redraws during visible character motion, capped at 24 frames per second outside camera moves.
 - `characters/rig.ts` defines a shared seated skeleton in centimetres. The mesh builder converts coordinates to metres. Each character owns its own skeleton instance, appearance and clothing. The model contains no chair, desk or gavel.
-- `animation/seated.ts` targets named joints independently of character and office. Listening and Speaking affect separate joints so they can play together. Keep new members compatible with these names and local axes.
+- `animation/` targets named joints on the shared rig. Listening runs alongside either foreground gesture. Keep new members compatible with the joint names and local axes.
 - `tools/` bakes contact shading into vertex colours and exports the skinned member and clips. The generated files stay in `runtime/`.
 - `preview/` hosts the local viewer. Its controls are independent of the parliamentary record. No case or speech is needed to inspect the room.

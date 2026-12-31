@@ -71,18 +71,25 @@ button:focus-visible {
   }
 }
 
-#speak {
+#performance:not([hidden]) {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  gap: 4px;
   position: fixed;
   top: max(16px, env(safe-area-inset-top));
   right: 16px;
+}
+#performance button {
   background: #0a1728ef;
   border-color: #bc945b;
 }
-#speak:hover,
-#speak:disabled {
+#performance button:hover,
+#performance button:disabled {
   background: #e8d3a9;
   color: #14283d;
 }
-#speak:disabled {
+#performance button:disabled {
   cursor: default;
 }

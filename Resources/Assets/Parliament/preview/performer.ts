@@ -24,8 +24,17 @@ export async function performer(bytes: Uint8Array<ArrayBuffer>, station: Station
     return mixer.clipAction(clip);
   }
   const listen = action('Listening');
-  const speak = action('Speaking').setLoop(LoopOnce, 1);
-  return { scene, mixer, listen, speak };
+  const gestures = {
+    speaking: action('Speaking').setLoop(LoopOnce, 1),
+    indignation: action('Indignation').setLoop(LoopOnce, 1),
+  };
+  function busy() {
+    return gestures.speaking.isRunning() || gestures.indignation.isRunning();
+  }
+  function play(gesture: keyof typeof gestures) {
+    if (!busy()) gestures[gesture].reset().play();
+  }
+  return { scene, mixer, listen, busy, play };
 }
 
 // Use bind-pose coordinates so fine fibres stay attached during deformation.

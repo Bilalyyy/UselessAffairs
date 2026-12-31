@@ -7,9 +7,19 @@ import { performer } from '../preview/performer';
 import { stations } from '../stage';
 import { joints } from '../characters/rig';
 import { whitmore } from '../characters/whitmore';
-import { listening, speaking } from '../animation/seated';
+import { seatedClips } from '../animation/seated';
 
-for (const [name, create] of Object.entries(models)) {
+function checkPose(scene, clip, time) {
+  for (const track of clip.tracks) {
+    const joint = scene.getObjectByName(track.name.split('.')[0]);
+    const expected = track.createInterpolant().evaluate(time);
+    joint.quaternion.toArray().forEach((value, i) => assert.ok(Math.abs(value - expected[i]) < 1e-5, track.name));
+  }
+}
+
+for (const [name, model] of Object.entries(models)) {
+  const { create, profile } = model;
+  const { listening, speaking, indignation } = seatedClips(profile);
   test(name + ' has finite geometry, unit normals and normalized joint weights', () => {
     const member = create();
     const { position, normal, color, skinWeight, skinIndex } = member.geometry.attributes;
@@ -53,7 +63,7 @@ for (const [name, create] of Object.entries(models)) {
     }
     const mixer = new AnimationMixer(member);
     const pitch = (name) => member.skeleton.getBoneByName(name).rotation.x;
-    for (const clip of [listening, speaking]) {
+    for (const clip of [listening, speaking, indignation]) {
       assert.ok(clip.validate());
       for (const track of clip.tracks) assert.ok(joints.includes(track.name.split('.')[0]));
     }
@@ -74,12 +84,12 @@ for (const [name, create] of Object.entries(models)) {
     assert.ok(Math.abs(member.skeleton.getBoneByName('neck').rotation.y) < 1e-6);
   });
 
-  test(name + ' plays both clips after GLB export and placement at an arbitrary desk', async () => {
-    const bytes = await exportMember(create);
+  test(name + ' plays its profile after GLB export and placement at an arbitrary desk', async () => {
+    const bytes = await exportMember(model);
     // The asset may be a view into a larger binary bundle.
     const packed = new Uint8Array(bytes.length + 8);
     packed.set(bytes, 4);
-    const { scene, listen, speak, mixer } = await performer(packed.subarray(4, -4), stations.opposition);
+    const { scene, listen, play, busy, mixer } = await performer(packed.subarray(4, -4), stations.opposition);
     assert.deepEqual(scene.position.toArray(), stations.opposition.origin);
     assert.equal(scene.rotation.y, stations.opposition.yaw);
     const meshes = [];
@@ -95,20 +105,46 @@ for (const [name, create] of Object.entries(models)) {
       assert.ok(mesh.geometry.attributes.color.array.every(Number.isFinite));
     }
     listen.play();
-    speak.play();
+    play('speaking');
+    play('indignation');
     mixer.update(0.28);
-    assert.ok(scene.getObjectByName('jaw').rotation.x > 0.1);
+    assert.equal(busy(), true);
+    checkPose(scene, speaking, 0.28);
     mixer.update(3.5);
-    assert.equal(speak.isRunning(), false);
+    assert.equal(busy(), false);
     assert.ok(Math.abs(scene.getObjectByName('jaw').rotation.x) < 1e-6);
-    assert.ok(scene.getObjectByName('neck').rotation.y < -0.2);
+    checkPose(scene, listening, listen.time);
+    for (let repeat = 0; repeat < 2; repeat++) {
+      play('indignation');
+      play('speaking');
+      mixer.update(0.58);
+      assert.equal(busy(), true);
+      checkPose(scene, indignation, 0.58);
+      checkPose(scene, listening, listen.time);
+      assert.ok(Math.abs(scene.getObjectByName('jaw').rotation.x) < 1e-6);
+      mixer.update(indignation.duration - 0.58 + 0.01);
+      assert.equal(busy(), false);
+      checkPose(scene, indignation, 0);
+    }
+
+    // Changing seats must cancel both layers, even halfway through a gesture.
+    play('indignation');
+    mixer.update(0.58);
+    mixer.stopAllAction();
+    assert.equal(busy(), false);
+    checkPose(scene, listening, 0);
+    checkPose(scene, indignation, 0);
+    play('speaking');
+    mixer.update(0.28);
+    checkPose(scene, speaking, 0.28);
+    checkPose(scene, listening, 0);
   });
 
   test(name + ' keeps the resting hand near the blotter and the exhibit above the desk', () => {
     const member = create();
     const mixer = new AnimationMixer(member);
     mixer.clipAction(listening).play();
-    mixer.clipAction(speaking).play();
+    mixer.clipAction(indignation).setLoop(LoopOnce, 1).play();
     const { skinIndex } = member.geometry.attributes;
     const hands = ['handL', 'handR'].map((name) => {
       const vertices = [];
@@ -120,8 +156,20 @@ for (const [name, create] of Object.entries(models)) {
     const p = new Vector3();
     const speaker = create === whitmore;
     const deskHeight = speaker ? 1.0145 : 0.9185;
-    for (const time of [0, 0.28, 1.8, 2.2, 4, 5.9, 9.7, 12]) {
-      mixer.setTime(time);
+    const rightHandHeights = [];
+    const sampleTimes = [
+      0,
+      0.28,
+      1.8,
+      2.2,
+      4,
+      5.9,
+      9.7,
+      12,
+      ...indignation.tracks.flatMap((track) => Array.from(track.times)),
+    ];
+    for (const time of sampleTimes.sort((a, b) => a - b)) {
+      mixer.update(time - mixer.time);
       member.updateMatrixWorld(true);
       for (const [index, hand] of hands.entries()) {
         let lowest = Infinity;
@@ -130,8 +178,13 @@ for (const [name, create] of Object.entries(models)) {
           if (p.z > 0.55) lowest = Math.min(p.y, lowest);
         }
         assert.ok(Number.isFinite(lowest) && lowest >= deskHeight);
+        if (index === 1) rightHandHeights.push(lowest);
         if (speaker || index === 0) assert.ok(lowest < deskHeight + 0.023);
       }
+    }
+    if (profile?.indignation?.forearmR || profile?.indignation?.handR) {
+      assert.ok(Math.max(...rightHandHeights) - rightHandHeights[0] > 0.015, 'lift the exhibit');
+      assert.ok(Math.abs(rightHandHeights.at(-1) - rightHandHeights[0]) < 1e-6, 'lower the exhibit');
     }
   });
 }
