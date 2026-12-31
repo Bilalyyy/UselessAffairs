@@ -13,13 +13,79 @@ struct TreasuryTests {
     @Test func monthlyAuthorityRespectsLeapYearAndResearchReserve() throws {
         let date = try Date("2028-02-29T23:59:59Z", strategy: .iso8601)
         let zero = ServiceTotal(units: 0, amount: 0)
-        let spent = ServiceExpenditure(publications: zero, openings: zero, ballots: zero, deliberations: zero, searches: zero)
+        let spent = ServiceExpenditure(publications: zero, openings: zero, ballots: zero,
+                                       deliberations: zero, parliament: zero, searches: zero)
         let statement = MonthlyStatement(period: BudgetPeriod(date), expenditure: spent)
         #expect(statement.deliberationCeiling == 29 * 1_000 * 1_000)
         #expect(statement.researchCeiling == 900 * 2_500)
         #expect(statement.authorizedResearch == 31_250_000)
         #expect(TreasuryViewModel(statement).month == "February 2028")
         #expect(TreasuryViewModel(statement).divisions.compactMap(\.authorized) == ["M$ 31,250,000"])
+    }
+
+    @Test func mixedParliamentaryJournalsKeepOriginalRatesAndDoNotAbsorbGazetteCalls() async throws {
+        try await withApp(configure: prepare) { app in
+            let now = Date()
+            let period = BudgetPeriod(now)
+            let day = period.sitting.id
+            let id = Investigation.id(forConsultation: day)
+            let treasury = FluentTreasury(database: app.db)
+            let legacy = "parliament-\(day)"
+            let gazette = "gazette-\(day)"
+            let entries: [(String, ExpenditurePhase)] = [
+                (id, .selection), (legacy, .communications), (gazette, .communications), (id, .parliament)
+            ]
+            for (index, entry) in entries.enumerated() {
+                let posting = TreasuryPosting(investigationID: entry.0, phase: entry.1,
+                                              resource: .deliberation, slot: index + 1)
+                try await treasury.post(posting, period: period, at: now.timeIntervalSince1970)
+            }
+            let old = try #require(try await TreasuryEntryRecord.query(on: app.db)
+                .filter(\.$investigationID == legacy).first())
+            old.amount = 800
+            try await old.update(on: app.db)
+
+            let journal = try await treasury.journal(for: id)
+            #expect(journal.reservations.map(\.phase) == [.selection, .parliament, .parliament])
+            #expect(journal.reservations.map(\.number) == [1, 2, 3])
+            let cases = try await treasury.expenditures(for: [id, id, legacy, gazette])
+            #expect(cases[legacy] == nil)
+            #expect(try await treasury.expenditures(for: [legacy])[legacy]?.parliament == 800)
+            #expect(cases[id] == CaseExpenditure(journal))
+            #expect(cases[id]?.parliament == 1_800)
+            #expect(cases[id]?.total == 2_800)
+            #expect(cases[gazette]?.parliament == nil)
+            #expect(cases[gazette]?.total == 1_000)
+            let statement = try await ReadMonthlyStatement(reader: treasury)(at: now)
+            let spent = statement.expenditure
+            #expect(spent.ministerialDeliberations == ServiceTotal(units: 2, amount: 2_000))
+            #expect(spent.parliament == ServiceTotal(units: 2, amount: 1_800))
+            #expect(spent.total == 3_800)
+            let html = try await app.testing().sendRequest(.GET, "/treasury").body.string
+            #expect(html.contains("Parliamentary proceedings"))
+            #expect(html.contains("M$ 1,800") && html.contains("M$ 3,800"))
+            #expect(try await TreasuryEntryRecord.query(on: app.db).count() == 4)
+        }
+    }
+
+    @Test func aParliamentPrefixAloneDoesNotIdentifyASitting() async throws {
+        try await withApp(configure: prepare) { app in
+            let now = Date()
+            let period = BudgetPeriod(now)
+            let treasury = FluentTreasury(database: app.db)
+            let identifiers = ["parliament-news", "parliament-42", "parliament-0\(period.sitting.id)"]
+            for (index, id) in identifiers.enumerated() {
+                let posting = TreasuryPosting(investigationID: id, phase: .communications,
+                                              resource: .deliberation, slot: index + 1)
+                try await treasury.post(posting, period: period, at: now.timeIntervalSince1970)
+            }
+            let spent = try await treasury.expenditure(in: period)
+            #expect(spent.parliament.units == 0)
+            #expect(spent.ministerialDeliberations.amount == 3_000)
+            let totals = try await treasury.expenditures(for: identifiers)
+            #expect(totals.count == identifiers.count)
+            #expect(totals.values.allSatisfy { $0.parliament == nil })
+        }
     }
 
     @Test func monthFollowsTheReservationWhileTheJournalFollowsTheCase() async throws {

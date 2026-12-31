@@ -27,6 +27,7 @@
       </li>
     #endfor
   </ol>
+  #extend("ParliamentaryProceedings/statement")
   #if(refresh):
     <noscript><a href="/parliament/#(day)">Refresh the record</a></noscript>
   #endif

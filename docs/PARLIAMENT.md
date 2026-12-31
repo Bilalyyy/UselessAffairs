@@ -28,7 +28,7 @@ The quarter-hour schedule registers the parliamentary reader and the separate wo
 
 The worker exits without drawing members or reserving credits until both valid positions exist. A later invocation can then start the debate. The worker protects a full quarter's allocation for official work. Each call shares the time left among the outstanding speeches, with a 45-second ceiling and a minute reserved for the broadcast. If fewer than 15 seconds per speech remain, no further call is reserved.
 
-Each reservation and its Treasury communications entry commit together. The provider call runs outside the transaction. Only the next unreserved turn can start. A restart between validated speeches resumes with the same cast and dossier. An uncertain or invalid call consumes its reservation and stops that debate permanently. No partial transcript is published. The five-call ceiling has no retries or paid fallback.
+Each reservation and its parliamentary Treasury entry commit together against the consultation. Each attempt uses one shared deliberation slot. The provider call runs outside the transaction. Only the next unreserved turn can start. A restart between validated speeches resumes with the same cast and dossier. An uncertain or invalid call consumes its reservation and stops that debate permanently. No partial transcript is published. The five-call ceiling has no retries or paid fallback.
 
 ## Public gallery
 
@@ -37,7 +37,9 @@ Each reservation and its Treasury communications entry commit together. The prov
 3. The closed consultation card links to `/parliament/<sitting-id>` for the active ordinary sitting and recorded exchanges. While visible, the waiting room checks the minutes every 15 seconds. It stops if the sitting ends without a broadcast. The server releases speeches progressively.
 4. Once the Speaker’s intervention is public, the minutes offer **Watch the debate in 3D**. The same release check protects direct requests to `/parliament/<sitting-id>/gallery`. A visitor can watch the entire performance from the beginning, independently of other visitors. The written record stays available without JavaScript or WebGL.
 
-The player receives only the sitting number, public question, saved appointments and five released speeches. Leaf escapes the data, which the adapter reads as text. The browser downloads the robot, cymbalist and three appointed models only on the screening page. **Begin proceedings** starts the opening with sound. The close button and Escape return to the record.
+The written record and 3D gallery disclose that AI generated the debate. The record shows the posted cost at adjournment. The gallery shows it when playback ends and hides it again on rewind or replay. Playback incurs no charge.
+
+The screening page receives only the sitting number, public question, saved appointments, five released speeches and the formatted cost when available. Leaf escapes the data, which the adapter reads as text. The browser downloads the robot, cymbalist and three appointed models only on the screening page. **Begin proceedings** starts the opening with sound. The close button and Escape return to the record.
 
 If audio stalls for two seconds during playback, the opening continues silently from the last frame. Losing the graphics context pauses the sitting and restores the link to the written record. Playback can resume when the browser restores the context.
 

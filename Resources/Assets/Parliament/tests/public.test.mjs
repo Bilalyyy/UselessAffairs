@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readSitting } from '../site/record';
+import { broadcast } from '../preview/broadcast';
 import { DebatePlayer } from '../debate/player';
 
 const cast = { motion: 'Arthur Pennington', opposition: 'Florence Beckett', speaker: 'Harold Finch' };
@@ -58,4 +59,36 @@ test('incomplete or inconsistent public records never fall back to a rehearsal',
     record({}, lines, ' '),
   ])
     assert.throws(() => readSitting(invalid));
+});
+
+test('the closing statement follows playback through adjournment, seeking and replay', () => {
+  const player = new DebatePlayer(readSitting(record()));
+  const closing = { hidden: true };
+  const seek = { style: { setProperty() {} }, setAttribute() {} };
+  const toggle = {};
+  const panel = {
+    querySelector(selector) {
+      return { '#adjournment': closing, '#toggle': toggle, input: seek }[selector] ?? {};
+    },
+  };
+  const saved = globalThis.document;
+  globalThis.document = { querySelector: () => panel };
+  try {
+    const show = broadcast(player, {}, { present() {} }, () => show.draw(true));
+    show.draw(true);
+    assert.equal(closing.hidden, true);
+    show.advance(player.duration, true);
+    assert.equal(closing.hidden, false);
+    seek.valueAsNumber = 0;
+    seek.oninput();
+    assert.equal(closing.hidden, true);
+    seek.valueAsNumber = player.duration;
+    seek.oninput();
+    assert.equal(closing.hidden, false);
+    toggle.onclick();
+    assert.equal(closing.hidden, true);
+  } finally {
+    if (saved === undefined) delete globalThis.document;
+    else globalThis.document = saved;
+  }
 });

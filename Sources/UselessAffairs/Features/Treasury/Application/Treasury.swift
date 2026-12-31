@@ -1,7 +1,7 @@
 import Foundation
 
 enum ExpenditurePhase: String, Codable, Sendable {
-    case selection, investigation, refinement, communications
+    case selection, investigation, refinement, communications, parliament
 }
 
 enum TreasuryResource: String, Codable, Sendable {
@@ -46,6 +46,8 @@ struct CaseExpenditure: Sendable, Equatable {
     var selection: Int? { amountsByPhase[.selection] }
     var refinement: Int? { amountsByPhase[.refinement] }
     var investigation: Int? { amountsByPhase[.investigation] }
+    var parliament: Int? { amountsByPhase[.parliament] }
+    var ministerialDeliberations: Int { deliberations.amount - (parliament ?? 0) }
     var total: Int { amountsByPhase.values.reduce(0, +) + (consultation ?? 0) + (publication ?? 0) }
 
     init() {}
@@ -80,7 +82,7 @@ struct ServiceTotal: Sendable, Equatable {
     let units: Int
     let amount: Int
 
-    fileprivate func addingReservation(_ postedAmount: Int) -> Self {
+    func addingReservation(_ postedAmount: Int) -> Self {
         Self(units: units + 1, amount: amount + postedAmount)
     }
 
@@ -95,8 +97,14 @@ struct ServiceExpenditure: Sendable, Equatable {
     let publications: ServiceTotal
     let openings: ServiceTotal
     let ballots: ServiceTotal
+    // Parliament draws from the same quota. Only the inclusive amount feeds the division total.
     let deliberations: ServiceTotal
+    let parliament: ServiceTotal
     let searches: ServiceTotal
+
+    var ministerialDeliberations: ServiceTotal {
+        ServiceTotal(units: deliberations.units - parliament.units, amount: deliberations.amount - parliament.amount)
+    }
 
     var administration: Int { publications.amount }
     var consultation: Int { openings.amount + ballots.amount }

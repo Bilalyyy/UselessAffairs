@@ -70,3 +70,14 @@
 }
 .house-replay:hover, .house-replay:focus-visible { background: #264865; color: white; }
 .house-replay span { color: #edcb90; }
+
+.house-cost {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem 2rem;
+  margin: 0;
+  padding: 1rem 0;
+  border-bottom: 3px double #162c42;
+}
+.house-cost div { display: flex; gap: .6em; }
+.house-cost dd { margin: 0; font-weight: bold; color: #745221; }

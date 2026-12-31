@@ -30,6 +30,7 @@ struct DecreeViewModel: Encodable, Sendable {
         let selection: String?
         let consultation: String?
         let investigation: String?
+        let parliament: String?
         let publication: String?
         let total: String
 
@@ -37,6 +38,7 @@ struct DecreeViewModel: Encodable, Sendable {
             selection = expenditure.selection.map(ministerialAmount)
             consultation = expenditure.consultation.map(ministerialAmount)
             investigation = expenditure.investigation.map(ministerialAmount)
+            parliament = expenditure.parliament.map(ministerialAmount)
             publication = expenditure.publication.map(ministerialAmount)
             total = ministerialAmount(expenditure.total)
         }

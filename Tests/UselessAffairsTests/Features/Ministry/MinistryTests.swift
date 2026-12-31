@@ -262,6 +262,22 @@ struct MinistryTests {
         #expect(direct.expenditureNote == "Includes M$ 225 in publication costs.")
     }
 
+    @Test func parliamentaryChargesAreItemizedOutsideMinisterialDeliberations() {
+        var spending = CaseExpenditure()
+        spending.add(1_000, for: .deliberation, to: .investigation)
+        spending.add(500, for: .opening)
+        spending.add(250, for: .publication)
+        #expect(DecreeViewModel.Statement(spending).parliament == nil)
+        spending.add(800, for: .deliberation, to: .parliament)
+        let model = summary(spending)
+        #expect(model.figures.map(\.value) == ["1", "M$ 1,000", "M$ 0", "M$ 2,550"])
+        #expect(model.expenditureNote?.contains("M$ 800 for parliamentary proceedings") == true)
+        let statement = DecreeViewModel.Statement(spending)
+        #expect(statement.parliament == "M$ 800")
+        #expect(statement.investigation == "M$ 1,000")
+        #expect(statement.total == "M$ 2,550")
+    }
+
     @Test func olderWithheldDecisionHasNoInventedJournalOrBallot() {
         let file = MinistryCase(publicationID: 1, day: 42, question: "A?", ballot: nil, sources: 2,
                                 outcome: .withheld, commitments: nil)

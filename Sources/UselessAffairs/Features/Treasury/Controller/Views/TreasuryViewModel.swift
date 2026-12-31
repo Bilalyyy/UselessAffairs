@@ -35,6 +35,7 @@ struct TreasuryViewModel: Encodable, Sendable {
         let committed: String
     }
 
+    let sharedAuthority: String
     let month: String
     let divisions: [Division]
     let committed: String
@@ -44,6 +45,7 @@ struct TreasuryViewModel: Encodable, Sendable {
         var calendar = Calendar(identifier: .gregorian)
         calendar.locale = Locale(identifier: "en_US")
         month = "\(calendar.monthSymbols[period % 100 - 1]) \(period / 100)"
+        sharedAuthority = ministerialAmount(statement.deliberationCeiling)
         let spent = statement.expenditure
         divisions = [
             Division(name: "General Administration", lines: [
@@ -54,8 +56,9 @@ struct TreasuryViewModel: Encodable, Sendable {
                 Line("Ballot counting", rate: CivicService.counting.rate, usage: spent.ballots)
             ], authorized: nil, committed: ministerialAmount(spent.consultation)),
             Division(name: "Research & Investigation", lines: [
-                Line("Ministerial deliberation", rate: TreasuryResource.deliberation.rate, usage: spent.deliberations,
-                     authorized: statement.deliberationCeiling),
+                Line("Ministerial deliberation", rate: TreasuryResource.deliberation.rate,
+                     usage: spent.ministerialDeliberations),
+                Line("Parliamentary proceedings", rate: TreasuryResource.deliberation.rate, usage: spent.parliament),
                 Line("Documentary research", rate: TreasuryResource.search.rate, usage: spent.searches,
                      authorized: statement.researchCeiling)
             ], authorized: ministerialAmount(statement.authorizedResearch), committed: ministerialAmount(spent.research))

@@ -2,6 +2,7 @@ import Vapor
 
 struct ParliamentViewController: RouteCollection, Sendable {
     let reader: any ParliamentaryReader
+    let treasury: any CaseExpenditureReader
     var hasPlayer = false
     var now: @Sendable () -> TimeInterval = { Date().timeIntervalSince1970 }
 
@@ -20,20 +21,35 @@ struct ParliamentViewController: RouteCollection, Sendable {
         guard let day = request.parameters.get("day", as: Int.self), Sitting.isSession(day),
               let gallery = try await reader.gallery(for: day, at: time)
         else { throw Abort(.notFound) }
-        let model = ParliamentViewModel(gallery, day: day, at: time, hasPlayer: hasPlayer)
+        var model = ParliamentViewModel(gallery, day: day, at: time, hasPlayer: hasPlayer)
         let response: Response
         switch page {
         case .gallery:
-            guard let replay = model.replay else { throw Abort(.notFound) }
+            guard var replay = model.replay else { throw Abort(.notFound) }
+            replay.cost = await cost(of: day, logger: request.logger)
             response = try await request.renderPage("ParliamentaryProceedings/gallery", replay,
                                                     allowing: .localRequests, .media)
         case .record, .minutes:
+            if case .broadcasting(let debate) = gallery, time >= debate.adjournedAt {
+                model.cost = await cost(of: day, logger: request.logger)
+            }
             let template = page == .minutes ? "ParliamentaryProceedings/minutes" : "ParliamentaryProceedings/index"
             response = try await request.renderPage(template, model, allowing: .localRequests)
         }
         response.headers.replaceOrAdd(name: .cacheControl, value: "no-store")
         if page != .record { response.headers.replaceOrAdd(name: "X-Robots-Tag", value: "noindex") }
         return response
+    }
+
+    private func cost(of day: Int, logger: Logger) async -> String? {
+        // The public record remains readable even when the separate ledger is unavailable.
+        do {
+            let id = Investigation.id(forConsultation: day)
+            return try await treasury.expenditures(for: [id])[id]?.parliament.map(ministerialAmount)
+        } catch {
+            logger.warning("Treasury statement unavailable for sitting \(day)")
+            return nil
+        }
     }
 }
 
@@ -51,8 +67,10 @@ struct ParliamentViewModel: Encodable, Sendable {
         let question: String
         let cast: ParliamentaryCast
         let lines: [String]
+        var cost: String?
     }
 
+    var cost: String?
     private(set) var replay: Replay?
     let navigation = SiteSection.sittings.navigation
     let metadata: PageMetadata

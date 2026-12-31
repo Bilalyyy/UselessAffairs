@@ -36,6 +36,8 @@ async function prepare() {
   main.prepend(canvas);
   // Only the static, bundled controls go through the HTML parser.
   main.insertAdjacentHTML('beforeend', playback);
+  const closing = main.querySelector<HTMLElement>('#adjournment');
+  if (closing) main.querySelector('#broadcast .minutes')!.append(closing);
   const camera = new CameraDirector(shots[0], render);
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const show = broadcast(player, cast, camera, refresh);

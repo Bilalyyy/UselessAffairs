@@ -43,7 +43,8 @@
       The Treasury records each decree upon publication and each public poll upon opening.
       Direct selections incur no electoral charge. Accepted ballots are counted once when the closed
       result enters the investigation file.</p>
-    <p>Research authority reflects the maximum allocation after reserves. Unused daily deliberations
+    <p>Ministerial deliberations and parliamentary proceedings share one monthly ceiling of #(sharedAuthority).
+      Replaying a debate incurs no further charge. Unused daily deliberations
       lapse at midnight UTC. Each reservation commits one unit, even if the attempt yields no finding.
       Reuse of an existing source incurs no further charge.</p>
   #endexport

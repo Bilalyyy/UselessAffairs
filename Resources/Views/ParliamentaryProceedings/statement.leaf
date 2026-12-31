@@ -1,0 +1,6 @@
+#if(cost):
+  <dl class="house-cost">
+    <div><dt>Cost of proceedings</dt><dd>#(cost)</dd></div>
+    <div><dt>Practical benefit established</dt><dd>None</dd></div>
+  </dl>
+#endif

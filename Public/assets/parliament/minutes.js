@@ -45,6 +45,8 @@
       }
       list.append(...Array.from(lines).slice(list.children.length));
       if (!next.dataset.refresh) {
+        const cost = next.querySelector(".house-cost");
+        if (cost && lines.length === 5 && !house.querySelector(".house-cost")) list.after(cost);
         delete house.dataset.refresh;
       } else {
         house.dataset.refresh = next.dataset.refresh;

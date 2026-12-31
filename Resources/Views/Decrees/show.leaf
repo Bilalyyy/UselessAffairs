@@ -94,6 +94,9 @@
             #if(statement.investigation):
               Investigation · #(statement.investigation)<br>
             #endif
+            #if(statement.parliament):
+              Parliamentary proceedings · #(statement.parliament)<br>
+            #endif
             #if(statement.publication):
               Official publication · #(statement.publication)<br>
             #endif

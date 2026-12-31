@@ -16,6 +16,7 @@ function minutes(lines = [], refresh, day = "42") {
     list: {
       children: lines,
       append(...items) { lines.push(...items); },
+      after(cost) { assert.equal(record.cost, undefined); record.cost = cost; },
       before(replay) { assert.equal(record.replay, undefined); record.replay = replay; },
     },
     status: {
@@ -26,6 +27,7 @@ function minutes(lines = [], refresh, day = "42") {
       return {
         ol: record.list,
         ".house-replay": record.replay,
+        ".house-cost": record.cost,
         ".house-notice": record.notice,
         ".house-bar strong": record.status,
       }[selector];
@@ -109,6 +111,7 @@ test("the replay link arrives once with the fifth public speech and survives adj
   const turns = ["Motion", "Opposition", "Reply", "Rebuttal", "Speaker"];
   const fragment = (count, delay, day) => {
     const next = minutes(turns.slice(0, count), delay, day);
+    next.cost = "M$ 5,000";
     next.replay = {
       href: "/parliament/42/gallery",
       getAttribute(name) { return this[name]; },
@@ -125,8 +128,10 @@ test("the replay link arrives once with the fifth public speech and survives adj
   assert.equal(page.house.replay, undefined);
   await page.tick(fragment(5, "6"));
   assert.equal(page.house.replay.href, "/parliament/42/gallery");
+  assert.equal(page.house.cost, undefined);
   const link = page.house.replay;
   await page.tick(fragment(5));
   assert.equal(page.house.replay, link);
+  assert.equal(page.house.cost, "M$ 5,000");
   assert.equal(page.timer, undefined);
 });

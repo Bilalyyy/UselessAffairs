@@ -1,3 +1,5 @@
+import Foundation
+
 struct MinistryViewModel: Encodable, Sendable {
     struct Figure: Encodable, Sendable {
         let label: String
@@ -36,7 +38,7 @@ struct MinistryViewModel: Encodable, Sendable {
         decreeLink = latest.map { PublicRecordPath.decree($0.publicationID) }
         question = latest?.question
         reportLink = latest.flatMap { $0.ballot == nil ? nil : PublicRecordPath.consultation($0.day) }
-        expenditureNote = latest?.commitments.flatMap(Self.civicChargesNote)
+        expenditureNote = latest?.commitments.flatMap(Self.additionalChargesNote)
         guard let latest else {
             figures = [
                 Figure(label: "Proposals per round", value: String(TopicEdition.batchSize)),
@@ -54,7 +56,7 @@ struct MinistryViewModel: Encodable, Sendable {
         facts.append(Figure(label: label, value: String(latest.sources)))
         if let spending = latest.commitments {
             if spending.hasReservations {
-                facts.append(Figure(label: "Ministerial deliberations", value: ministerialAmount(spending.deliberations.amount)))
+                facts.append(Figure(label: "Ministerial deliberations", value: ministerialAmount(spending.ministerialDeliberations)))
                 facts.append(Figure(label: "Research expenditure", value: ministerialAmount(spending.searches.amount)))
             }
             facts.append(Figure(label: "Total expenditure", value: ministerialAmount(spending.total)))
@@ -62,12 +64,13 @@ struct MinistryViewModel: Encodable, Sendable {
         figures = facts
     }
 
-    private static func civicChargesNote(_ expenditure: CaseExpenditure) -> String? {
+    private static func additionalChargesNote(_ expenditure: CaseExpenditure) -> String? {
         let charges = [
+            expenditure.parliament.map { "\(ministerialAmount($0)) for parliamentary proceedings" },
             expenditure.consultation.map { "\(ministerialAmount($0)) in electoral expenses" },
             expenditure.publication.map { "\(ministerialAmount($0)) in publication costs" }
         ].compactMap { $0 }
         guard !charges.isEmpty else { return nil }
-        return "Includes \(charges.joined(separator: " and "))."
+        return "Includes \(charges.formatted(.list(type: .and).locale(Locale(identifier: "en_US"))))."
     }
 }

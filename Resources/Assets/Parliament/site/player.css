@@ -54,3 +54,35 @@ canvas:active {
 #enter:hover {
   background: #fff7e6;
 }
+
+.minutes:has(#adjournment:not([hidden])) #caption {
+  min-height: 0;
+}
+.house-cost {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.3em 2em;
+  margin: 0.8em 0 0.45em;
+  font: 0.9rem/1.4 system-ui, sans-serif;
+}
+.house-cost div {
+  display: flex;
+  gap: 0.6em;
+}
+.house-cost dd {
+  margin: 0;
+  font-weight: bold;
+  color: #efcf93;
+}
+#admission small,
+#adjournment small {
+  font: 0.83rem/1.4 system-ui, sans-serif;
+  color: #d2dce7;
+}
+@media (max-height: 500px) {
+  .house-cost {
+    font-size: 0.8rem;
+    margin: 0.25em 0;
+  }
+}

@@ -271,7 +271,7 @@ The homepage (`/`) presents the Ministry directory. The register lives at `/decr
 
 The directory reads one published decree. Its reference must match the snapshot before the selection day can identify a closed ballot and a Treasury statement. The ballot query omits the signing key. A missing journal or report leaves the corresponding figures absent. Model names in the directory are examples and do not come from private deployment configuration. Viewing the directory cannot wake an investigation or invoke an external service.
 
-When the journal contains research reservations, the case summary shows posted amounts for deliberations and searches in Ministerial Dollars. The total includes any recorded electoral and publication expenses, itemized beneath the figures.
+When the journal contains research reservations, the case summary shows posted amounts for deliberations and searches in Ministerial Dollars. The total includes any recorded parliamentary, electoral and publication expenses, itemized beneath the figures.
 
 ## Treasury
 
@@ -279,7 +279,9 @@ The Treasury reports three divisions in whole Ministerial Dollars (M$). The shar
 
 - **General Administration** records M$ 250 when the register first inserts a decree, including a published decision to withhold judgment. Publication, its charge and removal from the queue commit together.
 - **Public Consultation** records M$ 500 when a public poll opens. Disabled voting leads to direct selection without a polling fee. The first transfer of a closed result to a new investigation records one aggregate charge of M$ 10 per accepted ballot. This includes flagged votes once and excludes rejected submissions. A zero count produces no entry. A late transfer uses its actual UTC posting month. Public financial statements cannot reveal turnout while a poll is open.
-- **Research & Investigation** records M$ 1,000 per model reservation and M$ 2,500 per search reservation across preliminary assessment and investigation. Only this division has a quota-based monthly authorization.
+- **Research & Investigation** records M$ 1,000 per model reservation and M$ 2,500 per search reservation across preliminary assessment and investigation. Only this division has a quota-based monthly authorization. Ministerial deliberations and parliamentary proceedings share the model ceiling. Their individual lines partition the same reservations.
+
+The parliamentary clerk posts one deliberation per reserved intervention under the consultation identifier with phase `parliament`. Earlier clerk versions used phase `communications` under `parliament-<sitting>`. The reader includes those original entries in the case statement in posting order. The Gazette retains its separate communications journal. Neither publication nor replay posts a second charge for the debate.
 
 Each reservation appends a timestamped row in the same SQLite transaction as the quota counter and the editorial or investigation checkpoint. The UTC month, day, resource and daily counter identify a single quota slot. A second unique index orders journal entries within a case. An attempt remains committed even when a provider fails. A fallback consumes its own slot. Replaying evidence or a completed case creates no entry. Stored amounts preserve the tariff in force at posting.
 

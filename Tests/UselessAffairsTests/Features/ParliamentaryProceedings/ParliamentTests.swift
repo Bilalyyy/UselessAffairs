@@ -92,8 +92,15 @@ struct ParliamentTests {
             #expect(saved.matter.question == question)
             #expect(saved.debate.lines == lines)
             #expect(try await ResearchBudgetRecord.query(on: app.db).first()?.ledger.modelCallsToday == 6)
-            let entries = try await TreasuryEntryRecord.query(on: app.db).filter(\.$phase == .communications).all()
-            #expect(entries.count == 5 && entries.allSatisfy { $0.investigationID == "parliament-\(day)" })
+            let entries = try await TreasuryEntryRecord.query(on: app.db).filter(\.$phase == .parliament).all()
+            #expect(entries.count == 5 && entries.allSatisfy { $0.investigationID == Investigation.id(forConsultation: day) })
+            let treasury = FluentTreasury(database: app.db)
+            let id = Investigation.id(forConsultation: day)
+            let cost = CaseExpenditure(try await treasury.journal(for: id))
+            #expect(cost.parliament == 5_000)
+            #expect(cost.ministerialDeliberations == 1_000)
+            #expect(cost.total == 6_000)
+            #expect(try await treasury.expenditures(for: [id])[id] == cost)
             #expect(try await ConsultationSchedule.find(day, on: app.db)?.nextAttempt == hour)
             let file = try #require(try await InvestigationRecord.find(Investigation.id(forConsultation: day), on: app.db))
             #expect(file.progress.preparedDebate?.arguments == positions && file.leaseToken == "PRIVATE-lease")
@@ -151,7 +158,8 @@ struct ParliamentTests {
             let clerk = FluentParliament(database: app.db)
             let first = try #require(try await clerk.reserve(day: day, at: hour))
             try await clerk.file(lines[0], for: first, at: hour + 1)
-            try app.register(collection: ParliamentViewController(reader: clerk, hasPlayer: true, now: { hour + 900 }))
+            try app.register(collection: ParliamentViewController(
+                reader: clerk, treasury: FluentTreasury(database: app.db), hasPlayer: true, now: { hour + 900 }))
             let client = try app.testing()
             for path in ["/parliament/\(day)", "/parliament/\(day)/minutes"] {
                 let html = try await client.sendRequest(.GET, path).body.string
@@ -234,7 +242,8 @@ struct ParliamentTests {
     @Test func visitorsShareTheSameClockAndCannotReadAheadOrSpendCredits() async throws {
         try await withApp(configure: prepare) { app in
             let clerk = FluentParliament(database: app.db)
-            try app.register(collection: ParliamentViewController(reader: clerk, hasPlayer: true, now: { hour + 300 }))
+            try app.register(collection: ParliamentViewController(
+                reader: clerk, treasury: FluentTreasury(database: app.db), hasPlayer: true, now: { hour + 300 }))
             let client = try app.testing()
             let path = "/parliament/\(day)"
             for url in [path, path + "/minutes"] {
@@ -269,6 +278,31 @@ struct ParliamentTests {
         }
     }
 
+    @Test func treasuryFailureDoesNotBlockAnAdjournedSittingOrImplyZeroCost() async throws {
+        struct UnavailableLedger: CaseExpenditureReader {
+            struct Unavailable: Error {}
+            func expenditures(for investigationIDs: [String]) async throws -> [String: CaseExpenditure] {
+                throw Unavailable()
+            }
+        }
+        try await withApp(configure: prepareWithBriefs) { app in
+            let clerk = FluentParliament(database: app.db, draw: { cast })
+            let worker = ConveneParliament(clerk: clerk, writer: Writer(lines: lines), now: { hour })
+            #expect(try await worker.run())
+            try app.register(collection: ParliamentViewController(
+                reader: clerk, treasury: UnavailableLedger(), hasPlayer: true, now: { hour + 900 }
+            ))
+            let client = try app.testing()
+            for suffix in ["", "/minutes", "/gallery"] {
+                let response = try await client.sendRequest(.GET, "/parliament/\(day)" + suffix)
+                #expect(response.status == .ok)
+                #expect(response.body.string.contains(lines[4]))
+                #expect(!response.body.string.contains("Cost of proceedings"))
+            }
+            #expect(try await TreasuryEntryRecord.query(on: app.db).count() == 6)
+        }
+    }
+
     @Test func sessionStartupLinksOnlyAnExistingArchiveFromTheClosedCase() async throws {
         try await withApp(configure: { app in
             try await configure(app, policy: ConsultationPolicy(schedule: .sessions))
@@ -290,6 +324,14 @@ struct ParliamentTests {
             }
             let record = try await client.sendRequest(.GET, "/parliament/\(day)")
             #expect(record.status == .ok && record.body.string.contains(lines[4]))
+            #expect(record.body.string.contains("AI-generated debate"))
+            for url in ["/parliament/\(day)", "/parliament/\(day)/minutes"] {
+                let html = try await client.sendRequest(.GET, url).body.string
+                #expect(html.contains("Adjourned"))
+                #expect(html.contains("Cost of proceedings</dt><dd>M$ 5,000"))
+                #expect(html.contains("Practical benefit established</dt><dd>None"))
+            }
+            #expect(try await TreasuryEntryRecord.query(on: app.db).count() == 6)
         }
     }
 
@@ -303,7 +345,8 @@ struct ParliamentTests {
             let release = try #require(saved.releases.last)
             let early = ParliamentViewModel(.broadcasting(saved), day: day, at: release - 0.01, hasPlayer: installed)
             #expect(early.replay == nil && early.interventions.count == 4)
-            try app.register(collection: ParliamentViewController(reader: clerk, hasPlayer: installed, now: { release }))
+            try app.register(collection: ParliamentViewController(
+                reader: clerk, treasury: FluentTreasury(database: app.db), hasPlayer: installed, now: { release }))
             let client = try app.testing()
             let path = "/parliament/\(day)"
             let gallery = path + "/gallery"
@@ -311,6 +354,7 @@ struct ParliamentTests {
                 let html = try await client.sendRequest(.GET, url).body.string
                 #expect(html.contains("href=\"\(gallery)\"") == installed)
                 #expect(html.contains(lines[4]) && !html.contains("player.js"))
+                #expect(!html.contains("Cost of proceedings"))
             }
             let response = try await client.sendRequest(.GET, gallery + "?motion=arthur-pennington")
             #expect(response.status == (installed ? .ok : .notFound))
@@ -320,6 +364,9 @@ struct ParliamentTests {
             #expect(html.contains("data-motion=\"Sir Reginald Whitmore\""))
             #expect(html.contains("data-opposition=\"Margaret Holloway\""))
             #expect(html.contains("data-speaker=\"Eleanor Pritchard\""))
+            #expect(html.contains(#"id="adjournment" hidden"#))
+            #expect(html.contains("Cost of proceedings</dt><dd>M$ 5,000"))
+            #expect(html.contains("generated by AI"))
             #expect(html.contains(lines.map { "<li>" + $0 + "</li>" }.joined()))
             #expect(!html.contains("PRIVATE") && !html.contains(positions.thesis) && !html.contains(positions.antithesis))
             #expect(!html.contains("Draw lots") && !html.contains("butter-side"))
@@ -418,6 +465,10 @@ struct ParliamentTests {
             #expect(try await clerk.broadcast(for: day) == nil)
             let row = try #require(try await ParliamentaryRecord.find(day, on: app.db))
             #expect(row.lines == Array(lines.prefix(2)) && row.reserved == 3)
+            let id = Investigation.id(forConsultation: day)
+            let spending = try await FluentTreasury(database: app.db).expenditures(for: [id])
+            #expect(spending[id]?.parliament == 3_000)
+            #expect(spending[id]?.total == 4_000)
             #expect(try await ResearchBudgetRecord.query(on: app.db).first()?.ledger.modelCallsToday == 4)
         }
     }

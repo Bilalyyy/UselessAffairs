@@ -40,6 +40,9 @@ struct TreasuryCommand: AsyncCommand {
         if let amount = expenditure.investigation {
             context.console.print("Investigation           \(ministerialAmount(amount))")
         }
+        if let amount = expenditure.parliament {
+            context.console.print("Parliamentary debate    \(ministerialAmount(amount))")
+        }
         if let amount = expenditure.publication {
             context.console.print("Official publication    \(ministerialAmount(amount))")
         }

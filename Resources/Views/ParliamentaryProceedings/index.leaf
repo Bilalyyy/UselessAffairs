@@ -1,8 +1,8 @@
 #extend("Shared/layout"):
   #export("head"):
-    <link rel="stylesheet" href="/assets/parliament/chamber.css?v=2">
+    <link rel="stylesheet" href="/assets/parliament/chamber.css?v=3">
     #if(refresh):
-      <script defer src="/assets/parliament/minutes.js?v=2"></script>
+      <script defer src="/assets/parliament/minutes.js?v=3"></script>
     #endif
   #endexport
   #export("content"):
@@ -14,7 +14,7 @@
         <p class="house-remit">The House may express an opinion. The Minister is under no obligation to acquire one.</p>
       </header>
       #extend("ParliamentaryProceedings/minutes")
-      <p class="house-remit">This dramatised exchange has no bearing on the decree.
+      <p class="house-remit">AI-generated debates have no bearing on the decree.
         <a href="/consultations/#(day)">View the official case</a>
       </p>
     </article>

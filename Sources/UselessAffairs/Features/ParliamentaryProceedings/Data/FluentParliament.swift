@@ -67,8 +67,10 @@ struct FluentParliament: ParliamentaryClerk, ParliamentaryReader {
             try budget.reserveModelCall()
             account.ledger = budget
             try await account.update(on: db)
-            let posting = TreasuryPosting(investigationID: "parliament-\(day)", phase: .communications,
-                                          resource: .deliberation, slot: budget.modelCallsToday)
+            let posting = TreasuryPosting(
+                investigationID: Investigation.id(forConsultation: day), phase: .parliament,
+                resource: .deliberation, slot: budget.modelCallsToday
+            )
             try await FluentTreasury(database: db).post(posting, period: period, at: time)
             return ParliamentaryCall(matter: row.matter, cast: row.members, turn: turn, previous: previous, timeout: timeout)
         }

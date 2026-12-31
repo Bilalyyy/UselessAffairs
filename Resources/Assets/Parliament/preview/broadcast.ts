@@ -21,6 +21,7 @@ export function broadcast(
   const panel = document.querySelector<HTMLElement>('#broadcast')!;
   const heading = panel.querySelector<HTMLElement>('#floor')!;
   const caption = panel.querySelector<HTMLElement>('#caption')!;
+  const closing = panel.querySelector<HTMLElement>('#adjournment');
   const clock = panel.querySelector<HTMLElement>('#clock')!;
   const seek = panel.querySelector<HTMLInputElement>('input')!;
   const toggle = panel.querySelector<HTMLButtonElement>('#toggle')!;
@@ -56,6 +57,7 @@ export function broadcast(
         : 'Question before the House';
     setText(heading, moment.caption ? label : '');
     setText(caption, moment.caption);
+    if (closing && closing.hidden === player.ended) closing.hidden = !player.ended;
     setText(toggle, player.ended ? 'Replay' : player.paused ? 'Play' : 'Pause');
     // The thumb, elapsed label and accessible value must cross each
     // second together, including the very last tick before adjournment.
