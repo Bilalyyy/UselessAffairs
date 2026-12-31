@@ -5,7 +5,7 @@ import type { Station } from '../stage';
 
 // The preview plays the exported asset, so an external viewer receives the
 // same armature, materials and motion as the chamber.
-export async function performer(bytes: Uint8Array<ArrayBuffer>, station: Station) {
+export async function placeAsset(bytes: Uint8Array<ArrayBuffer>, station: Station) {
   const buffer =
     bytes.byteLength === bytes.buffer.byteLength
       ? bytes.buffer
@@ -13,6 +13,11 @@ export async function performer(bytes: Uint8Array<ArrayBuffer>, station: Station
   const { scene, animations } = await new GLTFLoader().parseAsync(buffer, '');
   scene.position.set(...station.origin);
   scene.rotation.y = station.yaw;
+  return { scene, animations };
+}
+
+export async function performer(bytes: Uint8Array<ArrayBuffer>, station: Station) {
+  const { scene, animations } = await placeAsset(bytes, station);
   scene.traverse((object) => {
     if (!(object instanceof Mesh)) return;
     object.receiveShadow = true;

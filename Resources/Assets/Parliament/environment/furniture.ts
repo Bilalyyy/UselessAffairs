@@ -42,15 +42,22 @@ function chair(w: Workshop, throne: boolean) {
   shadow(w, [0, 0.009, 0], width * 2, 1.93);
 }
 
-function desk(w: Workshop, width: number, height: number, depth: number) {
+function desk(
+  w: Workshop,
+  width: number,
+  height: number,
+  depth: number,
+  blotter = w.m.blotter,
+  rim = w.m.moulding,
+) {
   const m = w.m;
   w.box(m.walnut, [0, height / 2, 0], [width, height, depth]);
   w.box(m.dark, [0, 0.069, 0], [width + 0.12, 0.138, depth + 0.117]);
   w.box(m.moulding, [0, 0.147, 0], [width + 0.064, 0.047, depth + 0.06]);
   w.box(m.dark, [0, height - 0.084, 0], [width + 0.077, 0.127, depth + 0.072]);
   w.box(m.brass, [0, height - 0.061, 0], [width + 0.101, 0.014, depth + 0.095]);
-  w.box(m.moulding, [0, height - 0.021, 0], [width + 0.15, 0.043, depth + 0.153]);
-  w.box(m.blotter, [0, height, 0], [width - 0.061, 0.009, depth - 0.082]);
+  w.box(rim, [0, height - 0.021, 0], [width + 0.15, 0.043, depth + 0.153]);
+  w.box(blotter, [0, height, 0], [width - 0.061, 0.009, depth - 0.082]);
   for (const s of [-1, 1]) {
     w.at([0, 0, 0], (s * Math.PI) / 2, () =>
       panel(w, 0, height / 2, width / 2 + 0.013, depth - 0.177, height - 0.416),
@@ -138,7 +145,16 @@ export function furniture(w: Workshop) {
   }
   w.at(minister.origin, minister.yaw, () => {
     w.at([0, 0, 0.702], 0, () => {
-      desk(w, 1.245, 1.074, 0.685);
+      // A matte lectern avoids a strong reflection across the Minister's hands.
+      const rim = m.moulding.clone();
+      rim.roughness = 0.86;
+      const mat = m.blotter.clone();
+      mat.roughness = 1;
+      desk(w, 1.245, 1.074, 0.685, mat, rim);
+      for (const s of [-1, 1]) {
+        w.box(m.brass, [0, 1.078, s * 0.305], [1.21, 0.003, 0.012]);
+        w.box(m.brass, [s * 0.599, 1.078, 0], [0.012, 0.003, 0.61]);
+      }
       frame(w, m.bronze, 0, 0.55, 0.402, 0.943, 0.43, 0.018);
     });
   });

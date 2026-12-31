@@ -3,7 +3,9 @@ import { toast } from '../debate/toast';
 import { broadcast } from './broadcast';
 import { seatMembers } from './cast';
 import { CameraDirector } from '../direction/camera';
-import { shots } from '../direction/views';
+import { portraitRenderer } from './portrait';
+import { installMinister } from './minister';
+import { shots, cabinetView } from '../direction/views';
 import { createChamber } from '../environment/chamber';
 
 const canvas = document.querySelector('canvas')!;
@@ -18,6 +20,11 @@ async function open() {
   renderer.toneMappingExposure = 1.16;
   const { scene, refreshLighting } = createChamber(renderer);
   const cast = await seatMembers(scene);
+  const minister = await installMinister(scene);
+  const mechanism = document.querySelector<HTMLFieldSetElement>('#mechanism')!;
+  const hatch = document.querySelector<HTMLButtonElement>('#hatch')!;
+  const inspect = document.querySelector<HTMLButtonElement>('#inspect')!;
+  let closeup = false;
   function linkedView() {
     return Math.max(
       0,
@@ -26,7 +33,8 @@ async function open() {
   }
   let current = linkedView();
   let member = cast.get(shots[current].office);
-  const director = new CameraDirector(shots[current], (camera) => renderer.render(scene, camera));
+  const render = portraitRenderer(renderer, scene);
+  const director = new CameraDirector(shots[current], render);
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const controls = document.querySelector<HTMLFieldSetElement>('#performance')!;
   const reaction = document.querySelector<HTMLButtonElement>('#react')!;
@@ -39,10 +47,13 @@ async function open() {
   let last = 0;
   let lost = false;
 
+  const atLectern = () => shots[current].office === 'minister' && !show.active;
   function scheduleFrame() {
     const busy = member?.busy() ?? false;
     controls.toggleAttribute('disabled', busy);
-    const running = show.active ? show.running : member?.listen.isRunning() || busy;
+    const running = show.active
+      ? show.running
+      : member?.listen.isRunning() || busy || (atLectern() && minister.moving);
     if (!lost && !document.hidden && running) {
       timer = window.setTimeout(tick, frameDelay);
     }
@@ -51,10 +62,17 @@ async function open() {
   function playback() {
     clearTimeout(timer);
     controls.hidden = nav.hidden || !member;
+    mechanism.hidden = nav.hidden || !atLectern();
     watch.hidden = nav.hidden;
     last = performance.now();
+    // The gallery only ticks the mechanism while the Minister is in view.
+    if (!atLectern() || reducedMotion.matches) minister.finish();
     if (show.active) {
       if (!lost && !document.hidden) show.draw(reducedMotion.matches);
+      scheduleFrame();
+      return;
+    }
+    if (atLectern()) {
       scheduleFrame();
       return;
     }
@@ -70,12 +88,26 @@ async function open() {
     const elapsed = (now - last) / 1000;
     last = now;
     if (show.active) show.advance(elapsed, reducedMotion.matches);
-    else if (member) {
+    else if (atLectern()) {
+      minister.update(elapsed);
+      if (!director.moving) render(director.camera);
+    } else if (member) {
       member.mixer.update(elapsed);
-      if (!director.moving) renderer.render(scene, director.camera);
+      if (!director.moving) render(director.camera);
     }
     scheduleFrame();
   }
+  hatch.onclick = () => {
+    minister.toggle();
+    hatch.textContent = minister.targetOpen ? 'Close hatch' : 'Open hatch';
+    playback();
+    if (reducedMotion.matches) render(director.camera);
+  };
+  inspect.onclick = () => {
+    closeup = !closeup;
+    inspect.setAttribute('aria-pressed', String(closeup));
+    director.moveTo(closeup ? cabinetView : shots[current], !reducedMotion.matches);
+  };
   speech.onclick = () => {
     member?.play('speaking');
     playback();
@@ -88,13 +120,15 @@ async function open() {
   reducedMotion.addEventListener('change', () => {
     if (show.active) show.stopActors();
     playback();
-    if (!show.active) renderer.render(scene, director.camera);
+    if (!show.active) render(director.camera);
   });
   function choose(index: number) {
     if (current !== index) {
       member?.mixer.stopAllAction();
       member = cast.get(shots[index].office);
     }
+    closeup = false;
+    inspect.setAttribute('aria-pressed', 'false');
     current = index;
     buttons.forEach((button, i) => button.setAttribute('aria-pressed', String(i === index)));
     playback();
@@ -202,6 +236,7 @@ async function open() {
       case 'h':
         nav.hidden = !nav.hidden;
         controls.hidden = nav.hidden || !member;
+        mechanism.hidden = nav.hidden || !atLectern();
         watch.hidden = nav.hidden;
         break;
       default:

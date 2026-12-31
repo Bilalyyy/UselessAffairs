@@ -1,4 +1,6 @@
-import { Group } from 'three';
+import { minister, openHatch } from '../characters/minister';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { Group, BufferAttribute } from 'three';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { holloway } from '../characters/holloway';
 import { pritchard } from '../characters/pritchard';
@@ -32,4 +34,31 @@ export async function exportMember({ create, profile }) {
     animations: Object.values(seatedClips(profile)),
   });
   return new Uint8Array(glb);
+}
+
+export async function exportMinister() {
+  const root = minister();
+  // Bake each rigid assembly independently. A closed hatch must never
+  // leave a permanent shadow on the contents of the compartment.
+  for (const part of root.children) {
+    const meshes = part.children.filter((mesh) => mesh.isMesh && !mesh.material.emissive.getHex());
+    if (!meshes.length) continue;
+    const geometry = mergeGeometries(meshes.map((mesh) => mesh.geometry));
+    const colors = new Float32Array(geometry.attributes.position.count * 3).fill(1);
+    geometry.setAttribute('color', new BufferAttribute(colors, 3));
+    shadeCreases(geometry);
+    let offset = 0;
+    for (const mesh of meshes) {
+      const size = mesh.geometry.attributes.position.count * 3;
+      mesh.geometry.setAttribute('color', new BufferAttribute(colors.slice(offset, offset + size), 3));
+      mesh.material.vertexColors = true;
+      offset += size;
+    }
+  }
+  return new Uint8Array(
+    await new GLTFExporter().parseAsync(root, {
+      binary: true,
+      animations: [openHatch()],
+    }),
+  );
 }

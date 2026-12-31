@@ -14,6 +14,7 @@ export class CameraDirector {
   private readonly facing = new Quaternion();
   private readonly offset = new Euler(0, 0, 0, 'YXZ');
   private baseFov: number;
+  private minimumHorizontalFov: number;
   private zoom = 1;
   private transitionZoom = 1;
   private frame?: number;
@@ -26,6 +27,7 @@ export class CameraDirector {
     this.camera.lookAt(...initial.focus);
     this.facing.copy(this.camera.quaternion);
     this.baseFov = initial.fov;
+    this.minimumHorizontalFov = initial.minimumHorizontalFov ?? 0;
   }
 
   get moving() {
@@ -46,6 +48,7 @@ export class CameraDirector {
     this.zoom = 1;
     this.transitionZoom = scale;
     this.baseFov = shot.fov;
+    this.minimumHorizontalFov = shot.minimumHorizontalFov ?? 0;
     this.camera.position.set(...shot.eye);
     this.camera.lookAt(...shot.focus);
     this.facing.copy(this.camera.quaternion);
@@ -61,6 +64,7 @@ export class CameraDirector {
     const lift = Math.min(1.05, from.distanceTo(to) * 0.2);
     const view = camera.quaternion.clone();
     const initialFov = this.baseFov;
+    const initialMinimum = this.minimumHorizontalFov;
     const initialZoom = this.effectiveZoom;
     this.offset.set(0, 0, 0);
     this.zoom = 1;
@@ -75,6 +79,7 @@ export class CameraDirector {
       // Clear the lectern when crossing the central aisle.
       camera.position.y += Math.sin(Math.PI * t) * lift;
       this.facing.slerpQuaternions(view, target, eased);
+      this.minimumHorizontalFov = lerp(initialMinimum, shot.minimumHorizontalFov ?? 0, eased);
       this.baseFov = lerp(initialFov, shot.fov, eased);
       this.transitionZoom = lerp(initialZoom, 1, eased);
       this.draw();
@@ -97,7 +102,11 @@ export class CameraDirector {
 
   private draw() {
     this.camera.quaternion.setFromEuler(this.offset).premultiply(this.facing);
-    this.camera.fov = verticalFov(this.baseFov, this.camera.aspect) * this.effectiveZoom;
+    // Keep both hands in frame in portrait orientation, before manual zoom.
+    const halfWidth = Math.tan(MathUtils.degToRad(this.minimumHorizontalFov / 2));
+    const fitted = MathUtils.radToDeg(2 * Math.atan(halfWidth / this.camera.aspect));
+    this.camera.fov =
+      Math.max(verticalFov(this.baseFov, this.camera.aspect), Math.min(74, fitted)) * this.effectiveZoom;
     this.camera.updateProjectionMatrix();
     this.render(this.camera);
   }

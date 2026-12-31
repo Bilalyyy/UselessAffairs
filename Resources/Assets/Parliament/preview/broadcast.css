@@ -178,7 +178,7 @@ main:has(#broadcast:not([hidden])) canvas {
 }
 
 @media (max-width: 370px) {
-  #performance:not([hidden]) {
+  :is(#performance, #mechanism):not([hidden]) {
     top: max(68px, calc(env(safe-area-inset-top) + 52px));
   }
   #caption {

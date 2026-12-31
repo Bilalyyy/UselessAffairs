@@ -63,10 +63,21 @@ Choose a camera with the five buttons or keys 1–5. Drag or use the arrow keys 
 | 2 | `index.html#motion` | Margaret Holloway | `margaret-holloway.glb` |
 | 3 | `index.html#speaker` | Sir Reginald Whitmore | `sir-reginald-whitmore.glb` |
 | 4 | `index.html#opposition` | Eleanor Pritchard | `eleanor-pritchard.glb` |
+| 5 | `index.html#minister` | The Minister | `minister.glb` |
 
 Only the active close-up plays a listening loop. **Test speech** triggers a silent articulation study. **Indignation** plays the member's objection once. Both gestures move the head, so only one can run at a time. Reduced motion switches to straight cuts and disables automatic motion. Both buttons remain available.
 
-The build writes all three models to `runtime/parliament-3d/` and embeds them in the offline preview. Each file includes the resolved clips and its own skeleton instance. The protractor and pencil follow hand joints. The plate, desk shadows and extra fabric detail belong to the preview.
+The build writes the three seated members and the standing Minister to `runtime/parliament-3d/` and embeds them in the offline preview. Each seated member includes the resolved clips and its own skeleton instance. The protractor and pencil follow hand joints. The plate, desk shadows and extra fabric detail belong to the preview.
+
+### Minister and mechanical cabinet
+
+Select **The Minister** or press **5**. **Open hatch** and **Close hatch** operate the two doors. Press the button during travel to reverse them. **Close-up** switches between the portrait and the cabinet. Changing seats or enabling reduced motion completes any pending door movement immediately.
+
+The Minister is a separate rigid assembly in `characters/minister/`. The exported `Minister` node scales the centimetre drawings to metres. The independent head pivots at the top of the neck. The two halves of the seal are attached to `HatchLeft` and `HatchRight`. The reversible `OpenHatch` clip turns the leaves outwards through 116 degrees in 1.2 seconds. Cabinet lighting and portrait focus are gallery effects.
+
+Attach a future performer to `CymbalistMount`, a sibling of the doors. The origin is on the compartment floor, with local +Y up and +Z towards the lectern. The reserved volume in mount coordinates is 24 cm wide, 29 cm high and 20 cm deep, centred horizontally and in depth. The exported mount records these dimensions in `extras.clearanceCentimetres`. Allow for the full motion of both cymbals. The backrest, instruments and overhead lamp belong to the cabinet. The performer is not included yet.
+
+The Minister tests reload the binary asset, check the opening with rays and test the reserved space against the mesh triangles at rest and at twelve points along the swing. They also exercise reversal and verify the portrait and cabinet framing at desktop and phone aspect ratios.
 
 ### Automatic replay
 

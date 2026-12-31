@@ -109,7 +109,8 @@ export function publicGallery(w: Workshop) {
         }
         if (i % 2) lamp(w, i, 3.98, 2.33, 1.01);
       });
-      if (i % 2 === 0) {
+      // Keep the central sightline clear behind the Minister’s head.
+      if (i % 2 !== 0) {
         lamp(w, i, 2.007, 0.768, 0.87);
         w.box(m.brass, [i, 2.017, 0.357], [0.057, 0.063, 0.846]);
       }
