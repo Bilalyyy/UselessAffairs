@@ -29,7 +29,11 @@ private func registerConsultations(_ app: Application, policy: ConsultationPolic
     let secure = app.environment != .development && app.environment != .testing
     app.asyncCommands.use(OpenConsultationCommand(policy: policy, open: consultations.open), as: "consult")
     let cases = FluentConsultationCaseReader(database: app.db)
-    try app.register(collection: ConsultationViewController(reader: consultations, cases: cases, secure: secure))
+    var views = ConsultationViewController(reader: consultations, cases: cases, secure: secure)
+    if policy.schedule == .sessions {
+        views.hasBroadcast = FluentParliament(database: app.db).hasBroadcast
+    }
+    try app.register(collection: views)
     try app.register(collection: VoteActionController(reader: consultations, writer: consultations, secure: secure))
 }
 
@@ -55,6 +59,7 @@ private func registerPublicRecords(_ app: Application, sessions: Bool) throws {
     ))
     if sessions {
         app.storage[SessionLayout.self] = true
+        try registerParliament(app)
         try app.register(collection: SittingViewController(reader: FluentSittingReader(database: app.db)))
         try app.register(collection: CitizenActionController(writer: citizens, origin: .configured))
     }

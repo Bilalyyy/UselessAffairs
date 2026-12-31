@@ -15,48 +15,7 @@
       ></canvas>
       <p id="notice" role="status">Opening the public gallery…</p>
       <button id="watch" hidden>Watch debate</button>
-      <section id="opening" hidden aria-label="Opening address">
-        <div id="curtain"></div>
-        <div class="opening-controls">
-          <button id="pause-opening">Pause</button>
-          <button id="sound">Mute</button>
-          <button id="skip">Skip intro</button>
-        </div>
-        <p id="subtitles" aria-live="polite"></p>
-      </section>
-      <section id="broadcast" hidden aria-label="Parliamentary debate">
-        <div class="banner">
-          <div class="station">
-            <svg
-              width="33"
-              height="32"
-              viewBox="0 0 44 42"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              aria-hidden="true"
-            >
-              <path d="M2 12 22 2l20 10H2Zm3 4h34M5 35h34M2 39h40" />
-              <path stroke-width="3" d="M9 19v13m9-13v13m8-13v13m9-13v13" />
-              <circle cx="22" cy="8" r="1.7" stroke="none" fill="currentColor" />
-            </svg>
-            <span>Public Gallery<small id="sitting"></small></span>
-          </div>
-          <button id="leave" aria-label="Return to the gallery" title="Return to the gallery (Esc)">
-            &#215;
-          </button>
-        </div>
-        <div class="minutes" aria-live="polite" aria-atomic="true">
-          <h1 id="floor"></h1>
-          <p id="caption"></p>
-        </div>
-        <div class="transport">
-          <button id="toggle">Pause</button>
-          <span id="clock"></span>
-          <input type="range" aria-label="Debate position" min="0" step="0.1" value="0" />
-          <span id="duration"></span>
-        </div>
-      </section>
+      <!-- playback -->
       <nav hidden aria-label="Camera positions and member portraits">
         <a href="members.html">Roll of Members</a>
         <button id="draw" hidden>Draw lots</button>

@@ -4,6 +4,7 @@ struct ConsultationViewController: RouteCollection, Sendable {
     let reader: any ConsultationReader & LatestBallotReader
     let cases: any ConsultationCaseReader
     let secure: Bool
+    var hasBroadcast: (@Sendable (Int, TimeInterval) async throws -> Bool)?
 
     func boot(routes: any RoutesBuilder) throws {
         routes.get("consultations", use: page)
@@ -28,6 +29,21 @@ struct ConsultationViewController: RouteCollection, Sendable {
 
     private struct Fragment: Encodable {
         let proceedings: CaseProgressViewModel
+        let parliamentLink: String?
+    }
+
+    private func parliamentLink(for progress: CaseProgressViewModel, at time: TimeInterval, logger: Logger) async -> String? {
+        guard let hasBroadcast, Sitting.isSession(progress.day) else { return nil }
+        let current = Sitting(at: time)
+        let path = "/parliament/\(progress.day)"
+        if current.id == progress.day, current.procedure == .ordinary, progress.pending { return path }
+        // A missing parliamentary archive must never interrupt an official ballot.
+        do {
+            return try await hasBroadcast(progress.day, time) ? path : nil
+        } catch {
+            logger.warning("Parliamentary archive unavailable for sitting \(progress.day)")
+            return nil
+        }
     }
 
     private func progress(_ request: Request) async throws -> Response {
@@ -35,7 +51,9 @@ struct ConsultationViewController: RouteCollection, Sendable {
         guard let day = request.parameters.get("day", as: Int.self),
               let status = try await cases.status(for: day, at: now)
         else { throw Abort(.notFound) }
-        let fragment = Fragment(proceedings: CaseProgressViewModel(status, day: day, now: now))
+        let progress = CaseProgressViewModel(status, day: day, now: now)
+        let link = await parliamentLink(for: progress, at: now, logger: request.logger)
+        let fragment = Fragment(proceedings: progress, parliamentLink: link)
         let response = try await request.renderPage("PublicConsultations/progress", fragment)
         response.headers.replaceOrAdd(name: .cacheControl, value: "no-store")
         // Only the complete consultation report belongs in search results.
@@ -75,10 +93,13 @@ struct ConsultationViewController: RouteCollection, Sendable {
             featured = previous
             status = previousStatus
         }
-        let model = ConsultationViewModel(
+        var model = ConsultationViewModel(
             poll: snapshot?.poll, now: now, token: identity?.token, voted: voted, archive: archive,
             status: status, featured: featured, isIndex: day == nil
         )
+        if let progress = model.proceedings {
+            model.parliamentLink = await parliamentLink(for: progress, at: now, logger: request.logger)
+        }
         let response: Response
         if model.awaitingBallot || model.proceedings?.pending == true {
             response = try await request.renderPage("PublicConsultations/index", model, allowing: .forms, .localRequests)

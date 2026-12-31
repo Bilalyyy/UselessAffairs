@@ -13,13 +13,22 @@ function minutes(lines = [], refresh, day = "42") {
       textContent: refresh ? "Waiting" : "No sitting",
       remove() { record.notice = null; },
     },
-    list: { children: lines, append(...items) { lines.push(...items); } },
+    list: {
+      children: lines,
+      append(...items) { lines.push(...items); },
+      before(replay) { assert.equal(record.replay, undefined); record.replay = replay; },
+    },
     status: {
       text: refresh ? (lines.length ? "Live" : "Waiting") : (lines.length ? "Adjourned" : "No sitting"),
       replaceWith(next) { record.status.text = next.text; },
     },
     querySelector(selector) {
-      return { ol: record.list, ".house-notice": record.notice, ".house-bar strong": record.status }[selector];
+      return {
+        ol: record.list,
+        ".house-replay": record.replay,
+        ".house-notice": record.notice,
+        ".house-bar strong": record.status,
+      }[selector];
     },
     querySelectorAll() { return lines; },
   };
@@ -92,5 +101,32 @@ test("the waiting room recovers after disconnection and stops if the sitting exp
   assert.equal(page.timer.wait, 1000);
   await page.tick(minutes());
   assert.equal(page.house.notice.textContent, "No sitting");
+  assert.equal(page.timer, undefined);
+});
+
+test("the replay link arrives once with the fifth public speech and survives adjournment", async () => {
+  const page = openGallery();
+  const turns = ["Motion", "Opposition", "Reply", "Rebuttal", "Speaker"];
+  const fragment = (count, delay, day) => {
+    const next = minutes(turns.slice(0, count), delay, day);
+    next.replay = {
+      href: "/parliament/42/gallery",
+      getAttribute(name) { return this[name]; },
+    };
+    return next;
+  };
+  await page.tick(fragment(4, "6"));
+  assert.equal(page.house.replay, undefined);
+  await page.tick(fragment(5, "6", "43"));
+  assert.equal(page.house.replay, undefined);
+  const mismatched = fragment(5, "6");
+  mismatched.replay.href = "/parliament/43/gallery";
+  await page.tick(mismatched);
+  assert.equal(page.house.replay, undefined);
+  await page.tick(fragment(5, "6"));
+  assert.equal(page.house.replay.href, "/parliament/42/gallery");
+  const link = page.house.replay;
+  await page.tick(fragment(5));
+  assert.equal(page.house.replay, link);
   assert.equal(page.timer, undefined);
 });

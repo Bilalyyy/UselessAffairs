@@ -1,0 +1,56 @@
+@import '../preview/gallery.css';
+@import '../preview/broadcast.css';
+
+canvas,
+canvas:active {
+  cursor: default;
+  touch-action: auto;
+}
+#admission:not([hidden]) {
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  background: linear-gradient(#08172699, #081726eb);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.4rem;
+  padding: 2rem 6vw;
+  overflow: auto;
+  text-align: center;
+}
+#admission p:first-child {
+  margin: auto 0 0;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  font:
+    600 0.82rem/1.5 system-ui,
+    sans-serif;
+  color: #efd09d;
+}
+#admission h1 {
+  max-width: 28em;
+  font:
+    bold clamp(1.6rem, 4vw, 3rem) / 1.18 Georgia,
+    serif;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+#admission a {
+  color: #fff7e6;
+  margin-bottom: auto;
+  text-underline-offset: 0.2em;
+}
+#admission [role='status'] {
+  font-style: italic;
+}
+#enter {
+  flex: none;
+  background: #efd09d;
+  color: #132840;
+  padding: 0.85rem 1.5rem;
+  font-weight: bold;
+}
+#enter:hover {
+  background: #fff7e6;
+}

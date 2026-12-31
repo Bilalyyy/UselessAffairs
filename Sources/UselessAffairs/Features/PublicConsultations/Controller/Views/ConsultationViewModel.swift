@@ -21,6 +21,7 @@ struct ConsultationViewModel: Encodable {
     let closedOn: String?
     let deadline: String?
     let proceedings: CaseProgressViewModel?
+    var parliamentLink: String?
     let featured: RegisterCard?
     let seconds: Int?
     let rejected: Int?

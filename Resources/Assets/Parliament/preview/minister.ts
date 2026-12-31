@@ -1,13 +1,15 @@
 import { Mesh, PointLight, type Scene } from 'three';
 import { hatchDrive } from '../direction/hatch';
-import asset from '../../../../runtime/parliament-3d/minister.glb';
 import { stations } from '../stage';
 import { contactShadow } from '../environment/details';
 import { cabinetDrive, seatCymbalist } from '../direction/cabinet';
-import cymbalist from '../../../../runtime/parliament-3d/cymbalist.glb';
 import { loadAsset, placeAsset } from './performer';
 
-export async function installMinister(chamber: Scene) {
+export async function installMinister(
+  chamber: Scene,
+  asset: Uint8Array<ArrayBuffer>,
+  cymbalist: Uint8Array<ArrayBuffer>,
+) {
   const { scene, animations } = await placeAsset(asset, stations.minister);
   const performer = await loadAsset(cymbalist);
   seatCymbalist(scene, performer.scene);
@@ -29,7 +31,8 @@ export async function installMinister(chamber: Scene) {
   const head = scene.getObjectByName('MinisterHead');
   const grille = scene.getObjectByName('MinisterHead_VoiceGrille');
   const eyes = scene.getObjectByName('MinisterHead_Filament');
-  if (!head || !(grille instanceof Mesh) || !(eyes instanceof Mesh)) throw new Error('Incomplete Minister head');
+  if (!head || !(grille instanceof Mesh) || !(eyes instanceof Mesh))
+    throw new Error('Incomplete Minister head');
   const address = (pitch: number, light: number, voice: number) => {
     head.rotation.x = pitch;
     eyes.material.emissiveIntensity = light;

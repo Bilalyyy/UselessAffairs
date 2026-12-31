@@ -24,8 +24,12 @@ struct ParliamentTests {
     ]
 
     private func prepare(_ app: Application) async throws {
-        try await configure(app, policy: ConsultationPolicy(schedule: .sessions))
-        app.migrations.add(CreateParliamentaryBroadcasts())
+        // Install the reader explicitly in clock-controlled tests.
+        try await configure(app, policy: ConsultationPolicy())
+        try await seedBallot(app)
+    }
+
+    private func seedBallot(_ app: Application) async throws {
         try await app.autoMigrate()
         let row = ConsultationRecord()
         row.id = day
@@ -51,11 +55,28 @@ struct ParliamentTests {
         }
     }
 
-    @Test func normalStartupDoesNotInstallParliament() async throws {
+    @Test func dailyScheduleDoesNotExposeParliament() async throws {
         try await withApp(configure: configure) { app in
             try await app.autoMigrate()
             #expect(!app.routes.all.contains { $0.path.description.contains("parliament") })
             #expect(try await app.testing().sendRequest(.GET, "/parliament/\(day)").status == .notFound)
+        }
+    }
+
+    @Test func missingParliamentaryArchiveDoesNotInterruptOfficialPages() async throws {
+        try await withApp(configure: { app in
+            try await configure(app, policy: ConsultationPolicy(schedule: .sessions))
+            try await seedBallot(app)
+            // Simulate an unavailable archive on this test's in-memory database.
+            try await CreateParliamentaryBroadcasts().revert(on: app.db)
+        }) { app in
+            let client = try app.testing()
+            for path in ["/consultations", "/consultations/\(day)", "/consultations/\(day)/progress"] {
+                let response = try await client.sendRequest(.GET, path)
+                #expect(response.status == .ok)
+                #expect(response.body.string.contains("data-case-day=\"\(day)\""))
+                #expect(!response.body.string.contains("href=\"/parliament/"))
+            }
         }
     }
 
@@ -130,7 +151,7 @@ struct ParliamentTests {
             let clerk = FluentParliament(database: app.db)
             let first = try #require(try await clerk.reserve(day: day, at: hour))
             try await clerk.file(lines[0], for: first, at: hour + 1)
-            try app.register(collection: ParliamentViewController(reader: clerk, now: { hour + 900 }))
+            try app.register(collection: ParliamentViewController(reader: clerk, hasPlayer: true, now: { hour + 900 }))
             let client = try app.testing()
             for path in ["/parliament/\(day)", "/parliament/\(day)/minutes"] {
                 let html = try await client.sendRequest(.GET, path).body.string
@@ -213,7 +234,7 @@ struct ParliamentTests {
     @Test func visitorsShareTheSameClockAndCannotReadAheadOrSpendCredits() async throws {
         try await withApp(configure: prepare) { app in
             let clerk = FluentParliament(database: app.db)
-            try app.register(collection: ParliamentViewController(reader: clerk, now: { hour + 300 }))
+            try app.register(collection: ParliamentViewController(reader: clerk, hasPlayer: true, now: { hour + 300 }))
             let client = try app.testing()
             let path = "/parliament/\(day)"
             for url in [path, path + "/minutes"] {
@@ -223,6 +244,7 @@ struct ParliamentTests {
                 #expect(html.contains("Awaiting the House") && html.contains("data-refresh=\"15\""))
                 #expect(!html.contains("house-live") && !html.contains(lines[0]))
             }
+            #expect(try await client.sendRequest(.GET, path + "/gallery").status == .notFound)
             #expect(try await client.sendRequest(.GET, "/parliament/\(day + 1)").status == .notFound)
             #expect(try await client.sendRequest(.POST, path).status == .notFound)
             #expect(try await TreasuryEntryRecord.query(on: app.db).count() == 1)
@@ -238,9 +260,74 @@ struct ParliamentTests {
                 #expect(body.contains("data-refresh=\"6\""))
                 #expect(body.contains(lines[1]) && !body.contains(lines[2]))
                 #expect(body.contains("The Opposition"))
+                #expect(!body.contains("house-replay") && !body.contains("player.js"))
                 #expect(!body.contains(positions.thesis) && !body.contains(positions.antithesis))
                 #expect(!body.contains("PRIVATE") && !body.contains("Awaiting the House"))
             }
+            #expect(try await client.sendRequest(.GET, path + "/gallery").status == .notFound)
+            #expect(try await ResearchBudgetRecord.query(on: app.db).first()?.ledger.modelCallsToday == 6)
+        }
+    }
+
+    @Test func sessionStartupLinksOnlyAnExistingArchiveFromTheClosedCase() async throws {
+        try await withApp(configure: { app in
+            try await configure(app, policy: ConsultationPolicy(schedule: .sessions))
+            try await seedBallot(app)
+            try await addEvidence(to: app, receipts: false)
+        }) { app in
+            let client = try app.testing()
+            let path = "/consultations/\(day)"
+            let link = "href=\"/parliament/\(day)\""
+            let before = try await client.sendRequest(.GET, path)
+            #expect(before.status == .ok && !before.body.string.contains(link))
+            let clerk = FluentParliament(database: app.db, draw: { cast })
+            let worker = ConveneParliament(clerk: clerk, writer: Writer(lines: lines), now: { hour })
+            #expect(try await worker.run())
+            for page in [path, path + "/progress", "/consultations"] {
+                let html = try await client.sendRequest(.GET, page).body.string
+                #expect(html.contains(link))
+                #expect(!html.contains("player.js") && !html.contains(lines[0]))
+            }
+            let record = try await client.sendRequest(.GET, "/parliament/\(day)")
+            #expect(record.status == .ok && record.body.string.contains(lines[4]))
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func replayRequiresTheLastPublicSpeechAndAnInstalledPlayer(_ installed: Bool) async throws {
+        try await withApp(configure: prepareWithBriefs) { app in
+            let clerk = FluentParliament(database: app.db, draw: { cast })
+            let worker = ConveneParliament(clerk: clerk, writer: Writer(lines: lines), now: { hour })
+            #expect(try await worker.run())
+            let saved = try #require(try await clerk.broadcast(for: day))
+            let release = try #require(saved.releases.last)
+            let early = ParliamentViewModel(.broadcasting(saved), day: day, at: release - 0.01, hasPlayer: installed)
+            #expect(early.replay == nil && early.interventions.count == 4)
+            try app.register(collection: ParliamentViewController(reader: clerk, hasPlayer: installed, now: { release }))
+            let client = try app.testing()
+            let path = "/parliament/\(day)"
+            let gallery = path + "/gallery"
+            for url in [path, path + "/minutes"] {
+                let html = try await client.sendRequest(.GET, url).body.string
+                #expect(html.contains("href=\"\(gallery)\"") == installed)
+                #expect(html.contains(lines[4]) && !html.contains("player.js"))
+            }
+            let response = try await client.sendRequest(.GET, gallery + "?motion=arthur-pennington")
+            #expect(response.status == (installed ? .ok : .notFound))
+            guard installed else { return }
+            let html = response.body.string
+            #expect(html.contains("data-sitting=\"\(day)\"") && html.contains(question))
+            #expect(html.contains("data-motion=\"Sir Reginald Whitmore\""))
+            #expect(html.contains("data-opposition=\"Margaret Holloway\""))
+            #expect(html.contains("data-speaker=\"Eleanor Pritchard\""))
+            #expect(html.contains(lines.map { "<li>" + $0 + "</li>" }.joined()))
+            #expect(!html.contains("PRIVATE") && !html.contains(positions.thesis) && !html.contains(positions.antithesis))
+            #expect(!html.contains("Draw lots") && !html.contains("butter-side"))
+            #expect(response.headers.first(name: .cacheControl) == "no-store")
+            #expect(response.headers.first(name: "X-Robots-Tag") == "noindex")
+            let policy = try #require(response.headers.first(name: "Content-Security-Policy"))
+            #expect(policy.contains("media-src 'self'") && !policy.contains("unsafe-"))
+            #expect(try await client.sendRequest(.POST, gallery).status == .notFound)
             #expect(try await ResearchBudgetRecord.query(on: app.db).first()?.ledger.modelCallsToday == 6)
         }
     }

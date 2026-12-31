@@ -38,6 +38,11 @@
         if (message) notice.textContent = message.textContent;
         else notice?.remove();
       }
+      const replay = next.querySelector(".house-replay");
+      if (lines.length === 5 && replay?.getAttribute("href") === "/parliament/" + house.dataset.house + "/gallery" &&
+          !house.querySelector(".house-replay")) {
+        list.before(replay);
+      }
       list.append(...Array.from(lines).slice(list.children.length));
       if (!next.dataset.refresh) {
         delete house.dataset.refresh;

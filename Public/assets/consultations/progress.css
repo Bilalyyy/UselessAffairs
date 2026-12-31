@@ -90,3 +90,6 @@
   .case-track { display: flex; flex-direction: column; }
   .case-track li { border-width: 0 0 0 .32rem; padding: .15rem 0 .15rem .65rem; }
 }
+
+.case-gallery { margin: .7rem 0; font: 600 .95rem/1.5 system-ui, sans-serif; }
+.case-gallery a { display: inline-block; padding-block: .35rem; }

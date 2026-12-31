@@ -1,58 +1,34 @@
-import { ACESFilmicToneMapping, PCFShadowMap, WebGLRenderer, type Object3D, type Scene } from 'three';
+import type { Object3D } from 'three';
 import type { Office } from '../stage';
-import { DebatePlayer, type Debate } from '../debate/player';
-import { roster, desksFor, handContacts, resolveCast, seats, type Cast } from './roster';
-import { contactShadow } from '../environment/details';
-import { memberAsset } from './memberAsset';
+import { prepareStage, type Sitting, type LoadAsset } from './stage';
 import { openingAddress } from './opening';
 import { broadcast } from './broadcast';
-import { seatMembers, type SeatedMembers } from './cast';
 import { CameraDirector } from '../direction/camera';
-import { portraitRenderer } from './portrait';
-import { installMinister } from './minister';
 import { shots, cabinetView } from '../direction/views';
-import { createChamber } from '../environment/chamber';
+import { memberAsset } from './memberAsset';
+import asset from '../../../../runtime/parliament-3d/minister.glb';
+import cymbalist from '../../../../runtime/parliament-3d/cymbalist.glb';
+
+const rehearsalAsset: LoadAsset = (id, signal) => {
+  if (id === 'minister') return Promise.resolve(asset);
+  if (id === 'cymbalist') return Promise.resolve(cymbalist);
+  return memberAsset(id, signal);
+};
 
 const canvas = document.querySelector('canvas')!;
 const nav = document.querySelector('nav')!;
 const notice = document.querySelector<HTMLElement>('#notice')!;
 
-export interface Sitting extends Debate {
-  readonly cast: Cast;
-}
-
-function arrangeMembers(scene: Scene, cast: SeatedMembers, exhibit?: () => Object3D) {
-  for (const seat of seats) {
-    const actor = cast[seat];
-    for (const point of handContacts(actor.id)) {
-      const shade = contactShadow(0.42, 0.31);
-      shade.position.set(...point);
-      actor.scene.add(shade);
-    }
-    scene.add(actor.scene);
-  }
-  if (exhibit) {
-    const prop = exhibit();
-    prop.position.set(-0.14, roster[cast.motion.id].desk + 0.005, 1.055);
-    cast.motion.scene.add(prop);
-  }
-}
-
 export async function openGallery(sitting: Sitting, exhibit?: () => Object3D) {
-  const ids = resolveCast(sitting.cast);
-  const player = new DebatePlayer(sitting);
-  const cast = await seatMembers(ids, memberAsset);
-  const renderer = new WebGLRenderer({ canvas, antialias: true });
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = PCFShadowMap;
-  renderer.toneMapping = ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.16;
-  const { scene, refreshLighting } = createChamber(renderer, desksFor(ids));
-  arrangeMembers(scene, cast, exhibit);
+  const { cast, player, minister, render, fit, refreshLighting } = await prepareStage(
+    canvas,
+    sitting,
+    rehearsalAsset,
+    exhibit,
+  );
   function occupantAt(office?: Office) {
     return office && office !== 'minister' ? cast[office] : undefined;
   }
-  const minister = await installMinister(scene);
   const { cabinet } = minister;
   const mechanism = document.querySelector<HTMLFieldSetElement>('#mechanism')!;
   const hatch = document.querySelector<HTMLButtonElement>('#hatch')!;
@@ -67,7 +43,6 @@ export async function openGallery(sitting: Sitting, exhibit?: () => Object3D) {
   }
   let current = linkedView();
   let member = occupantAt(shots[current].office);
-  const render = portraitRenderer(renderer, scene);
   const director = new CameraDirector(shots[current], render);
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const controls = document.querySelector<HTMLFieldSetElement>('#performance')!;
@@ -331,11 +306,7 @@ export async function openGallery(sitting: Sitting, exhibit?: () => Object3D) {
   });
 
   function resize() {
-    const { clientWidth: width, clientHeight: height } = canvas;
-    if (!width || !height) return;
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5, Math.sqrt(2500000 / (width * height))));
-    renderer.setSize(width, height, false);
-    director.resize(width / height);
+    fit(director);
   }
   // Captions can also change the space left for the chamber at high text zoom.
   new ResizeObserver(resize).observe(canvas);

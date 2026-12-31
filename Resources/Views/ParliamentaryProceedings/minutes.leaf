@@ -16,6 +16,9 @@
   #if(notice):
     <p class="house-notice" role="status">#(notice)</p>
   #endif
+  #if(replay):
+    <a class="house-replay" href="/parliament/#(day)/gallery">Watch the debate in 3D <span aria-hidden="true">→</span></a>
+  #endif
   <ol class="house-minutes" aria-live="polite" aria-relevant="additions">
     #for(line in interventions):
       <li>

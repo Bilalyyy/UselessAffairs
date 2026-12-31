@@ -7,6 +7,39 @@ function recording() {
   return { currentTime: 0, ended: false, error: null, play: async () => {}, pause() {} };
 }
 
+test('a stalled stream yields to silent playback without skipping the reveal or playing late', () => {
+  const audio = recording();
+  const clock = new OpeningClock(audio);
+  let paused = false;
+  audio.pause = () => { paused = true; };
+  clock.play(0);
+  audio.currentTime = 4;
+  clock.advance(4000);
+  clock.advance(5999);
+  assert.equal(clock.silent, false);
+  clock.advance(6000);
+  assert.equal(paused, true);
+  assert.equal(clock.silent, true);
+  assert.equal(clock.time, 4);
+  audio.currentTime = 5;
+  clock.advance(12000);
+  assert.equal(clock.time, openingDuration);
+});
+
+test('a voluntary pause does not count towards the audio stall timeout', () => {
+  const audio = recording();
+  const clock = new OpeningClock(audio);
+  clock.play(0);
+  clock.advance(1000);
+  clock.pause();
+  clock.play(60000);
+  clock.advance(61500);
+  audio.currentTime = 0.5;
+  clock.advance(62000);
+  assert.equal(clock.silent, false);
+  assert.equal(clock.time, 0.5);
+});
+
 test('a decoder failure continues from the last frame and excludes suspended time', () => {
   const audio = recording();
   const clock = new OpeningClock(audio);

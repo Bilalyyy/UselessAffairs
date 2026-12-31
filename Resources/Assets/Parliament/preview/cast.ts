@@ -8,8 +8,7 @@ export type SeatedMembers = Awaited<ReturnType<typeof seatMembers>>;
 
 // Resolve all three actors before handing any of them to the scene. The order
 // in which the files arrive must never decide who receives the floor.
-export async function seatMembers(ids: Assignments, load: LoadModel) {
-  const request = new AbortController();
+export async function seatMembers(ids: Assignments, load: LoadModel, request = new AbortController()) {
   async function actor(office: Seat) {
     const id = ids[office];
     const data = await load(id, request.signal);

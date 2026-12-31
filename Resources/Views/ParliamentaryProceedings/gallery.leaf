@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Public gallery · Sitting No. #(number) — Ministry of Useless Affairs</title>
+  <link rel="stylesheet" href="/assets/parliament/3d/player.css">
+  <script defer src="/assets/parliament/3d/player.js"></script>
+</head>
+<body>
+  <main>
+    <section id="admission" data-sitting="#(number)" data-motion="#(cast.motion)" data-opposition="#(cast.opposition)" data-speaker="#(cast.speaker)">
+      <p>Public gallery · Sitting No. #(number)</p>
+      <h1>#(question)</h1>
+      <ol hidden>#for(line in lines):<li>#(line)</li>#endfor</ol>
+      <p role="status"></p>
+      <noscript>JavaScript is required for the 3D gallery.</noscript>
+      <button id="enter" hidden>Begin proceedings</button>
+      <a href="/parliament/#(number)">Read the written record</a>
+    </section>
+  </main>
+</body>
+</html>

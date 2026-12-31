@@ -24,20 +24,24 @@ Fluent handles storage and transactions. Bound SQLite JSON projections select th
 
 ## Isolation and recovery
 
-Only the tests register this feature. The application has no startup hook, scheduled job or link to the gallery.
+The quarter-hour schedule registers the parliamentary reader and the separate worker command. Neither startup nor a web request initiates generation. The official case can finish even if the House never sits.
 
 The worker exits without drawing members or reserving credits until both valid positions exist. A later invocation can then start the debate. The worker protects a full quarter's allocation for official work. Each call shares the time left among the outstanding speeches, with a 45-second ceiling and a minute reserved for the broadcast. If fewer than 15 seconds per speech remain, no further call is reserved.
 
 Each reservation and its Treasury communications entry commit together. The provider call runs outside the transaction. Only the next unreserved turn can start. A restart between validated speeches resumes with the same cast and dossier. An uncertain or invalid call consumes its reservation and stops that debate permanently. No partial transcript is published. The five-call ceiling has no retries or paid fallback.
 
-## Integration points
+## Public gallery
 
-1. Register the additive migration `CreateParliamentaryBroadcasts()` after the existing migrations. Apply it before enabling any reader or worker.
-2. Call `try registerParliament(app)` only in opted-in session deployments after the database and HTTP client have been configured.
-3. Invoke `parliament --openrouter <free-model-id>` separately from the official cycle with the existing Sprite discovery mechanism. Allow repeat wakes while the dossier is being prepared. The command does not wait in a loop.
-4. Link to `/parliament/<sitting-id>` after the ballot closes. The waiting room checks the minutes every 15 seconds while visible. Once the full exchange is filed, the server releases interventions progressively. After adjournment the complete transcript remains available. If the sitting ends without a broadcast, the waiting room stops checking. Readers never initiate model calls.
+1. Run the database migrations and set `PUBLIC_CONSULTATION_SCHEDULE=sessions` for the HTTP service and the worker. Daily schedules retain their existing routes. The additive table can remain in place across schedule changes.
+2. Invoke `parliament --openrouter <free-model-id>` separately from the official cycle with the existing Sprite discovery mechanism. Allow repeat wakes while the dossier is being prepared. The command does not wait in a loop.
+3. The closed consultation card links to `/parliament/<sitting-id>` for the active ordinary sitting and recorded exchanges. While visible, the waiting room checks the minutes every 15 seconds. It stops if the sitting ends without a broadcast. The server releases speeches progressively.
+4. Once the Speaker’s intervention is public, the minutes offer **Watch the debate in 3D**. The same release check protects direct requests to `/parliament/<sitting-id>/gallery`. A visitor can watch the entire performance from the beginning, independently of other visitors. The written record stays available without JavaScript or WebGL.
 
-Disable the worker and registration to take the gallery offline. Existing records can stay in place.
+The player receives only the sitting number, public question, saved appointments and five released speeches. Leaf escapes the data, which the adapter reads as text. The browser downloads the robot, cymbalist and three appointed models only on the screening page. **Begin proceedings** starts the opening with sound. The close button and Escape return to the record.
+
+If audio stalls for two seconds during playback, the opening continues silently from the last frame. Losing the graphics context pauses the sitting and restores the link to the written record. Playback can resume when the browser restores the context.
+
+Run the asset build below before starting Vapor locally or building a Docker image. It generates `Public/assets/parliament/3d/` alongside the separate offline study. The release workflow packages only the public assets. On startup, an installation without the player keeps the written minutes and omits the replay route.
 
 ## Verification
 
@@ -154,5 +158,6 @@ Assign a profile alongside the mesh factory in `tools/export.mjs` and rebuild. T
 - `direction/` defines the camera positions and transitions independently of the scene geometry. The preview also redraws during visible character motion, capped at 24 frames per second outside camera moves.
 - `characters/rig.ts` defines a shared seated skeleton in centimetres. The mesh builder converts coordinates to metres. Each character owns its own skeleton instance, appearance and clothing. The model contains no chair, desk or gavel.
 - `animation/` targets named joints on the shared rig. Listening runs alongside either foreground gesture. Keep new members compatible with the joint names and local axes.
-- `tools/` bakes contact shading into vertex colours and exports the skinned member and clips. The generated files stay in `runtime/`.
-- `preview/` hosts the local viewer. Its controls are independent of the parliamentary record. No case or speech is needed to inspect the room.
+- `tools/` bakes contact shading into vertex colours and exports the skinned member and clips. The offline files stay in `runtime/`.
+- `preview/` hosts the local viewer. Its controls are independent of the parliamentary record. The public and rehearsal players share `preview/stage.ts`, the opening and the broadcast controls.
+- `site/` adapts the public record to a complete sitting and supplies the model loader. It has no draw, rehearsal tools or sample content.

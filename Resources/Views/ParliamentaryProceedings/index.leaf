@@ -1,8 +1,8 @@
 #extend("Shared/layout"):
   #export("head"):
-    <link rel="stylesheet" href="/assets/parliament/chamber.css">
+    <link rel="stylesheet" href="/assets/parliament/chamber.css?v=2">
     #if(refresh):
-      <script defer src="/assets/parliament/minutes.js"></script>
+      <script defer src="/assets/parliament/minutes.js?v=2"></script>
     #endif
   #endexport
   #export("content"):

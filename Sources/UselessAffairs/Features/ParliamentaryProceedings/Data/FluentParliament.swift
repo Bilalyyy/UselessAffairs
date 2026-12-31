@@ -103,6 +103,14 @@ struct FluentParliament: ParliamentaryClerk, ParliamentaryReader {
         return .waiting(question: question)
     }
 
+    // Consultation cards need only the release time, never the dossier or speeches.
+    func hasBroadcast(for day: Int, at time: TimeInterval) async throws -> Bool {
+        guard day <= Sitting(at: time).id,
+              let started = try await ParliamentaryRecord.query(on: database)
+                .field(\.$started).filter(\.$id == day).first()?.started else { return false }
+        return started <= time
+    }
+
     func broadcast(for day: Int) async throws -> ParliamentaryBroadcast? {
         guard let row = try await ParliamentaryRecord.find(day, on: database),
               let started = row.started, row.matter.day == day else { return nil }

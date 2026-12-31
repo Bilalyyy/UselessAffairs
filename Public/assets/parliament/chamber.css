@@ -55,3 +55,18 @@
   .house-minutes li { grid-template-columns: 1fr; }
   .house-minutes div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem; }
 }
+
+.house-replay {
+  display: inline-flex;
+  align-items: center;
+  gap: 1rem;
+  margin-top: 1.25rem;
+  padding: .8rem 1.15rem;
+  background: #162c42;
+  color: #fffaf1;
+  border-bottom: 3px solid #987337;
+  font: 600 1rem/1.4 system-ui, sans-serif;
+  text-decoration: none;
+}
+.house-replay:hover, .house-replay:focus-visible { background: #264865; color: white; }
+.house-replay span { color: #edcb90; }

@@ -14,7 +14,30 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  gallery:
+    if: github.repository == 'Bilalyyy/UselessAffairs' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test and build the public screening player
+        working-directory: Resources/Assets/Parliament
+        run: |
+          npm ci --ignore-scripts
+          npm test
+          npm run build
+          node --test ../../../Tests/Frontend/parliament.test.mjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gallery-assets
+          path: Public/assets/parliament/3d/
+          if-no-files-found: error
+          retention-days: 1
+
   build:
+    needs: gallery
     if: github.repository == 'Bilalyyy/UselessAffairs' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -27,6 +50,10 @@ jobs:
         run: swift test --disable-automatic-resolution --no-parallel -j 2
       - name: Check the daily launcher with offline stand-ins
         run: sh Tests/Scripts/daily-cycle.sh
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: gallery-assets
+          path: gallery-assets
       - name: Package the release and verify migrations on a disposable database
         shell: bash
         run: |
@@ -34,7 +61,11 @@ jobs:
           swift build --disable-automatic-resolution -c release --static-swift-stdlib -j 2 --product UselessAffairs
           mkdir stage
           install -m 755 .build/release/UselessAffairs stage/
-          git -c safe.directory="$GITHUB_WORKSPACE" archive HEAD Public Resources Scripts | tar xf - -C stage
+          git -c safe.directory="$GITHUB_WORKSPACE" archive HEAD Public Resources/Views Scripts | tar xf - -C stage
+          for asset in player.js player.css opening.mp3 minister.glb cymbalist.glb three-LICENSE.txt; do
+            test -s "gallery-assets/$asset"
+          done
+          mv gallery-assets stage/Public/assets/parliament/3d
           cd stage
           VAPOR_ENV=production ./UselessAffairs migrate --yes
           tar -czf ../ministry.tar.gz UselessAffairs Public Resources Scripts

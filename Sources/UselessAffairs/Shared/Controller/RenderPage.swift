@@ -23,6 +23,7 @@ extension Request {
         case images
         case forms
         case localRequests
+        case media
     }
 
     func renderPage(
@@ -38,6 +39,7 @@ extension Request {
             "style-src 'self'", "script-src 'self'",
             capabilities.contains(.forms) ? "form-action 'self'" : "form-action 'none'"
         ]
+        if capabilities.contains(.media) { policy.append("media-src 'self'") }
         if capabilities.contains(.images) { policy.append("img-src 'self'") }
         if sessions || capabilities.contains(.localRequests) { policy.append("connect-src 'self'") }
         response.headers.replaceOrAdd(name: "Content-Security-Policy", value: policy.joined(separator: "; "))

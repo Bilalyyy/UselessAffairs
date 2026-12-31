@@ -8,7 +8,7 @@
     <link rel="stylesheet" href="/assets/shared/register.css">
     <link rel="stylesheet" href="/assets/consultations/ballot.css?v=2">
     #if(proceedings):
-      <link rel="stylesheet" href="/assets/consultations/progress.css">
+      <link rel="stylesheet" href="/assets/consultations/progress.css?v=2">
       #if(proceedings.pending):
         <script defer src="/assets/consultations/progress.js"></script>
       #endif
