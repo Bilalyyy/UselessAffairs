@@ -21,6 +21,10 @@ export function hatchDrive(
     illuminate(Math.min(1, time * 2));
   }
   return {
+    duration: clip.duration,
+    present(seconds: number) {
+      sample(Math.min(clip.duration, Math.max(0, seconds)));
+    },
     get targetOpen() {
       return target > 0;
     },

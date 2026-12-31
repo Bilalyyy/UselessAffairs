@@ -9,10 +9,26 @@ import { seatedClips } from '../animation/seated';
 import { impatient, sceptical, solemn } from '../animation/personalities';
 import { seatedSkeleton } from '../characters/rig';
 
+test('the chamber holds for three seconds before the full five-second question', () => {
+  const player = new DebatePlayer(toast);
+  assert.equal(player.moment.caption, '');
+  player.seek(2.99);
+  player.toggle();
+  player.advance(10);
+  assert.equal(player.moment.caption, '');
+  player.seek(3);
+  assert.equal(player.moment.caption, toast.question);
+  player.seek(7.99);
+  assert.equal(player.moment.caption, toast.question);
+  player.seek(8);
+  assert.equal(player.moment.floor, 'motion');
+  player.restart();
+  assert.equal(player.moment.caption, '');
+});
+
 test('automatic replay reads the question and the five speeches in full, in order', () => {
   const player = new DebatePlayer(toast);
-  assert.equal(player.moment.caption, toast.question);
-  assert.equal(player.duration, 92);
+  assert.equal(player.duration, 95);
   const turns = [];
   const reactions = new Set();
   for (let frame = 0; frame < player.duration * 24; frame++) {
@@ -48,16 +64,16 @@ test('automatic replay reads the question and the five speeches in full, in orde
 
 test('pause, seek, late frames and replay all use the same clock', () => {
   const player = new DebatePlayer(toast);
-  player.advance(16);
+  player.advance(19);
   const cutaway = player.moment;
   assert.equal(cutaway.reaction.seat, 'opposition');
   player.toggle();
   player.advance(40);
   assert.deepEqual(player.moment, cutaway);
-  player.seek(79);
+  player.seek(player.duration - 13);
   assert.equal(player.moment.floor, 'speaker');
   assert.equal(player.paused, true);
-  player.seek(16);
+  player.seek(19);
   assert.deepEqual(player.moment, cutaway);
   player.toggle();
   player.advance(6);
@@ -72,12 +88,12 @@ test('invalid transcripts are rejected and debate length remains bounded', () =>
   for (const lines of [[], ['x', 'x', 'x', 'x', ' ']])
     assert.throws(() => new DebatePlayer({ ...toast, lines }), /five/);
   const short = new DebatePlayer({ ...toast, lines: Array(5).fill('Order.') });
-  assert.equal(short.duration, 35);
+  assert.equal(short.duration, 38);
   short.seek(9);
   assert.equal(short.moment.reaction, undefined);
   const long = new DebatePlayer({ ...toast, lines: Array(5).fill('word '.repeat(95)) });
-  assert.equal(long.duration, 95);
-  long.seek(94.99);
+  assert.equal(long.duration, 98);
+  long.seek(97.99);
   assert.equal(long.moment.floor, 'speaker');
 });
 
@@ -85,8 +101,8 @@ test('compressed turns change on the same whole seconds as the parliamentary rec
   // Before compression these speeches last 17, 20, 16, 21 and 26 seconds.
   const lines = [48, 57, 46, 61, 75].map((count) => 'word '.repeat(count));
   const player = new DebatePlayer({ ...toast, lines });
-  assert.equal(player.duration, 95);
-  for (const [turn, second] of [5, 20, 38, 53, 72, 95].entries()) {
+  assert.equal(player.duration, 98);
+  for (const [turn, second] of [8, 23, 41, 56, 75, 98].entries()) {
     player.seek(second - 0.01);
     assert.equal(player.moment.turn, turn);
     player.seek(second);
@@ -127,7 +143,7 @@ test('seeking into a reaction restores all three poses and leaves manual gesture
       director.pose(seat, player.moment, seconds);
       return skeleton.bones.map((bone) => bone.quaternion.toArray());
     }
-    const original = sample(15.48);
+    const original = sample(18.48);
     assert.equal(actions.listening.isScheduled(), true);
     assert.equal(actions.speaking.isScheduled(), seat === 'motion');
     assert.equal(actions.indignation.isScheduled(), seat === 'opposition');
@@ -135,7 +151,7 @@ test('seeking into a reaction restores all three poses and leaves manual gesture
     sample(32);
     sample(73);
     sample(90);
-    assert.deepEqual(sample(15.48), original);
+    assert.deepEqual(sample(18.48), original);
     sample(player.duration);
     assert.equal(actions.speaking.isScheduled(), false);
     assert.equal(actions.indignation.isScheduled(), false);

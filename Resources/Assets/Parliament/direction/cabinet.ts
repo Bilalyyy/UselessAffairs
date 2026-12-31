@@ -35,6 +35,20 @@ export function cabinetDrive(hatch: ReturnType<typeof hatchDrive>, scene: Object
     get ready() {
       return ready();
     },
+    // The opening address borrows the cabinet without changing the
+    // visitor's chosen hatch position. finish() restores manual operation.
+    present(seconds: number) {
+      hatch.present(seconds);
+      scene.visible = seconds > 0;
+      const elapsed = seconds - hatch.duration;
+      if (elapsed >= 0 && elapsed < clip.duration) {
+        action.play();
+        action.time = elapsed;
+        mixer.update(0);
+      } else {
+        action.stop();
+      }
+    },
     toggle: hatch.toggle,
     clash,
     finish() {

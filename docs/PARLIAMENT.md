@@ -85,9 +85,17 @@ The rig in `characters/cymbalist/rig.ts` derives each elbow from the shoulder an
 
 The Minister tests reload the binary asset, check the opening with rays and test the reserved space against the mesh triangles at rest and at twelve points along the swing. They also exercise reversal and verify the portrait and cabinet framing at desktop and phone aspect ratios.
 
+### Opening address
+
+**Watch debate** plays a 10-second opening address before the sitting. The visitor can pause, mute or skip it. Escape returns to the gallery. The Minister's grille follows the words “Listen carefully.” The camera follows the Minister's gaze to the cabinet, accelerates on the first clash and settles on the second. The cymbalist recoils for half a second before a half-second fade to black.
+
+The embedded `preview/opening.mp3` combines an English synthetic voice, a latch, a servo and two cymbal hits. The recordings were generated with OpenAI Sound, processed and mixed offline. The opening uses the audio playback position to sample the existing hatch and cymbal clips. The doors start moving at 6.33 seconds. Contacts occur at 8.34 and 9 seconds. Keep these cues aligned when editing the clips or replacing the mix.
+
+The scene pauses while hidden or while WebGL is unavailable. Reduced motion uses two stills. If playback is blocked or decoding fails, a local clock continues the captioned scene from the last displayed frame. No audio service is contacted by the gallery.
+
 ### Automatic replay
 
-Choose **Watch debate** or open `index.html#debate` to start the five interventions from sitting 57. The five-second opening shot presents the question. The speeches take 87 seconds. Use the timeline to seek, pause or replay the sitting. Escape or the close button returns to the manual gallery. Switching tabs suspends playback. Reduced motion keeps the subtitles and switches between still portraits.
+Open `index.html#debate` to bypass the address and start the five interventions from sitting 57. The chamber appears for three seconds before the question is displayed for five seconds. The speeches take 87 seconds. Use the timeline to seek, pause or replay the sitting. Escape or the close button returns to the manual gallery. Switching tabs suspends playback. Reduced motion keeps the subtitles and switches between still portraits.
 
 The preview restages the recorded debate about the landing angle of buttered toast. Margaret Holloway takes Beatrice Ashford’s seat. The two references to her surname were adapted accordingly. The replay is silent. Mouth movements follow the duration of a speech.
 

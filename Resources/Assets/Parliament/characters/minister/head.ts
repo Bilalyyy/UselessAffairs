@@ -153,8 +153,11 @@ function face(p: Assembly) {
       }),
     );
   }
+  // An independent grille can carry the voice signal without lighting the gaskets.
+  const grille = m.black.clone();
+  grille.name = 'VoiceGrille';
   p.pipe(
-    m.black,
+    grille,
     0.139,
     samples(20, (t) => {
       const x = (t - 0.5) * 6.45;

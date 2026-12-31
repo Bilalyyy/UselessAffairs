@@ -1,5 +1,6 @@
 import { ACESFilmicToneMapping, PCFShadowMap, WebGLRenderer } from 'three';
 import { toast } from '../debate/toast';
+import { openingAddress } from './opening';
 import { broadcast } from './broadcast';
 import { seatMembers } from './cast';
 import { CameraDirector } from '../direction/camera';
@@ -21,6 +22,7 @@ async function open() {
   const { scene, refreshLighting } = createChamber(renderer);
   const cast = await seatMembers(scene);
   const minister = await installMinister(scene);
+  const { cabinet } = minister;
   const mechanism = document.querySelector<HTMLFieldSetElement>('#mechanism')!;
   const hatch = document.querySelector<HTMLButtonElement>('#hatch')!;
   const clash = document.querySelector<HTMLButtonElement>('#clash')!;
@@ -43,6 +45,9 @@ async function open() {
   const watch = document.querySelector<HTMLButtonElement>('#watch')!;
   const leave = document.querySelector<HTMLButtonElement>('#leave')!;
   const show = broadcast(toast, cast, director, playback);
+  const opening = openingAddress(minister, director, reducedMotion, () => {
+    location.hash = 'debate';
+  });
   const frameDelay = 1000 / 24;
   let timer: number | undefined;
   let last = 0;
@@ -50,12 +55,12 @@ async function open() {
 
   const atLectern = () => shots[current].office === 'minister' && !show.active;
   function scheduleFrame() {
-    clash.disabled = !minister.ready;
+    clash.disabled = !cabinet.ready;
     const busy = member?.busy() ?? false;
     controls.toggleAttribute('disabled', busy);
     const running = show.active
       ? show.running
-      : member?.listen.isRunning() || busy || (atLectern() && minister.moving);
+      : member?.listen.isRunning() || busy || (atLectern() && cabinet.moving);
     if (!lost && !document.hidden && running) {
       timer = window.setTimeout(tick, frameDelay);
     }
@@ -63,12 +68,16 @@ async function open() {
   // Explicit gestures remain available when automatic motion is disabled.
   function playback() {
     clearTimeout(timer);
+    if (opening.active) {
+      opening.suspend(lost || document.hidden);
+      return;
+    }
     controls.hidden = nav.hidden || !member;
     mechanism.hidden = nav.hidden || !atLectern();
     watch.hidden = nav.hidden;
     last = performance.now();
     // The gallery only ticks the mechanism while the Minister is in view.
-    if (!atLectern()) minister.finish();
+    if (!atLectern()) cabinet.finish();
     if (show.active) {
       if (!lost && !document.hidden) show.draw(reducedMotion.matches);
       scheduleFrame();
@@ -91,7 +100,7 @@ async function open() {
     last = now;
     if (show.active) show.advance(elapsed, reducedMotion.matches);
     else if (atLectern()) {
-      minister.update(elapsed);
+      cabinet.update(elapsed);
       if (!director.moving) render(director.camera);
     } else if (member) {
       member.mixer.update(elapsed);
@@ -100,14 +109,14 @@ async function open() {
     scheduleFrame();
   }
   hatch.onclick = () => {
-    minister.toggle();
-    if (reducedMotion.matches) minister.finish();
-    hatch.textContent = minister.targetOpen ? 'Close hatch' : 'Open hatch';
+    cabinet.toggle();
+    if (reducedMotion.matches) cabinet.finish();
+    hatch.textContent = cabinet.targetOpen ? 'Close hatch' : 'Open hatch';
     playback();
     if (reducedMotion.matches) render(director.camera);
   };
   clash.onclick = () => {
-    minister.clash();
+    cabinet.clash();
     playback();
   };
   inspect.onclick = () => {
@@ -126,9 +135,9 @@ async function open() {
   document.addEventListener('visibilitychange', playback);
   reducedMotion.addEventListener('change', () => {
     if (show.active) show.stopActors();
-    if (reducedMotion.matches) minister.finish();
+    if (!opening.active && reducedMotion.matches) cabinet.finish();
     playback();
-    if (!show.active) render(director.camera);
+    if (!opening.active && !show.active) render(director.camera);
   });
   function choose(index: number) {
     const returningFromCabinet = closeup && current === index;
@@ -154,6 +163,7 @@ async function open() {
 
   const galleryDescription = canvas.getAttribute('aria-label')!;
   function route() {
+    opening.close();
     if (location.hash === '#debate') {
       nav.hidden = true;
       canvas.setAttribute('aria-label', 'Re-enactment in the debating chamber');
@@ -171,7 +181,15 @@ async function open() {
     }
   }
   watch.onclick = () => {
-    location.hash = 'debate';
+    clearTimeout(timer);
+    member?.mixer.stopAllAction();
+    cabinet.finish();
+    nav.hidden = true;
+    controls.hidden = true;
+    mechanism.hidden = true;
+    watch.hidden = true;
+    canvas.setAttribute('aria-label', 'The Minister delivers the opening address');
+    opening.open();
   };
   leave.onclick = () => {
     location.hash = shots[current].office ?? 'gallery';
@@ -180,12 +198,12 @@ async function open() {
 
   let drag: { id: number; x: number; y: number } | undefined;
   canvas.addEventListener('pointerdown', (event) => {
-    if (show.active || !event.isPrimary || event.button !== 0) return;
+    if (opening.active || show.active || !event.isPrimary || event.button !== 0) return;
     canvas.setPointerCapture(event.pointerId);
     drag = { id: event.pointerId, x: event.clientX, y: event.clientY };
   });
   canvas.addEventListener('pointermove', (event) => {
-    if (show.active || !drag || event.pointerId !== drag.id) return;
+    if (opening.active || show.active || !drag || event.pointerId !== drag.id) return;
     const radians = (director.camera.fov * Math.PI) / (180 * canvas.clientHeight);
     director.adjust((event.clientX - drag.x) * radians, (event.clientY - drag.y) * radians);
     drag.x = event.clientX;
@@ -197,17 +215,30 @@ async function open() {
   canvas.addEventListener(
     'wheel',
     (event) => {
-      if (show.active || event.ctrlKey) return;
+      if (opening.active || show.active || event.ctrlKey) return;
       event.preventDefault();
       director.adjust(0, 0, Math.exp(event.deltaY * 0.001));
     },
     { passive: false },
   );
   canvas.addEventListener('dblclick', () => {
-    if (!show.active) choose(current);
+    if (!opening.active && !show.active) choose(current);
   });
   window.addEventListener('keydown', (event) => {
     if (event.altKey || event.metaKey || event.ctrlKey) return;
+    if (opening.active) {
+      if (event.key === 'Escape') {
+        opening.close();
+        canvas.setAttribute('aria-label', galleryDescription);
+        nav.hidden = false;
+        choose(current);
+        watch.focus({ preventScroll: true });
+      } else if (event.code === 'Space' && !(event.target instanceof HTMLButtonElement)) {
+        event.preventDefault();
+        if (!event.repeat) opening.toggle();
+      }
+      return;
+    }
     if (show.active) {
       if (event.key === 'Escape') leave.click();
       else if (event.code === 'Space' && !(event.target instanceof HTMLButtonElement)) {
@@ -266,6 +297,7 @@ async function open() {
   new ResizeObserver(resize).observe(canvas);
   canvas.addEventListener('webglcontextlost', () => {
     lost = true;
+    if (opening.active) opening.suspend(true);
     clearTimeout(timer);
     notice.textContent = 'Restoring the public gallery…';
     notice.hidden = false;

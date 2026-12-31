@@ -102,3 +102,42 @@ button:focus-visible {
     top: max(68px, calc(env(safe-area-inset-top) + 52px));
   }
 }
+
+#opening,
+#curtain {
+  position: fixed;
+  inset: 0;
+}
+#curtain {
+  z-index: 1;
+  background: #000;
+  pointer-events: none;
+}
+.opening-controls {
+  position: absolute;
+  top: max(12px, env(safe-area-inset-top));
+  right: 12px;
+  display: flex;
+  gap: 2px;
+  background: #0a1728e8;
+  border: 1px solid #bc945b;
+}
+/* Keep Resume visible even if the visitor pauses during the fade. */
+#opening.paused .opening-controls {
+  z-index: 2;
+}
+#subtitles:not(:empty) {
+  position: absolute;
+  bottom: max(5%, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 0.32em 0.8em;
+  width: max-content;
+  max-width: 88%;
+  background: #081221e8;
+  text-align: center;
+  font:
+    clamp(1.1rem, 2.5vw, 1.9rem) Georgia,
+    serif;
+}

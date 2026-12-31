@@ -5,6 +5,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { exportCymbalist } from '../tools/export.mjs';
 import { minister, openHatch } from '../characters/minister';
 import { upperLength, foreLength, wrist } from '../characters/cymbalist/rig';
+import { openingAt, openingDuration } from '../direction/opening';
 import { hatchDrive } from '../direction/hatch';
 import { cabinetDrive, seatCymbalist } from '../direction/cabinet';
 
@@ -152,4 +153,36 @@ test('only a fully closed hatch arms the next automatic performance', async () =
   assert.equal(drive.moving, true);
   drive.update(0.78);
   assert.ok(scene.getObjectByName('RightCymbal').position.x < 0.001);
+});
+
+test('the opening samples both recorded hits, can rewind and restores the visitor’s controls', async () => {
+  const { robot, scene, animations } = await cast();
+  const drive = cabinetDrive(
+    hatchDrive(robot, [openHatch()], () => {}),
+    scene,
+    animations,
+  );
+  const plate = scene.getObjectByName('RightCymbal');
+  drive.toggle();
+  drive.finish();
+  for (const seconds of [9, 8.34]) {
+    drive.present(openingAt(seconds).cabinetTime);
+    assert.ok(plate.position.x < 0.001);
+    drive.present(openingAt(7.58).cabinetTime);
+    assert.ok(plate.position.x > 4);
+  }
+  for (const seconds of [9.5, openingDuration]) {
+    drive.present(openingAt(seconds).cabinetTime);
+    assert.ok(plate.position.x > 4);
+  }
+  drive.present(openingAt(8.34, true).cabinetTime);
+  assert.equal(scene.visible, true);
+  assert.ok(plate.position.x > 4);
+  drive.present(openingAt(0).cabinetTime);
+  assert.equal(scene.visible, false);
+  drive.finish();
+  assert.ok(drive.ready && scene.visible);
+  drive.clash();
+  drive.update(0.83);
+  assert.ok(plate.position.x < 0.001);
 });

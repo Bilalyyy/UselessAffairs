@@ -91,6 +91,11 @@ main:has(#broadcast:not([hidden])) canvas {
   letter-spacing: 0.15em;
   color: #efcf93;
 }
+/* Reserve the heading's height during the establishing shot. */
+#floor:empty {
+  min-height: 1.35em;
+  visibility: hidden;
+}
 #floor::before,
 #floor::after {
   content: '';

@@ -55,7 +55,7 @@ export function broadcast(
       : player.ended
         ? 'Record of proceedings'
         : 'Question before the House';
-    setText(heading, label);
+    setText(heading, moment.caption ? label : '');
     setText(caption, moment.caption);
     setText(toggle, player.ended ? 'Replay' : player.paused ? 'Play' : 'Pause');
     // The thumb, elapsed label and accessible value must cross each

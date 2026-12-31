@@ -1,6 +1,9 @@
 import { captions } from './captions';
 
-const openingSeconds = 5;
+// Keep the establishing shot on the replay clock so pausing and seeking
+// also control the arrival of the question, without shortening reading time.
+const chamberSeconds = 3;
+const openingSeconds = chamberSeconds + 5;
 const maxSpeechSeconds = 90;
 const order = [
   { floor: 'motion', listener: 'opposition' },
@@ -90,7 +93,7 @@ export class DebatePlayer {
     const turn = this.turns.find((t) => this.position >= t.start && this.position < t.start + t.duration);
     if (!turn)
       return {
-        caption: this.debate.question,
+        caption: this.position < chamberSeconds ? '' : this.debate.question,
         turn: 0,
         seconds: openingSeconds,
         progress: this.position / openingSeconds,

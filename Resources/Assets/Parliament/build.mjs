@@ -21,7 +21,7 @@ for (const [name, model] of Object.entries(models)) {
 }
 
 await build({
-  loader: { '.glb': 'binary' },
+  loader: { '.glb': 'binary', '.mp3': 'dataurl' },
   entryPoints: ['preview/gallery.ts'],
   outdir,
   bundle: true,
