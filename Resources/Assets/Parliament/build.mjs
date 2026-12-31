@@ -13,8 +13,10 @@ await build({
   format: 'esm',
   outfile: exporter,
 });
-const { exportWhitmore } = await import(pathToFileURL(exporter).href);
-await writeFile(outdir + '/sir-reginald-whitmore.glb', await exportWhitmore());
+const { exportMember, models } = await import(pathToFileURL(exporter).href);
+for (const [name, create] of Object.entries(models)) {
+  await writeFile(outdir + '/' + name + '.glb', await exportMember(create));
+}
 
 await build({
   loader: { '.glb': 'binary' },

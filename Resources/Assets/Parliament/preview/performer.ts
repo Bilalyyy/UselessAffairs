@@ -15,7 +15,7 @@ export async function performer(bytes: Uint8Array<ArrayBuffer>, station: Station
   scene.traverse((object) => {
     if (!(object instanceof Mesh)) return;
     object.receiveShadow = true;
-    if (object.material.name === 'matte') tailor(object.material);
+    if (object.material.name === 'matte' || object.material.name === 'check') tailor(object.material);
   });
   const mixer = new AnimationMixer(scene);
   function action(name: string) {
@@ -31,6 +31,7 @@ export async function performer(bytes: Uint8Array<ArrayBuffer>, station: Station
 // Use bind-pose coordinates so fine fibres stay attached during deformation.
 // The standalone asset keeps standard glTF materials for other renderers.
 function tailor(material: MeshStandardMaterial) {
+  if (material.name === 'check') material.defines = { ...material.defines, MINISTRY_CHECK: 1 };
   material.onBeforeCompile = (shader) => {
     shader.vertexShader =
       'varying vec3 cloth;\n' +
@@ -46,6 +47,13 @@ function tailor(material: MeshStandardMaterial) {
       float detail = 1. - smoothstep(1.,3.,length(fwidth(thread)));
       float fibre = fract(52.982 * fract(dot(floor(thread),vec2(0.06711,0.00584)))) - 0.5;
       float weave = cos(thread.x*1.8 + thread.y) * cos(thread.y*1.8 - thread.x);
+      // Rust-coloured wool carries a narrow overcheck in the weave.
+      #ifdef MINISTRY_CHECK
+        vec2 repeatAt = (cloth.xy + cloth.z * vec2(.18,.21)) / .075;
+        vec2 stripe=abs(fract(repeatAt + .5)-.5);
+        float checkLine = 1.-smoothstep(.01,.046,min(stripe.x,stripe.y));
+        diffuseColor.rgb += vec3(.21,.108,.043)*checkLine*detail;
+      #endif
       diffuseColor.rgb *= 1. + detail * ((0.09+0.58*wool)*fibre + 0.17*wool*weave);
       `,
       );

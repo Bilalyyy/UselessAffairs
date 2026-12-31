@@ -1,10 +1,7 @@
 import { ACESFilmicToneMapping, PCFShadowMap, WebGLRenderer } from 'three';
-import whitmore from '../../../../runtime/parliament-3d/sir-reginald-whitmore.glb';
-import { performer } from './performer';
-import { stations } from '../stage';
+import { seatMembers } from './cast';
 import { CameraDirector } from '../direction/camera';
 import { shots } from '../direction/views';
-import { contactShadow } from '../environment/details';
 import { createChamber } from '../environment/chamber';
 
 const canvas = document.querySelector('canvas')!;
@@ -18,15 +15,12 @@ async function open() {
   renderer.toneMapping = ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.16;
   const { scene, refreshLighting } = createChamber(renderer);
-  const member = await performer(whitmore, stations.speaker);
-  for (const side of [-1, 1]) {
-    const shade = contactShadow(0.42, 0.31);
-    shade.position.set(side * 0.28, 1.016, 0.73);
-    member.scene.add(shade);
+  const cast = await seatMembers(scene);
+  function linkedView() {
+    return Math.max(0, shots.findIndex((shot) => shot.office && location.hash === '#' + shot.office));
   }
-  scene.add(member.scene);
-  const speaker = shots.findIndex((shot) => shot.office === 'speaker');
-  let current = location.hash === '#speaker' ? speaker : 0;
+  let current = linkedView();
+  let member = cast.get(shots[current].office);
   const director = new CameraDirector(shots[current], (camera) => renderer.render(scene, camera));
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const speech = document.querySelector<HTMLButtonElement>('#speak')!;
@@ -39,10 +33,11 @@ async function open() {
   // speaking test is available even when automatic motion is disabled.
   function playback() {
     clearTimeout(timer);
-    speech.hidden = nav.hidden || current !== speaker;
-    if (current !== speaker || reducedMotion.matches) member.listen.stop();
+    speech.hidden = nav.hidden || !member;
+    if (!member) return;
+    speech.setAttribute('aria-label', 'Test speech for ' + member.name);
+    if (reducedMotion.matches) member.listen.stop();
     else member.listen.play();
-    if (current !== speaker) member.speak.stop();
     speech.disabled = member.speak.isRunning();
     last = performance.now();
     if (!lost && !document.hidden && (member.listen.isRunning() || member.speak.isRunning())) {
@@ -50,6 +45,7 @@ async function open() {
     }
   }
   function tick() {
+    if (!member) return;
     const now = performance.now();
     member.mixer.update((now - last) / 1000);
     last = now;
@@ -58,7 +54,7 @@ async function open() {
     if (member.listen.isRunning() || member.speak.isRunning()) timer = window.setTimeout(tick, frameDelay);
   }
   speech.onclick = () => {
-    member.speak.reset().play();
+    member?.speak.reset().play();
     playback();
   };
   document.addEventListener('visibilitychange', playback);
@@ -67,6 +63,10 @@ async function open() {
     renderer.render(scene, director.camera);
   });
   function choose(index: number) {
+    if (current !== index) {
+      member?.mixer.stopAllAction();
+      member = cast.get(shots[index].office);
+    }
     current = index;
     buttons.forEach((button, i) => button.setAttribute('aria-pressed', String(i === index)));
     playback();
@@ -80,6 +80,8 @@ async function open() {
     nav.append(btn);
     return btn;
   });
+
+  window.addEventListener('hashchange', () => choose(linkedView()));
 
   let drag: { id: number; x: number; y: number } | undefined;
   canvas.addEventListener('pointerdown', (event) => {
@@ -137,7 +139,7 @@ async function open() {
         break;
       case 'h':
         nav.hidden = !nav.hidden;
-        speech.hidden = nav.hidden || current !== speaker;
+        speech.hidden = nav.hidden || !member;
         break;
       default:
         if (!/^[1-5]$/.test(event.key)) return;

@@ -15,7 +15,7 @@ import {
 import { joints, seatedSkeleton, type Joint } from './rig';
 import type { Point } from '../stage';
 
-type Finish = 'matte' | 'metal' | 'polished';
+type Finish = 'check' | 'matte' | 'metal' | 'polished';
 type Tint = number | Color;
 export type Paint = Tint | ((u: number, v: number, p: Vector3) => Tint);
 type RadiusPoint = [x: number, y: number, z: number, radius: number];
@@ -24,6 +24,7 @@ type Binding = Joint | [Joint, Joint, (p: Vector3) => number];
 const index = (joint: Joint) => joints.indexOf(joint);
 const finishes = {
   matte: { roughness: 0.77 },
+  check: { roughness: 0.91 },
   metal: { roughness: 0.26, metalness: 0.78 },
   polished: { roughness: 0.26 },
 };
@@ -48,7 +49,7 @@ export class Sculpt {
   private colors: number[] = [];
   private bones: number[] = [];
   private weights: number[] = [];
-  private triangles: Record<Finish, number[]> = { matte: [], metal: [], polished: [] };
+  private triangles: Record<Finish, number[]> = { matte: [], metal: [], polished: [], check: [] };
   offset = new Vector3();
 
   private add(g: BufferGeometry, joint: Binding, paint: Paint, finish: Finish) {

@@ -1,5 +1,7 @@
 import { Group } from 'three';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+import { holloway } from '../characters/holloway';
+import { pritchard } from '../characters/pritchard';
 import { whitmore } from '../characters/whitmore';
 import { listening, speaking } from '../animation/seated';
 import { shadeCreases } from './occlusion.mjs';
@@ -12,8 +14,14 @@ globalThis.FileReader ??= class {
   }
 };
 
-export async function exportWhitmore() {
-  const member = whitmore();
+export const models = {
+  'sir-reginald-whitmore': whitmore,
+  'margaret-holloway': holloway,
+  'eleanor-pritchard': pritchard,
+};
+
+export async function exportMember(create) {
+  const member = create();
   shadeCreases(member.geometry);
   // Keep the skeleton beside the mesh so both inherit the same station transform.
   const root = new Group();

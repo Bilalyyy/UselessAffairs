@@ -56,9 +56,17 @@ npm run build
 
 Open `runtime/parliament-3d/index.html` from the repository root in a WebGL 2 browser. Keep the generated directory together when sharing the offline preview. It includes the Three.js licence. The bundle, geometry and textures require no network access at runtime.
 
-Choose a camera with the five buttons or keys 1–5. Drag or use the arrow keys to look around. Zoom with the wheel or plus and minus keys. Double-click to restore the current view. H toggles the controls, Escape restores them and Home returns to the public gallery. Open `index.html#speaker` or press 3 for Sir Reginald Whitmore. The close-up plays a listening loop. **Test speech** triggers a silent articulation study. Reduced motion switches to straight cuts and disables automatic character motion.
+Choose a camera with the five buttons or keys 1–5. Drag or use the arrow keys to look around. Zoom with the wheel or plus and minus keys. Double-click to restore the current view. H toggles the controls, Escape restores them and Home returns to the public gallery. The offline preview uses the following example cast. Office assignments in the application remain independent of appearance.
 
-The build also produces `runtime/parliament-3d/sir-reginald-whitmore.glb`. The preview embeds this file for offline use. Its extra fabric grain and desk shadows belong to the viewer.
+| Key | View | Member | Standalone model |
+| --- | --- | --- | --- |
+| 2 | `index.html#motion` | Margaret Holloway | `margaret-holloway.glb` |
+| 3 | `index.html#speaker` | Sir Reginald Whitmore | `sir-reginald-whitmore.glb` |
+| 4 | `index.html#opposition` | Eleanor Pritchard | `eleanor-pritchard.glb` |
+
+Only the active close-up plays a listening loop. **Test speech** triggers a silent articulation study. Reduced motion switches to straight cuts and disables automatic character motion.
+
+The build writes all three models to `runtime/parliament-3d/` and embeds them in the offline preview. Each file includes the shared clips and its own skeleton instance. The protractor and pencil follow hand joints. The plate, desk shadows and extra fabric detail belong to the preview.
 
 ### Scene contract
 

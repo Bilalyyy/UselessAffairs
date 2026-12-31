@@ -1,5 +1,6 @@
-import { Color, MathUtils, Vector3 } from 'three';
+import { Color, MathUtils } from 'three';
 import { profile, type Sculpt, type Paint } from '../sculpt';
+import { insignia, legs, panel } from '../tailoring';
 
 const ink = 0x211f31,
   lapel = 0x322f41,
@@ -69,57 +70,6 @@ function arms(s: Sculpt, d: number) {
   ]);
 }
 
-function legs(s: Sculpt, d: number) {
-  const thigh = d > 0 ? 'thighL' : 'thighR',
-    shin = d > 0 ? 'shinL' : 'shinR',
-    foot = d > 0 ? 'footL' : 'footR';
-  s.oval(thigh, ink, [d * 14, 68, 22], [12.37, 10.76, 24.46], [0.213, 0, 0]);
-  s.oval(shin, ink, [d * 15, 57, 39], [9.96, 11, 10.01]);
-  s.stroke(shin, ink, [
-    [d * 15, 59, 39, 9.96],
-    [d * 15, 31, 35, 8.5],
-    [d * 15, 10, 33, 7.64],
-  ]);
-  s.oval(foot, 0x241924, [d * 15, 7.4, 36], [8, 7.21, 13.77], undefined, 'polished');
-  s.oval(foot, 0x120f15, [d * 15, 2.6, 36], [8.32, 2.57, 14.27]);
-}
-
-// Graded panels follow the volume of the jacket rather than lying on flat planes.
-type Section = [height: number, left: number, right: number, depth: number];
-function panel(s: Sculpt, d: number, paint: Paint, rows: Section[], curve = 0.011) {
-  s.surface(
-    'chest',
-    paint,
-    16,
-    rows.length - 1,
-    (u, v) => {
-      const [y, a, b, z] = rows[Math.round(v * (rows.length - 1))];
-      const x = a + (b - a) * (d > 0 ? u : 1 - u);
-      return new Vector3(d * x, y, z - curve * x * x + Math.sin(u * Math.PI) * 0.47);
-    },
-    'matte',
-    false,
-  );
-}
-
-function insignia(s: Sculpt) {
-  s.oval('chest', gold, [25.5, 122.4, 31.98], [4.03, 4.03, 0.78], [0, 0.48, 0], 'metal');
-  s.oval('chest', 0x111932, [25.72, 122.4, 32.42], [3.59, 3.59, 0.64], [0, 0.48, 0]);
-  function line(a: number, b: number, c: number, e: number) {
-    const pos = (x: number, y: number): [number, number, number, number] => [
-      25.99 + x * 0.892,
-      122.4 + y,
-      33.18 - x * 0.47,
-      0.162,
-    ];
-    s.stroke('chest', gold, [pos(a, b), pos(c, e)], 'metal', 6);
-  }
-  line(-2.22, 0.91, 0, 2.08);
-  line(0, 2.08, 2.22, 0.91);
-  for (const y of [-1.81, -1.25, 0.91]) line(-2.22, y, 2.22, y);
-  for (const x of [-1.61, -0.54, 0.54, 1.61]) line(x, -1.12, x, 0.56);
-}
-
 export function tailoring(s: Sculpt) {
   s.oval('neck', 0xb97152, [0, 140, 11], [13.4, 10.51, 12.81]);
   s.surface(
@@ -166,7 +116,7 @@ export function tailoring(s: Sculpt) {
     ]),
   );
   for (const d of [-1, 1]) {
-    legs(s, d);
+    legs(s, d, ink);
     arms(s, d);
     panel(s, d, cream, [
       [128, 8.94, 9.45, 36.07],
@@ -224,5 +174,5 @@ export function tailoring(s: Sculpt) {
     [108.83, 23, 35.33, 38.48],
     [111.93, 23, 35.33, 38.41],
   ]);
-  insignia(s);
+  insignia(s, 25.5, 122.4, 31.98);
 }
