@@ -55,13 +55,13 @@ export class CameraDirector {
     this.draw();
   }
 
-  moveTo(shot: Shot, animate: boolean) {
+  moveTo(shot: Shot, animate: boolean, path: 'arc' | 'dolly' = 'arc') {
     if (!animate) return this.present(shot, 1);
     if (this.frame !== undefined) cancelAnimationFrame(this.frame);
     const camera = this.camera;
     const from = camera.position.clone();
     const to = new Vector3(...shot.eye);
-    const lift = Math.min(1.05, from.distanceTo(to) * 0.2);
+    const lift = path === 'dolly' ? 0 : Math.min(1.05, from.distanceTo(to) * 0.2);
     const view = camera.quaternion.clone();
     const initialFov = this.baseFov;
     const initialMinimum = this.minimumHorizontalFov;

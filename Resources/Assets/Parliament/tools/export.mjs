@@ -1,5 +1,7 @@
 import { minister, openHatch } from '../characters/minister';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { cymbalist } from '../characters/cymbalist';
+import { cymbalClash } from '../animation/cymbalist';
 import { Group, BufferAttribute } from 'three';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { holloway } from '../characters/holloway';
@@ -36,13 +38,15 @@ export async function exportMember({ create, profile }) {
   return new Uint8Array(glb);
 }
 
-export async function exportMinister() {
-  const root = minister();
+async function exportRigid(root, clip) {
   // Bake each rigid assembly independently. A closed hatch must never
   // leave a permanent shadow on the contents of the compartment.
-  for (const part of root.children) {
-    const meshes = part.children.filter((mesh) => mesh.isMesh && !mesh.material.emissive.getHex());
-    if (!meshes.length) continue;
+  root.traverse((part) => {
+    if (part.isMesh) return;
+    const meshes = part.children.filter(
+      (mesh) => mesh.isMesh && !mesh.material.emissive.getHex() && !mesh.geometry.hasAttribute('color'),
+    );
+    if (!meshes.length) return;
     const geometry = mergeGeometries(meshes.map((mesh) => mesh.geometry));
     const colors = new Float32Array(geometry.attributes.position.count * 3).fill(1);
     geometry.setAttribute('color', new BufferAttribute(colors, 3));
@@ -54,11 +58,19 @@ export async function exportMinister() {
       mesh.material.vertexColors = true;
       offset += size;
     }
-  }
+  });
   return new Uint8Array(
     await new GLTFExporter().parseAsync(root, {
       binary: true,
-      animations: [openHatch()],
+      animations: [clip],
     }),
   );
+}
+
+export function exportMinister() {
+  return exportRigid(minister(), openHatch());
+}
+
+export function exportCymbalist() {
+  return exportRigid(cymbalist(), cymbalClash());
 }

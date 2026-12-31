@@ -26,7 +26,7 @@ export const shots: Shot[] = [
 export const cabinetView: Shot = {
   name: 'Cabinet',
   eye: [0, 1.4, 1.82],
-  focus: [0, 1.382, 4.22],
-  fov: 15.6,
+  focus: [0, 1.369, 4.22],
+  fov: 10.3,
   minimumHorizontalFov: 16.8,
 };

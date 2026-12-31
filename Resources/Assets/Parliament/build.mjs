@@ -13,8 +13,9 @@ await build({
   format: 'esm',
   outfile: exporter,
 });
-const { exportMember, exportMinister, models } = await import(pathToFileURL(exporter).href);
+const { exportMember, exportMinister, exportCymbalist, models } = await import(pathToFileURL(exporter).href);
 await writeFile(outdir + '/minister.glb', await exportMinister());
+await writeFile(outdir + '/cymbalist.glb', await exportCymbalist());
 for (const [name, model] of Object.entries(models)) {
   await writeFile(outdir + '/' + name + '.glb', await exportMember(model));
 }

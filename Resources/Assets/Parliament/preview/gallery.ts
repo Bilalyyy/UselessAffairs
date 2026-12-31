@@ -23,6 +23,7 @@ async function open() {
   const minister = await installMinister(scene);
   const mechanism = document.querySelector<HTMLFieldSetElement>('#mechanism')!;
   const hatch = document.querySelector<HTMLButtonElement>('#hatch')!;
+  const clash = document.querySelector<HTMLButtonElement>('#clash')!;
   const inspect = document.querySelector<HTMLButtonElement>('#inspect')!;
   let closeup = false;
   function linkedView() {
@@ -49,6 +50,7 @@ async function open() {
 
   const atLectern = () => shots[current].office === 'minister' && !show.active;
   function scheduleFrame() {
+    clash.disabled = !minister.ready;
     const busy = member?.busy() ?? false;
     controls.toggleAttribute('disabled', busy);
     const running = show.active
@@ -66,7 +68,7 @@ async function open() {
     watch.hidden = nav.hidden;
     last = performance.now();
     // The gallery only ticks the mechanism while the Minister is in view.
-    if (!atLectern() || reducedMotion.matches) minister.finish();
+    if (!atLectern()) minister.finish();
     if (show.active) {
       if (!lost && !document.hidden) show.draw(reducedMotion.matches);
       scheduleFrame();
@@ -99,14 +101,19 @@ async function open() {
   }
   hatch.onclick = () => {
     minister.toggle();
+    if (reducedMotion.matches) minister.finish();
     hatch.textContent = minister.targetOpen ? 'Close hatch' : 'Open hatch';
     playback();
     if (reducedMotion.matches) render(director.camera);
   };
+  clash.onclick = () => {
+    minister.clash();
+    playback();
+  };
   inspect.onclick = () => {
     closeup = !closeup;
     inspect.setAttribute('aria-pressed', String(closeup));
-    director.moveTo(closeup ? cabinetView : shots[current], !reducedMotion.matches);
+    director.moveTo(closeup ? cabinetView : shots[current], !reducedMotion.matches, 'dolly');
   };
   speech.onclick = () => {
     member?.play('speaking');
@@ -119,10 +126,12 @@ async function open() {
   document.addEventListener('visibilitychange', playback);
   reducedMotion.addEventListener('change', () => {
     if (show.active) show.stopActors();
+    if (reducedMotion.matches) minister.finish();
     playback();
     if (!show.active) render(director.camera);
   });
   function choose(index: number) {
+    const returningFromCabinet = closeup && current === index;
     if (current !== index) {
       member?.mixer.stopAllAction();
       member = cast.get(shots[index].office);
@@ -132,7 +141,7 @@ async function open() {
     current = index;
     buttons.forEach((button, i) => button.setAttribute('aria-pressed', String(i === index)));
     playback();
-    director.moveTo(shots[index], !reducedMotion.matches);
+    director.moveTo(shots[index], !reducedMotion.matches, returningFromCabinet ? 'dolly' : 'arc');
   }
   const buttons = shots.map((shot, i) => {
     const btn = document.createElement('button');

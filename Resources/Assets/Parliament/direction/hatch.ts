@@ -35,7 +35,10 @@ export function hatchDrive(
     },
     update(seconds: number) {
       const delta = target - action.time;
-      sample(Math.abs(delta) <= seconds ? target : action.time + Math.sign(delta) * seconds);
+      const remaining = Math.abs(delta);
+      sample(remaining <= seconds ? target : action.time + Math.sign(delta) * seconds);
+      // Pass any time beyond this stop to the next cue in the same frame.
+      return Math.max(0, seconds - remaining);
     },
   };
 }

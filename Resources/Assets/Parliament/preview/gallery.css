@@ -86,10 +86,19 @@ button:focus-visible {
   border-color: #bc945b;
 }
 :is(#performance, #mechanism) button:hover,
-:is(#performance, #mechanism) button:disabled {
+#mechanism button[aria-pressed='true'] {
   background: #e8d3a9;
   color: #14283d;
 }
 :is(#performance, #mechanism) button:disabled {
   cursor: default;
+  background: #182333;
+  color: #b8bbc5;
+  border-color: #737580;
+}
+
+@media (max-width: 445px) {
+  #mechanism:not([hidden]) {
+    top: max(68px, calc(env(safe-area-inset-top) + 52px));
+  }
 }

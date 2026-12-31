@@ -67,7 +67,7 @@ Choose a camera with the five buttons or keys 1–5. Drag or use the arrow keys 
 
 Only the active close-up plays a listening loop. **Test speech** triggers a silent articulation study. **Indignation** plays the member's objection once. Both gestures move the head, so only one can run at a time. Reduced motion switches to straight cuts and disables automatic motion. Both buttons remain available.
 
-The build writes the three seated members and the standing Minister to `runtime/parliament-3d/` and embeds them in the offline preview. Each seated member includes the resolved clips and its own skeleton instance. The protractor and pencil follow hand joints. The plate, desk shadows and extra fabric detail belong to the preview.
+The build writes the three seated members, the standing Minister and the cymbalist to `runtime/parliament-3d/` and embeds them in the offline preview. Each seated member includes the resolved clips and its own skeleton instance. The protractor and pencil follow hand joints. The plate, desk shadows and extra fabric detail belong to the preview.
 
 ### Minister and mechanical cabinet
 
@@ -75,7 +75,13 @@ Select **The Minister** or press **5**. **Open hatch** and **Close hatch** opera
 
 The Minister is a separate rigid assembly in `characters/minister/`. The exported `Minister` node scales the centimetre drawings to metres. The independent head pivots at the top of the neck. The two halves of the seal are attached to `HatchLeft` and `HatchRight`. The reversible `OpenHatch` clip turns the leaves outwards through 116 degrees in 1.2 seconds. Cabinet lighting and portrait focus are gallery effects.
 
-Attach a future performer to `CymbalistMount`, a sibling of the doors. The origin is on the compartment floor, with local +Y up and +Z towards the lectern. The reserved volume in mount coordinates is 24 cm wide, 29 cm high and 20 cm deep, centred horizontally and in depth. The exported mount records these dimensions in `extras.clearanceCentimetres`. Allow for the full motion of both cymbals. The backrest, instruments and overhead lamp belong to the cabinet. The performer is not included yet.
+### Cymbalist
+
+Choose **Close-up**, then **Open hatch**. Once the doors are fully open the cymbalist plays a silent double stroke. **Clash** replays it on demand. With reduced motion enabled, only the button starts a performance. Reversing a partial closure keeps the same performance. Closing the doors completely enables the next automatic performance. Leaving the Minister's view stops playback. No continuous animation runs behind closed doors.
+
+The gallery attaches the independent `cymbalist.glb` to `CymbalistMount`, a sibling of the doors. The origin is on the compartment floor, with local +Y up and +Z towards the lectern. The reserved volume in mount coordinates is 24 cm wide, 29 cm high and 20 cm deep, centred horizontally and in depth. The exported mount records these dimensions in `extras.clearanceCentimetres`. Both standalone assets use metres. The gallery compensates for the parent scale when attaching the performer. The seat, gauges and overhead lamp stay with the cabinet.
+
+The rig in `characters/cymbalist/rig.ts` derives each elbow from the shoulder and grip positions. The hands and instruments move together. The `CymbalClash` clip in `animation/cymbalist.ts` samples the arm poses, head movement and blinks over 2.36 seconds. The two arms share geometry and have separate animation tracks. Tests sample the exported clip to check clearances, wrist and elbow alignment, two contacts without overlap and the return to rest.
 
 The Minister tests reload the binary asset, check the opening with rays and test the reserved space against the mesh triangles at rest and at twelve points along the swing. They also exercise reversal and verify the portrait and cabinet framing at desktop and phone aspect ratios.
 

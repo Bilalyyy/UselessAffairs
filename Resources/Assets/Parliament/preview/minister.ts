@@ -3,12 +3,16 @@ import { hatchDrive } from '../direction/hatch';
 import asset from '../../../../runtime/parliament-3d/minister.glb';
 import { stations } from '../stage';
 import { contactShadow } from '../environment/details';
-import { placeAsset } from './performer';
+import { cabinetDrive, seatCymbalist } from '../direction/cabinet';
+import cymbalist from '../../../../runtime/parliament-3d/cymbalist.glb';
+import { loadAsset, placeAsset } from './performer';
 
 export async function installMinister(chamber: Scene) {
   const { scene, animations } = await placeAsset(asset, stations.minister);
+  const performer = await loadAsset(cymbalist);
+  seatCymbalist(scene, performer.scene);
   const lamp = new PointLight(0xffb768, 0, 0.43);
-  lamp.position.set(0, 1.515, 0.046);
+  lamp.position.set(0, 1.503, 0.046);
   const key = new PointLight(0xfff2e1, 6, 3.02);
   key.position.set(-1.14, 2.08, 1.42);
   scene.add(key, lamp);
@@ -18,7 +22,8 @@ export async function installMinister(chamber: Scene) {
     scene.add(shade);
   }
   chamber.add(scene);
-  return hatchDrive(scene, animations, (level) => {
-    lamp.intensity = 0.068 * level;
+  const hatch = hatchDrive(scene, animations, (level) => {
+    lamp.intensity = 0.043 * level;
   });
+  return cabinetDrive(hatch, performer.scene, performer.animations);
 }

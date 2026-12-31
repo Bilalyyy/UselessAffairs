@@ -3,7 +3,7 @@ import test from 'node:test';
 import { PerspectiveCamera, Vector3, BoxGeometry, MeshBasicMaterial } from 'three';
 import { gavel } from '../environment/gavel';
 import { stations, dais } from '../stage';
-import { shots } from '../direction/views';
+import { cabinetView, shots } from '../direction/views';
 import { CameraDirector, verticalFov } from '../direction/camera';
 import { Workshop } from '../environment/workshop';
 
@@ -94,6 +94,23 @@ function cameraFixture(t) {
     pending: () => tick !== undefined,
   };
 }
+
+test('the dolly keeps the cymbalist in view in both directions', (t) => {
+  const { director, camera, advance } = cameraFixture(t);
+  const portrait = shots.find((shot) => shot.office === 'minister');
+  director.present(portrait, 1);
+  for (const shot of [cabinetView, portrait]) {
+    director.moveTo(shot, true, 'dolly');
+    for (const ms of [150, 450, 750, 950]) {
+      advance(ms);
+      camera.updateMatrixWorld();
+      for (const y of [1.2, 1.49]) {
+        const point = new Vector3(0, y, stations.minister.origin[2] - 0.14).project(camera);
+        assert.ok(Math.abs(point.y) < 1);
+      }
+    }
+  }
+});
 
 test('manual adjustments during a transition do not teleport the camera', (t) => {
   const { director, camera, advance } = cameraFixture(t);
