@@ -31,7 +31,7 @@ private func registerConsultations(_ app: Application, policy: ConsultationPolic
     let cases = FluentConsultationCaseReader(database: app.db)
     var views = ConsultationViewController(reader: consultations, cases: cases, secure: secure)
     if policy.schedule == .sessions {
-        views.hasBroadcast = FluentParliament(database: app.db).hasBroadcast
+        views.hasGallery = FluentParliament(database: app.db).hasGallery
     }
     try app.register(collection: views)
     try app.register(collection: VoteActionController(reader: consultations, writer: consultations, secure: secure))

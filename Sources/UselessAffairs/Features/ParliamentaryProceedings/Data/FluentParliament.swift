@@ -34,15 +34,14 @@ struct FluentParliament: ParliamentaryClerk, ParliamentaryReader {
 
     func reserve(day: Int, at time: TimeInterval) async throws -> ParliamentaryCall? {
         let period = BudgetPeriod(Date(timeIntervalSince1970: time))
-        guard period.sitting.id == day, period.sitting.procedure == .ordinary else { return nil }
+        guard period.sitting.id == day else { return nil }
         return try await sqliteTransaction(on: database) { db in
             let existing = try await ParliamentaryRecord.find(day, on: db)
             let previous = existing?.lines ?? []
             // A reservation without a reply is an uncertain call. Never buy it twice.
             guard (existing?.reserved ?? 0) == previous.count,
                   let turn = ParliamentaryTurn(rawValue: previous.count),
-                  let schedule = try await ConsultationSchedule.find(day, on: db),
-                  schedule.suspension == nil else { return nil }
+                  try await Self.hasActiveCase(in: period.sitting, on: db) else { return nil }
 
             guard let account = try await ResearchBudgetRecord.find(period.month, on: db) else { return nil }
             var budget = account.ledger
@@ -99,18 +98,31 @@ struct FluentParliament: ParliamentaryClerk, ParliamentaryReader {
         guard let poll = try await ConsultationRecord.query(on: database)
             .field(\.$poll).filter(\.$id == day).first()?.poll, poll.day == day,
               let question = poll.report(at: time)?.winner.question else { return nil }
-        guard sitting.id == day, sitting.procedure == .ordinary,
-              let schedule = try await ConsultationSchedule.find(day, on: database),
-              schedule.suspension == nil else { return .unavailable(question: question) }
+        guard sitting.id == day, try await Self.hasActiveCase(in: sitting, on: database)
+        else { return .unavailable(question: question) }
         return .waiting(question: question)
     }
 
-    // Consultation cards need only the release time, never the dossier or speeches.
-    func hasBroadcast(for day: Int, at time: TimeInterval) async throws -> Bool {
-        guard day <= Sitting(at: time).id,
-              let started = try await ParliamentaryRecord.query(on: database)
-                .field(\.$started).filter(\.$id == day).first()?.started else { return false }
-        return started <= time
+    // A closed consultation card can link to the waiting room or to a released
+    // broadcast. Never read the speeches or the private dossier to build the link.
+    func hasGallery(for day: Int, at time: TimeInterval) async throws -> Bool {
+        let sitting = Sitting(at: time)
+        guard Sitting.isSession(day), day <= sitting.id else { return false }
+        if let started = try await ParliamentaryRecord.query(on: database)
+            .field(\.$started).filter(\.$id == day).first()?.started {
+            return started <= time
+        }
+        guard sitting.id == day else { return false }
+        return try await Self.hasActiveCase(in: sitting, on: database)
+    }
+
+    // The quarter-hour indicates a preference. Vacant seats go to ordinary
+    // ballots, while a delayed hearing occupies its actual slot, not its booking.
+    private static func hasActiveCase(in sitting: Sitting, on db: any Database) async throws -> Bool {
+        guard let schedule = try await ConsultationSchedule.find(sitting.id, on: db),
+              schedule.suspension == nil else { return false }
+        return try await AppointmentRecord.query(on: db).field(\.$id)
+            .filter(\.$calledIn == sitting.id).first() == nil
     }
 
     func broadcast(for day: Int) async throws -> ParliamentaryBroadcast? {

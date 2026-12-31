@@ -91,7 +91,7 @@ With `PUBLIC_CONSULTATION_SCHEDULE=sessions`, the next UTC quarter hour is the n
 | 30 | Clarification | Oldest citizen filing |
 | 45 | Ex officio | Oldest ministerial referral |
 
-Citizen appointments share both seats regardless of type. A filing carries a stable ticket, a typed procedure and a published decree ID. Reusing a ticket for the same request returns the same booking. The next booking accounts for pending requests, including missed appointments, and skips an ordinary selection already in progress. The first editorial reservation also checks for appointments in the same SQLite transaction. Vacancies revert to ordinary proceedings.
+Citizen appointments share both seats regardless of type. A filing carries a stable ticket, a typed procedure and a published decree ID. Reusing a ticket for the same request returns the same booking. The next booking accounts for pending requests, including missed appointments, and skips an ordinary selection already in progress. The first editorial reservation also checks for appointments in the same SQLite transaction. Vacancies revert to ordinary proceedings. The parliamentary worker and gallery follow the actual consultation and check for a hearing called in that sitting. [Parliamentary proceedings](PARLIAMENT.md) run as a separate command on the same wake, between the official cycle and communications.
 
 Only the current sitting can call a filing. After an outage the oldest pending request keeps its original appointment and receives a separate actual sitting. Each actual sitting is unique. A second wake reads the same assignment. An assignment records the handoff. The worker must still adjudicate the filing before an order can appear.
 

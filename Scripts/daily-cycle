@@ -12,19 +12,38 @@ MUA_SPRITE_DISCOVERY=$(sprite-env connectors find openrouter 2>/dev/null) || MUA
 MUA_TAVILY_DISCOVERY=$(sprite-env connectors find tavily 2>/dev/null) || MUA_TAVILY_DISCOVERY=''
 export MUA_SPRITE_DISCOVERY MUA_TAVILY_DISCOVERY
 binary=${MUA_EXECUTABLE:-./UselessAffairs}
-if [ -z "${MUA_BUFFER_CHANNEL_ID:-}" ]; then
-    exec "$binary" daily-cycle --openrouter "$1"
-fi
 
-# Run communications separately, after the core work has released its leases.
-# A cycle can commit a decree before a later step fails. Preserve its exit status.
+# Match the CLI schedule. An explicit override takes precedence over the
+# durable file shared by successive releases.
+uses_sessions() {
+    if [ "${PUBLIC_CONSULTATION_SCHEDULE+x}" = x ]; then
+        [ "$PUBLIC_CONSULTATION_SCHEDULE" = sessions ]
+    else
+        # Match the whole setting. A second non-empty line makes it invalid.
+        schedule=$(sed 's/^[[:space:]]*//; s/[[:space:]]*$//; /^$/d' runtime/consultation-schedule 2>/dev/null) || return 1
+        [ "$schedule" = sessions ]
+    fi
+}
+
+# The cycle can commit a decree before a later step fails. Preserve its exit
+# status while running the independent workers after it releases its leases.
 status=0
 "$binary" daily-cycle --openrouter "$1" || status=$?
-unset MUA_TAVILY_DISCOVERY
-if MUA_BUFFER_DISCOVERY=$(timeout 5 sprite-env connectors find api.buffer.com 2>/dev/null); then
-    export MUA_BUFFER_DISCOVERY
-    "$binary" dispatch-communications --openrouter "$1" || echo "Communications deferred. Check Buffer and the communications journal." >&2
-else
-    echo "Communications deferred. Buffer discovery unavailable." >&2
+unset MUA_TAVILY_DISCOVERY MUA_BUFFER_DISCOVERY
+
+# Five speeches at most, each capped at 45s. Bound the entire process as well,
+# leaving a margin for startup and shutdown within the five-minute wake interval.
+if uses_sessions && [ -n "$MUA_SPRITE_DISCOVERY" ]; then
+    timeout -k 5 240 "$binary" parliament --openrouter "$1" ||
+        echo "Parliament did not complete (exit $?). Check the sitting record." >&2
+fi
+
+if [ -n "${MUA_BUFFER_CHANNEL_ID:-}" ]; then
+    if MUA_BUFFER_DISCOVERY=$(timeout 5 sprite-env connectors find api.buffer.com 2>/dev/null); then
+        export MUA_BUFFER_DISCOVERY
+        "$binary" dispatch-communications --openrouter "$1" || echo "Communications deferred. Check Buffer and the communications journal." >&2
+    else
+        echo "Communications deferred. Buffer discovery unavailable." >&2
+    fi
 fi
 exit "$status"

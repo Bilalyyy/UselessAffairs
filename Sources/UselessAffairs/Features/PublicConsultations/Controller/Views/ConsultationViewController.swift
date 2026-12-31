@@ -4,7 +4,7 @@ struct ConsultationViewController: RouteCollection, Sendable {
     let reader: any ConsultationReader & LatestBallotReader
     let cases: any ConsultationCaseReader
     let secure: Bool
-    var hasBroadcast: (@Sendable (Int, TimeInterval) async throws -> Bool)?
+    var hasGallery: (@Sendable (Int, TimeInterval) async throws -> Bool)?
 
     func boot(routes: any RoutesBuilder) throws {
         routes.get("consultations", use: page)
@@ -33,13 +33,11 @@ struct ConsultationViewController: RouteCollection, Sendable {
     }
 
     private func parliamentLink(for progress: CaseProgressViewModel, at time: TimeInterval, logger: Logger) async -> String? {
-        guard let hasBroadcast, Sitting.isSession(progress.day) else { return nil }
-        let current = Sitting(at: time)
+        guard let hasGallery, Sitting.isSession(progress.day) else { return nil }
         let path = "/parliament/\(progress.day)"
-        if current.id == progress.day, current.procedure == .ordinary, progress.pending { return path }
         // A missing parliamentary archive must never interrupt an official ballot.
         do {
-            return try await hasBroadcast(progress.day, time) ? path : nil
+            return try await hasGallery(progress.day, time) ? path : nil
         } catch {
             logger.warning("Parliamentary archive unavailable for sitting \(progress.day)")
             return nil

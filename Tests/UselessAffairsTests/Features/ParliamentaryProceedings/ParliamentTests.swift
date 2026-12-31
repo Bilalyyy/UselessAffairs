@@ -29,17 +29,19 @@ struct ParliamentTests {
         try await seedBallot(app)
     }
 
-    private func seedBallot(_ app: Application) async throws {
+    private func seedBallot(_ app: Application, at start: TimeInterval? = nil) async throws {
+        let closes = start ?? hour
+        let day = Sitting(at: closes).id
         try await app.autoMigrate()
         let row = ConsultationRecord()
         row.id = day
         let options = [question, "Must a teaspoon stir?", "Can a clock be early?"]
         row.poll = try Consultation(day: day, options: options.enumerated().map { .init(id: $0, question: $1) },
-                                    now: hour - 300, duration: 300)
+                                    now: closes - 300, duration: 300)
         row.signingKey = Data(repeating: 1, count: 32)
         try await row.create(on: app.db)
         try await ConsultationSchedule.enqueue(row.poll, on: app.db)
-        try await updateBudget(on: app.db, timestamp: hour, .editorialCall(day: day))
+        try await updateBudget(on: app.db, timestamp: closes, .editorialCall(day: day))
     }
 
     private func prepareWithBriefs(_ app: Application) async throws {
@@ -104,6 +106,71 @@ struct ParliamentTests {
             #expect(try await ConsultationSchedule.find(day, on: app.db)?.nextAttempt == hour)
             let file = try #require(try await InvestigationRecord.find(Investigation.id(forConsultation: day), on: app.db))
             #expect(file.progress.preparedDebate?.arguments == positions && file.leaseToken == "PRIVATE-lease")
+        }
+    }
+
+    @Test(arguments: [1, 2, 3])
+    func vacantQuartersHostOneOrdinaryDebateWithoutAVisitor(_ quarter: Int) async throws {
+        let start = hour + Double(quarter) * Sitting.seconds
+        let slot = Sitting(at: start)
+        #expect(slot.procedure != .ordinary)
+        try await withApp(configure: { app in
+            try await configure(app, policy: ConsultationPolicy(schedule: .sessions))
+            try await seedBallot(app, at: start)
+        }) { app in
+            let clerk = FluentParliament(database: app.db, draw: { cast })
+            let firstWake = ConveneParliament(clerk: clerk, writer: Writer(lines: []), now: { start })
+            #expect(try await firstWake.run() == false)
+            #expect(try await clerk.hasGallery(for: slot.id, at: start))
+            #expect(try await !clerk.hasGallery(for: slot.id, at: start + Sitting.seconds))
+            guard case .waiting(let subject) = try await clerk.gallery(for: slot.id, at: start) else {
+                Issue.record("Expected a waiting room before the briefs arrive")
+                return
+            }
+            #expect(subject == question)
+            #expect(try await TreasuryEntryRecord.query(on: app.db).count() == 1)
+
+            try await addEvidence(to: app, at: start, receipts: false)
+            let worker = ConveneParliament(clerk: clerk, writer: Writer(lines: lines), now: { start + 600 })
+            #expect(try await worker.run())
+            #expect(try await worker.run() == false)
+            let saved = try #require(try await clerk.broadcast(for: slot.id))
+            #expect(saved.debate.lines == lines)
+            #expect(try await clerk.hasGallery(for: slot.id, at: start + 900))
+            #expect(try await ResearchBudgetRecord.query(on: app.db).first()?.ledger.modelCallsToday == 6)
+            #expect(try await TreasuryEntryRecord.query(on: app.db).filter(\.$phase == .parliament).count() == 5)
+        }
+    }
+
+    @Test(arguments: [1, 2, 3])
+    func calledHearingsExcludeParliamentEvenWithAStaleBallot(_ quarter: Int) async throws {
+        let start = hour + Double(quarter) * Sitting.seconds
+        let slot = Sitting(at: start)
+        try await withApp(configure: { app in
+            try await configure(app, policy: ConsultationPolicy(schedule: .sessions))
+            try await seedBallot(app, at: start)
+            try await addEvidence(to: app, at: start, receipts: false)
+        }) { app in
+            let hearing = AppointmentRecord()
+            hearing.id = UUID()
+            hearing.publicationID = 1
+            hearing.procedure = slot.procedure
+            hearing.queue = try #require(slot.procedure.queue)
+            hearing.bookedFor = slot.id - 4
+            hearing.calledIn = slot.id
+            try await hearing.create(on: app.db)
+
+            let clerk = FluentParliament(database: app.db)
+            let worker = ConveneParliament(clerk: clerk, writer: Writer(lines: []), now: { start + 300 })
+            #expect(try await worker.run() == false)
+            #expect(try await !clerk.hasGallery(for: slot.id, at: start))
+            guard case .unavailable = try await clerk.gallery(for: slot.id, at: start) else {
+                Issue.record("An occupied seat must have no waiting room")
+                return
+            }
+            #expect(try await ParliamentaryRecord.query(on: app.db).count() == 0)
+            #expect(try await ResearchBudgetRecord.query(on: app.db).first()?.ledger.modelCallsToday == 1)
+            #expect(try await TreasuryEntryRecord.query(on: app.db).count() == 1)
         }
     }
 
@@ -191,6 +258,7 @@ struct ParliamentTests {
             schedule.suspension = .allowance
             try await schedule.update(on: app.db)
             let clerk = FluentParliament(database: app.db)
+            #expect(try await !clerk.hasGallery(for: day, at: hour))
             #expect(try await clerk.reserve(day: day, at: hour) == nil)
             #expect(try await ParliamentaryRecord.query(on: app.db).count() == 0)
             #expect(try await TreasuryEntryRecord.query(on: app.db).count() == 1)
@@ -473,15 +541,17 @@ struct ParliamentTests {
         }
     }
 
-    private func addEvidence(to app: Application, receipts: Bool = true) async throws {
+    private func addEvidence(to app: Application, at start: TimeInterval? = nil, receipts: Bool = true) async throws {
+        let closes = start ?? hour
+        let day = Sitting(at: closes).id
         let file = InvestigationRecord()
         let id = Investigation.id(forConsultation: day)
         file.id = id
         file.snapshot = Investigation(id: id, question: question, source: "PRIVATE-source",
                                       observations: [], method: .question, webEnabled: true, ballotOnly: true)
         file.leaseToken = "PRIVATE-lease"
-        file.leaseUntil = hour + 90
-        let receipt = SearchEvidence(retrievedAt: Date(timeIntervalSince1970: hour), sources: [
+        file.leaseUntil = closes + 90
+        let receipt = SearchEvidence(retrievedAt: Date(timeIntervalSince1970: closes), sources: [
             .init(url: "https://example.org/PRIVATE-url", excerpt: "The queue starts at the counter."),
             .init(url: "https://example.org/PRIVATE-url", excerpt: "PRIVATE-duplicate"),
             .init(url: "http://example.org", excerpt: "PRIVATE-invalid")

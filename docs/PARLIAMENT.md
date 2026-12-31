@@ -26,6 +26,8 @@ Fluent handles storage and transactions. Bound SQLite JSON projections select th
 
 The quarter-hour schedule registers the parliamentary reader and the separate worker command. Neither startup nor a web request initiates generation. The official case can finish even if the House never sits.
 
+The clerk checks the active consultation and the actual assignment on each reservation. Ordinary investigations can fill a vacant appeal, clarification or ex officio slot. A hearing called in that sitting excludes a debate even when its original booking was earlier. Suspended cases and past sittings cannot start new speeches. A completed broadcast remains available after publication.
+
 The worker exits without drawing members or reserving credits until both valid positions exist. A later invocation can then start the debate. The worker protects a full quarter's allocation for official work. Each call shares the time left among the outstanding speeches, with a 45-second ceiling and a minute reserved for the broadcast. If fewer than 15 seconds per speech remain, no further call is reserved.
 
 Each reservation and its parliamentary Treasury entry commit together against the consultation. Each attempt uses one shared deliberation slot. The provider call runs outside the transaction. Only the next unreserved turn can start. A restart between validated speeches resumes with the same cast and dossier. An uncertain or invalid call consumes its reservation and stops that debate permanently. No partial transcript is published. The five-call ceiling has no retries or paid fallback.
@@ -33,7 +35,7 @@ Each reservation and its parliamentary Treasury entry commit together against th
 ## Public gallery
 
 1. Run the database migrations and set `PUBLIC_CONSULTATION_SCHEDULE=sessions` for the HTTP service and the worker. Daily schedules retain their existing routes. The additive table can remain in place across schedule changes.
-2. Invoke `parliament --openrouter <free-model-id>` separately from the official cycle with the existing Sprite discovery mechanism. Allow repeat wakes while the dossier is being prepared. The command does not wait in a loop.
+2. Schedule `Scripts/daily-cycle "$MUA_MODEL"` once every five minutes. With a session schedule and OpenRouter discovery, the launcher runs `parliament --openrouter "$MUA_MODEL"` after the official cycle, even if Buffer is disabled. It sends a termination signal after 240 seconds and allows five more seconds before a forced stop. A parliamentary failure leaves the core exit status intact and allows communications to proceed. The next wake checks the saved dossier again.
 3. The closed consultation card links to `/parliament/<sitting-id>` for the active ordinary sitting and recorded exchanges. While visible, the waiting room checks the minutes every 15 seconds. It stops if the sitting ends without a broadcast. The server releases speeches progressively.
 4. Once the Speaker’s intervention is public, the minutes offer **Watch the debate in 3D**. The same release check protects direct requests to `/parliament/<sitting-id>/gallery`. A visitor can watch the entire performance from the beginning, independently of other visitors. The written record stays available without JavaScript or WebGL.
 
