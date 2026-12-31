@@ -15,6 +15,16 @@ struct ModelUsage: Codable, Equatable, Sendable {
         return Self(tokens: tokens + amount.tokens, microUSD: microUSD + amount.microUSD)
     }
 
+    /// Check the full closing procedure without charging future calls.
+    func canReserve(_ calls: Int, at allowance: Self, within ceiling: Self) -> Bool {
+        var projected = self
+        for _ in 0..<calls {
+            guard let next = try? projected.reserving(allowance, within: ceiling) else { return false }
+            projected = next
+        }
+        return true
+    }
+
     func subtracting(_ amount: Self) throws -> Self {
         guard amount.tokens <= tokens, amount.microUSD <= microUSD else {
             throw InvestigationError.modelBudgetExceeded

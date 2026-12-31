@@ -42,7 +42,7 @@ struct WebFinding: Codable, Equatable, Sendable {
     // Older rulings predate the separate answer to the opposing argument.
     var reply: String? = nil
 
-    // Only newly elected questions need a pair of arguments in the ruling.
+    // Historical rulings carried both arguments inline.
     var thesis: String? = nil
     var antithesis: String? = nil
 
@@ -51,25 +51,13 @@ struct WebFinding: Codable, Equatable, Sendable {
         return Debate(thesis: thesis, antithesis: antithesis)
     }
 
-    func argumentIssue(for investigation: Investigation) -> InvestigationProgress.EvidenceIssue? {
+    func argumentIssue(for investigation: Investigation, prepared: Debate? = nil) -> InvestigationProgress.EvidenceIssue? {
         guard investigation.ballotOnly == true else {
             return thesis == nil && antithesis == nil ? nil : .invalidArguments
         }
-        guard let arguments, let reason, let reply else { return .missingArguments }
-        if arguments.thesis.unicodeScalars.count > Self.argumentLimit { return .thesisTooLong }
-        if arguments.antithesis.unicodeScalars.count > Self.argumentLimit { return .antithesisTooLong }
-        let positions = [arguments.thesis, arguments.antithesis]
-        guard positions.allSatisfy({
-            QuestionAssessment.isPlainText($0, maximumBytes: 4 * Self.argumentLimit)
-                && !$0.contains("://") && !$0.contains("@")
-        }) else { return .invalidArgumentText }
-        // A change in punctuation cannot turn the question into an argument.
-        let texts = positions + [investigation.question, summary, reason, reply]
-        let keys = texts.map { text in
-            text.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: " ")
-        }
-        guard !keys.contains("") else { return .invalidArgumentText }
-        return Set(keys).count == keys.count ? nil : .repeatedArgument
+        if prepared != nil && (thesis != nil || antithesis != nil) { return .invalidArguments }
+        guard let briefs = prepared ?? arguments, let reason, let reply else { return .missingArguments }
+        return briefs.issue(for: investigation.question, additional: [summary, reason, reply])
     }
 
     static func validSummary(_ text: String, forDecree: Bool) -> Bool {
@@ -77,5 +65,24 @@ struct WebFinding: Codable, Equatable, Sendable {
         // A decree can use the full allowance even with multibyte characters.
         return QuestionAssessment.isPlainText(text, maximumBytes: forDecree ? 4 * limit : 480)
             && text.unicodeScalars.count <= limit && !text.contains("://")
+    }
+}
+
+extension Debate {
+    func issue(for question: String, additional: [String] = []) -> InvestigationProgress.EvidenceIssue? {
+        if thesis.unicodeScalars.count > WebFinding.argumentLimit { return .thesisTooLong }
+        if antithesis.unicodeScalars.count > WebFinding.argumentLimit { return .antithesisTooLong }
+        let positions = [thesis, antithesis]
+        guard positions.allSatisfy({
+            QuestionAssessment.isPlainText($0, maximumBytes: 4 * WebFinding.argumentLimit)
+                && !$0.contains("://") && !$0.contains("@")
+        }) else { return .invalidArgumentText }
+        // A change in punctuation cannot turn the question into an argument.
+        let texts = positions + [question] + additional
+        let keys = texts.map { text in
+            text.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: " ")
+        }
+        guard !keys.contains("") else { return .invalidArgumentText }
+        return Set(keys).count == keys.count ? nil : .repeatedArgument
     }
 }

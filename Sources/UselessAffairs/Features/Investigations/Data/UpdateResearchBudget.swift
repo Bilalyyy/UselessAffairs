@@ -6,7 +6,8 @@ import Foundation
 // A quota observation alone never creates a Treasury commitment.
 @discardableResult
 func updateBudget(
-    on db: any Database, timestamp: TimeInterval, _ operation: BudgetOperation, session: Bool = false
+    on db: any Database, timestamp: TimeInterval, _ operation: BudgetOperation, session: Bool = false,
+    closingCalls: Int = 1
 ) async throws -> Int {
     let period = BudgetPeriod(Date(timeIntervalSince1970: timestamp))
     let existing = try await ResearchBudgetRecord.find(period.month, on: db)
@@ -18,9 +19,8 @@ func updateBudget(
     record.id = period.month
     record.ledger = budget
     try await record.save(on: db)
-    guard session else { return budget.remaining(period) }
-    // A search needs both a planning call and a later ruling. Let a debate
-    // spend its last released call on the ruling itself.
-    guard budget.availableCalls(in: period) >= 2 else { return 0 }
-    return budget.availableSearches(in: period)
+    // Keep enough calls to close the case after planning a search.
+    let calls = session ? budget.availableCalls(in: period) : ResearchBudget.dailyModelCalls - budget.modelCallsToday
+    guard calls > closingCalls else { return 0 }
+    return session ? budget.availableSearches(in: period) : budget.remaining(period)
 }

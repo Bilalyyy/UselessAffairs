@@ -79,19 +79,24 @@ struct DailyCycleTests {
     private struct Planner: InvestigationPlanner {
         let maximumUsagePerCall = ModelUsage(tokens: 16_384, microUSD: 0)
         var failAfterSearch = false
-        var allowNoSearch = false
 
         func nextAction(for plan: InvestigationPlan, budget: InvestigationBudget) async throws -> PlannerDecision {
             let usage = ModelUsage(tokens: 100, microUSD: 0)
-            #expect(plan.isDebate && plan.debate == nil)
+            #expect(plan.isDebate)
+            if plan.choices.contains(.prepareDebate) {
+                if failAfterSearch { throw ConnectorError.transportFailure }
+                return PlannerDecision(arguments: Debate(
+                    thesis: "Timekeeping deserves compensation.", antithesis: "Rest would compromise punctuality."
+                ), usage: usage)
+            }
+            #expect((plan.debate != nil) == (plan.choices == [.citeSources]))
             #expect(plan.facts["screeningSourceCount"] == 0)
-            if allowNoSearch, plan.sources.isEmpty, plan.choices == [.citeSources] {
+            if plan.sources.isEmpty, plan.choices == [.citeSources] {
                 #expect(budget.searchCredits == 0)
                 return PlannerDecision(finding: WebFinding(
                     summary: "The extra hour is refused.", citations: [],
                     reason: "Time cannot be put on the payroll.", position: .antithesis,
-                    reply: "The clock may rest between ticks.",
-                    thesis: "Timekeeping deserves compensation.", antithesis: "Rest would compromise punctuality."
+                    reply: "The clock may rest between ticks."
                 ), usage: usage)
             }
             if plan.sources.isEmpty {
@@ -100,13 +105,11 @@ struct DailyCycleTests {
                 #expect(budget.remainingToolCalls == 25)
                 return PlannerDecision(query: "clock drift", usage: usage)
             }
-            if failAfterSearch { throw ConnectorError.transportFailure }
             #expect(plan.queries == ["clock drift"])
             return PlannerDecision(finding: WebFinding(
                 summary: "No further hour is granted.", citations: [1],
                 reason: "Punctuality prevails over compensation.", position: .antithesis,
-                reply: "The clock may claim its overtime in seconds.",
-                thesis: "Timekeeping deserves compensation.", antithesis: "Rest would compromise punctuality."
+                reply: "The clock may claim its overtime in seconds."
             ), usage: usage)
         }
     }
@@ -128,7 +131,7 @@ struct DailyCycleTests {
         let queue = FluentWinningCaseQueue(database: app.db, noticeTarget: noticeTarget, now: clock)
         let cases = FluentInvestigationStore(database: app.db, now: clock)
         let worker = RunDueInvestigation(queue: queue, diagnostics: diagnostics) { item in
-            let planner = Planner(failAfterSearch: failAfterSearch, allowNoSearch: schedule == .sessions)
+            let planner = Planner(failAfterSearch: failAfterSearch)
             let limits = try item.limits(modelAllowance: OpenRouterPlanner.researchAllowance,
                                         perCall: planner.maximumUsagePerCall)
             return RunInvestigation(planner: planner, store: cases, limits: limits, webSearch: Search())
@@ -158,15 +161,21 @@ struct DailyCycleTests {
         var invalid = false
 
         func nextAction(for plan: InvestigationPlan, budget: InvestigationBudget) async throws -> PlannerDecision {
+            if plan.choices == [.prepareDebate] {
+                #expect(invalid)
+                return PlannerDecision(arguments: Debate(
+                    thesis: String(repeating: "T", count: 300), antithesis: "Clocks already take two breaks a day."
+                ), usage: .zero)
+            }
             #expect(plan.choices == [.citeSources])
+            #expect(plan.debate != nil)
             #expect(plan.facts["remainingSearches"] == 0)
             #expect(budget.remainingToolCalls == 0)
             #expect(plan.queries == [RepeatingPlanner.firstQuery])
             return PlannerDecision(finding: .init(
                 summary: String(repeating: "時", count: 640), citations: [1],
                 reason: String(repeating: "é", count: invalid ? 1001 : 1000),
-                position: .antithesis, reply: String(repeating: "R", count: 641),
-                thesis: String(repeating: "T", count: 300), antithesis: "Clocks already take two breaks a day."
+                position: .antithesis, reply: String(repeating: "R", count: 641)
             ), usage: .zero)
         }
     }
@@ -193,6 +202,7 @@ struct DailyCycleTests {
             #expect(try await PublishedDecreeRecord.query(on: app.db).count() == 0)
             try await InvestigationIncidentRecord.query(on: app.db).delete()
 
+            let saved = try #require(try await InvestigationRecord.query(on: app.db).first()?.progress.preparedDebate)
             let retry = FluentWinningCaseQueue(database: app.db, now: { close + 300 })
             let finish = RunDueInvestigation(queue: retry) { item in
                 #expect(item.finalReviewOnly)
@@ -203,7 +213,9 @@ struct DailyCycleTests {
                 )
             }
             let report = try #require(try await finish())
-            #expect(report.previousStepCount == 3)
+            #expect(report.previousStepCount == 4)
+            #expect(report.progress.preparedDebate == saved)
+            #expect(report.progress.actions.suffix(2) == [.prepareDebate, .citeSources])
             let ledger = try #require(try await ResearchBudgetRecord.query(on: app.db).first())
             #expect(ledger.ledger.searchesToday == 1)
             let decree = try #require(try await PublishedDecreeRecord.query(on: app.db).first())
@@ -225,9 +237,16 @@ struct DailyCycleTests {
                 #expect(plan.choices == [.searchWeb])
                 return PlannerDecision(query: "municipal clock mechanism", usage: maximumUsagePerCall)
             case 1:
-                #expect(plan.choices == [.citeSources, .searchWeb])
+                #expect(plan.choices == [.prepareDebate, .searchWeb])
                 return PlannerDecision(query: "public timekeeping standards", usage: maximumUsagePerCall)
             default:
+                if plan.choices == [.prepareDebate] {
+                    #expect(budget.remainingSteps == 2 && budget.remainingToolCalls == 0)
+                    return PlannerDecision(arguments: Debate(
+                        thesis: "A clock on continuous duty earns an extra hour.",
+                        antithesis: "Continuous duty is the function of a clock and earns no overtime."
+                    ), usage: maximumUsagePerCall)
+                }
                 #expect(plan.choices == [.citeSources])
                 #expect(!plan.allowsAbstention)
                 #expect(plan.facts["remainingSearches"] == 0)
@@ -236,9 +255,7 @@ struct DailyCycleTests {
                 return PlannerDecision(finding: .init(
                     summary: "The extra hour is refused.", citations: [1],
                     reason: "The clock measures the shift but performs no overtime.", position: .antithesis,
-                    reply: "The hands may instead take turns resting at noon.",
-                    thesis: "A clock on continuous duty earns an extra hour.",
-                    antithesis: "Continuous duty is the function of a clock and earns no overtime."
+                    reply: "The hands may instead take turns resting at noon."
                 ), usage: maximumUsagePerCall)
             }
         }
@@ -277,7 +294,7 @@ struct DailyCycleTests {
             #expect(report.progress.isComplete)
             let ledger = try #require(try await ResearchBudgetRecord.query(on: app.db).first()?.ledger)
             #expect(ledger.searchesToday - before.searchesToday == 2)
-            #expect(ledger.modelCallsToday - before.modelCallsToday == 3)
+            #expect(ledger.modelCallsToday - before.modelCallsToday == 4)
             #expect(try await InvestigationIncidentRecord.query(on: app.db).count() == 0)
             let decree = try #require(try await PublishedDecreeRecord.query(on: app.db).first()?.content)
             #expect(decree.sources == ["https://example.org/mechanism"])
@@ -321,34 +338,34 @@ struct DailyCycleTests {
             #expect(try await ConsultationSchedule.query(on: app.db).count() == 1)
             let ledger = try #require(try await ResearchBudgetRecord.query(on: app.db).first())
             #expect(ledger.ledger.searchesToday == 1)
-            #expect(ledger.ledger.modelCallsToday == 2)
+            #expect(ledger.ledger.modelCallsToday == 3)
 
             // The second edition owes only the opening fee for its stock ballot.
             let treasury = FluentTreasury(database: app.db)
             let journal = try await treasury.journal(for: "consultation-\(day)")
-            #expect(journal.reservations.map(\.number) == Array(1...5))
+            #expect(journal.reservations.map(\.number) == Array(1...6))
             let spending = CaseExpenditure(journal)
             #expect(spending.selection == 2_000)
-            #expect(spending.investigation == 4_500)
+            #expect(spending.investigation == 5_500)
             #expect(spending.consultation == 510)
             #expect(spending.publication == 250)
-            #expect(spending.total == 7_260)
+            #expect(spending.total == 8_260)
             #expect(journal.charges.map(\.service) == [.opening, .counting, .publication])
             #expect(journal.reservations.filter { $0.resource == .search }.count == 1)
-            #expect(journal.reservations.filter { $0.resource == .deliberation }.count == 4)
+            #expect(journal.reservations.filter { $0.resource == .deliberation }.count == 5)
             let next = try await treasury.journal(for: "consultation-\(day + 1)")
             #expect(CaseExpenditure(next).total == 500)
             let publicationID = try decree.requireID()
             let register = try await app.testing().sendRequest(.GET, "/decrees")
             #expect(register.body.string.contains("class=\"register-card\" href=\"/decrees/\(publicationID)\""))
-            #expect(register.body.string.contains("Opposition upheld · M$ 7,260"))
+            #expect(register.body.string.contains("Opposition upheld · M$ 8,260"))
             #expect(!register.body.string.contains("Statement of reasons"))
             try await app.testing().test(.GET, "/decrees/\(publicationID)", afterResponse: { response async in
                 let html = response.body.string
                 #expect(response.status == .ok)
                 #expect(html.contains("Preliminary assessment · M$ 2,000"))
-                #expect(html.contains("Investigation · M$ 4,500"))
-                #expect(html.contains("Total recorded · M$ 7,260"))
+                #expect(html.contains("Investigation · M$ 5,500"))
+                #expect(html.contains("Total recorded · M$ 8,260"))
                 #expect(!html.contains("consultation-\(day)"))
             })
             // The Ministry page must follow the issued decree, not tomorrow's open ballot.
@@ -364,10 +381,10 @@ struct DailyCycleTests {
             #expect(html.contains("href=\"/decrees/\(publicationID)\""))
             #expect(html.contains("href=\"/consultations/\(day)\""))
             #expect(html.contains(choice.question))
-            #expect(html.contains("Total expenditure</dt><dd>M$ 7,260</dd>"))
+            #expect(html.contains("Total expenditure</dt><dd>M$ 8,260</dd>"))
             #expect(html.contains("Sources cited</dt><dd>1"))
             #expect(html.contains("Ballots accepted</dt><dd>1"))
-            #expect(html.contains("Ministerial deliberations</dt><dd>M$ 4,000</dd>"))
+            #expect(html.contains("Ministerial deliberations</dt><dd>M$ 5,000</dd>"))
             #expect(html.contains("Research expenditure</dt><dd>M$ 2,500</dd>"))
             #expect(html.contains("Includes M$ 510 in electoral expenses and M$ 250 in publication costs."))
             #expect(!html.contains("Deliberations reserved"))
@@ -611,7 +628,7 @@ struct DailyCycleTests {
             let retry = try await cycle(app, at: start + 300)(policy: policy)
             #expect(retry.investigation?.previousStepCount == 3)
             let journal = try await FluentTreasury(database: app.db).journal(for: "consultation-\(day)")
-            #expect(CaseExpenditure(journal).investigation == 5_500)
+            #expect(CaseExpenditure(journal).investigation == 6_500)
             #expect(journal.reservations.filter { $0.resource == .search }.count == 1)
             #expect(try await PublishedDecreeRecord.query(on: app.db).count() == 1)
             #expect(try await ResearchBudgetRecord.query(on: app.db).first()?.ledger.searchesToday == 1)
@@ -666,6 +683,10 @@ struct DailyCycleTests {
             let publication = try #require(try await PublishedDecreeRecord.query(on: app.db).first())
             #expect(publication.content?.day == day)
             #expect(publication.content?.outcome == .ruling)
+            #expect(publication.content?.sources.isEmpty == true)
+            let remaining = try #require(try await ResearchBudgetRecord.query(on: app.db).first()?.ledger)
+            #expect(remaining.modelCallsToday == ResearchBudget.dailyModelCalls)
+            #expect(remaining.searchesToday == 0)
             #expect(try await TopicRecord.query(on: app.db).count() == 2)
             #expect(try await ConsultationSchedule.query(on: app.db).count() == 1)
         }
@@ -1143,7 +1164,7 @@ extension DailyCycleTests {
             let budget = try #require(try await ResearchBudgetRecord.find(202704, on: app.db)?.ledger)
             // Eight admissible proposals per draw cover eight ballots in three draws.
             let draws = 96 * TopicEdition.ballotSize / TopicEdition.batchSize
-            #expect(budget.modelCallsToday == draws * 2 + 96 + 30)
+            #expect(budget.modelCallsToday == draws * 2 + 96 * 2 + 30)
             #expect(budget.searchesToday == 30)
             #expect(try await PublishedDecreeRecord.query(on: app.db).count() == 96)
             #expect(try await ConsultationSchedule.query(on: app.db).count() == 1)

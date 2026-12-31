@@ -3,6 +3,7 @@ struct PlannerDecision: Sendable {
     let usage: ModelUsage
     let assessment: QuestionAssessment?
     private(set) var query: String?
+    private(set) var arguments: Debate?
     private(set) var finding: WebFinding?
 
     private(set) var withholdingReason: String?
@@ -15,6 +16,11 @@ struct PlannerDecision: Sendable {
     init(query: String, usage: ModelUsage) {
         self.init(.searchWeb, usage: usage)
         self.query = query
+    }
+
+    init(arguments: Debate, usage: ModelUsage) {
+        self.init(.prepareDebate, usage: usage)
+        self.arguments = arguments
     }
 
     init(finding: WebFinding, usage: ModelUsage) {

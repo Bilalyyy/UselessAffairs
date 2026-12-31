@@ -1,7 +1,7 @@
 extension InvestigationReport {
     var findings: [String] {
         var lines: [String] = []
-        if let debate = investigation.debate {
+        if let debate = investigation.debate ?? progress.preparedDebate?.arguments {
             lines.append("Thesis: \(debate.thesis)")
             lines.append("Antithesis: \(debate.antithesis)")
         }
@@ -21,6 +21,7 @@ extension InvestigationReport {
                 } else {
                     lines.append("Search outcome unknown. The request was not repeated.")
                 }
+            case .debated: break
             case .cited(let finding):
                 if let debate = finding.arguments {
                     lines.append("Thesis: \(debate.thesis)")

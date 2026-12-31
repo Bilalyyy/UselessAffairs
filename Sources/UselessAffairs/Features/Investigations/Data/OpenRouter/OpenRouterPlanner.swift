@@ -7,7 +7,7 @@ struct OpenRouterPlanner: InvestigationPlanner {
     let model: String
 
     // Standard cases allow four full reservations. Web cases also need
-    // enough context for all source IDs and one decision after the last search.
+    // enough context for all source IDs and the closing procedure after the last search.
     static let caseAllowance = ModelUsage(tokens: 16_384, microUSD: 0)
     private static let researchTokens: UInt64 = 16_384
     static let researchAllowance = ModelUsage(
@@ -70,19 +70,20 @@ struct OpenRouterPlanner: InvestigationPlanner {
         Remaining tokens: \(budget.remainingModelUsage.tokens). Available micro-USD: \(budget.remainingModelUsage.microUSD).
         """
         var input: [String: Any] = ["question": plan.question, "facts": plan.facts]
-        if let debate = plan.debate {
-            input["positions"] = ["thesis": debate.thesis, "antithesis": debate.antithesis]
+        if let debate = plan.debate, plan.choices.contains(.citeSources) {
+            input["positions"] = debate.positions
         }
         if plan.isDebate, plan.choices.contains(.citeSources) {
-            instruction += "\nIn reply, answer the strongest objection."
-            instruction += " Aim for at most \(WebFinding.reasonTarget) characters each for reason and reply."
+            instruction += "\nAim for at most \(WebFinding.reasonTarget) characters each for reason and reply."
         }
         if plan.choices.contains(.searchWeb) {
             if !plan.queries.isEmpty {
                 input["priorQueries"] = plan.queries
                 instruction += "\nDo not rephrase priorQueries."
             }
-            if plan.choices.contains(.citeSources) {
+            if plan.choices.contains(.prepareDebate) {
+                instruction += "\nSubmit the briefs now unless another search could change the arguments."
+            } else if plan.choices.contains(.citeSources) {
                 instruction += "\nDecide now unless a different line of inquiry could reverse the ruling."
             }
         }
@@ -137,6 +138,14 @@ struct OpenRouterPlanner: InvestigationPlanner {
         if action != .assessQuestion {
             var fields: [String: Any] = [:]
             if action == .searchWeb { fields["query"] = ["type": "string", "maxLength": 160] as [String: Any] }
+            if action == .prepareDebate {
+                func argument(_ description: String) -> [String: Any] {
+                    ["type": "string", "minLength": 1, "maxLength": WebFinding.argumentLimit,
+                     "description": description]
+                }
+                fields["thesis"] = argument("Defend the proposal or one direct answer to the question.")
+                fields["antithesis"] = argument("Defend the opposite outcome on the same facts.")
+            }
             if action == .citeSources || (action == .withhold && plan.usesWebResearch) {
                 let paragraph = ["type": "string", "maxLength": WebFinding.reasonLimit, "minLength": 1] as [String: Any]
                 fields["reason"] = paragraph
@@ -144,17 +153,10 @@ struct OpenRouterPlanner: InvestigationPlanner {
             }
             if action == .citeSources {
                 if plan.isDebate {
-                    if plan.debate == nil {
-                        func argument(_ description: String) -> [String: Any] {
-                            ["type": "string", "minLength": 1, "maxLength": WebFinding.argumentLimit,
-                             "description": description]
-                        }
-                        fields["thesis"] = argument("Defend the proposal or one direct answer to the original question. Say why.")
-                        fields["antithesis"] = argument(
-                            "Challenge that reason and defend the opposite outcome for the same case."
-                        )
-                    }
-                    fields["position"] = ["type": "string", "enum": plan.positions.map(\.rawValue)] as [String: Any]
+                    fields["position"] = [
+                        "type": "string", "enum": plan.positions.map(\.rawValue),
+                        "description": "Private choice. Never repeat its label in summary, reason or reply."
+                    ] as [String: Any]
                 }
                 let limit = WebFinding.summaryLimit(forDecree: plan.isDebate)
                 fields["summary"] = ["type": "string", "maxLength": limit, "minLength": 1] as [String: Any]

@@ -89,6 +89,35 @@ struct InvestigationBudgetTests {
         try await app.autoMigrate()
     }
 
+    @Test func aBallotNeedsCapacityForBothBriefsAndRulingBeforeAnyDebit() async throws {
+        try await withApp(configure: prepare) { app in
+            var seed = try QuestionSnapshot.make(question: "May clocks retire?", observations: [])
+            seed.webEnabled = true
+            seed.ballotOnly = true
+            let store = FluentInvestigationStore(database: app.db)
+            let session = try await store.acquire(seed)
+            let assessment = QuestionAssessment(
+                verdict: .admit, reason: "Filed.", tools: [.searchWeb], evidenceGap: .unsearched
+            )
+            let progress = InvestigationProgress(steps: [.assessed(assessment, hasObservations: false)])
+            try await store.save(progress, in: session)
+            try await store.release(session)
+
+            let planner = Probe(allowance: .init(tokens: 100, microUSD: 0))
+            let run = RunInvestigation(
+                planner: planner, store: store,
+                limits: .init(maximumModelUsage: .init(tokens: 199, microUSD: 0))
+            )
+            await #expect(throws: InvestigationError.caseBudgetExceeded) { try await run(seed) }
+            #expect(await planner.budgets.isEmpty)
+            #expect(try await ResearchBudgetRecord.query(on: app.db).count() == 0)
+            let saved = try await store.acquire(seed)
+            #expect(saved.modelUsage == .zero)
+            #expect(saved.progress == progress)
+            try await store.release(saved)
+        }
+    }
+
     @Test func finishesWithUnusedCapacityAndRefreshesBudget() async throws {
         try await withApp(configure: prepare) { app in
             let planner = Probe(

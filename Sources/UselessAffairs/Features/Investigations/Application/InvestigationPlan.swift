@@ -1,12 +1,12 @@
 /// Operator rows stay local. Web research also supplies bounded public excerpts.
 struct InvestigationPlan: Sendable {
     let question: String
-    let debate: Debate?
+    let debate: BlindDebate?
     let isDebate: Bool
     let guidance: String
     let allowsAbstention: Bool
-    var positions: [Debate.Position] {
-        Debate.Position.allCases.filter { $0 != .open || allowsAbstention }
+    var positions: [BlindDebate.Choice] {
+        BlindDebate.Choice.allCases.filter { $0 != .open || allowsAbstention }
     }
     private(set) var facts: [String: Int]
     let webEnabled: Bool
@@ -32,7 +32,7 @@ struct InvestigationPlan: Sendable {
     ) {
         let mission = investigation.mission(for: progress)
         question = investigation.question
-        debate = investigation.debate
+        debate = progress.preparedDebate ?? investigation.debate.map { BlindDebate(arguments: $0) }
         isDebate = investigation.isDebate
         webEnabled = investigation.webEnabled == true
         usesWebResearch = progress.assessment?.usesWeb == true
@@ -40,7 +40,9 @@ struct InvestigationPlan: Sendable {
         queries = progress.priorQueries
         var summary = mission.facts(in: progress)
         summary["observations"] = investigation.observations.count
-        let searches = min(budget.searchCredits, budget.remainingToolCalls, max(0, (budget.remainingSteps - 1) / 2))
+        let closingSteps = investigation.webMission(after: progress).closingCalls
+        let searchSteps = max(0, budget.remainingSteps - closingSteps)
+        let searches = min(budget.searchCredits, budget.remainingToolCalls, searchSteps / 2)
         if let remaining = summary["remainingSearches"] {
             summary["remainingSearches"] = min(remaining, searches)
         }
@@ -54,7 +56,7 @@ struct InvestigationPlan: Sendable {
         let verdicts = affordable.filter { !$0.usesTool }
         choices = budget.remainingSteps == 1 && !verdicts.isEmpty ? verdicts : affordable
         allowsAbstention = abstentionAvailable && isDebate && choices == [.citeSources]
-            && sources.count > progress.screeningSourceCount
+            && progress.preparedDebate?.allowsAbstention != false && sources.count > progress.screeningSourceCount
         if choices == [.searchWeb] {
             guidance = "Check the factual premise of the question with a neutral search."
         } else if allowsAbstention {

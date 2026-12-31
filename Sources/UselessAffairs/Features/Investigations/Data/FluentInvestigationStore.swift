@@ -55,7 +55,8 @@ struct FluentInvestigationStore: InvestigationStore {
             _ = try await ownedRecord(session, on: db)
             return try await updateBudget(
                 on: db, timestamp: now(), .reconcile(quota),
-                session: Investigation.sessionID(session.investigation.id) != nil
+                session: Investigation.sessionID(session.investigation.id) != nil,
+                closingCalls: session.investigation.webMission(after: session.progress).closingCalls
             )
         }
     }

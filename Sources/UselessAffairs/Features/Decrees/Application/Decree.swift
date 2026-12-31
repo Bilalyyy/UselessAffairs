@@ -22,7 +22,9 @@ struct Decree: Codable, Equatable, Sendable {
         var journal = item.initial
         for step in progress.steps.dropFirst(journal.steps.count) {
             let next = InvestigationProgress(steps: journal.steps + [step])
-            guard journal.canAdvance(to: next, for: item.seed) else { throw InvestigationError.invalidCheckpoint }
+            guard journal.canAdvance(to: next, for: item.seed, mode: .replay) else {
+                throw InvestigationError.invalidCheckpoint
+            }
             journal = next
         }
 
@@ -33,7 +35,7 @@ struct Decree: Codable, Equatable, Sendable {
         switch journal.steps.last {
         case .cited(let finding):
             guard let reason = finding.reason else { throw InvestigationError.invalidCheckpoint }
-            debate = item.seed.debate ?? finding.arguments
+            debate = item.seed.debate ?? journal.preparedDebate?.arguments ?? finding.arguments
             outcome = .ruling
             position = finding.position
             decision = finding.summary

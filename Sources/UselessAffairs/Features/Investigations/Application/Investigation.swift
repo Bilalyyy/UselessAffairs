@@ -73,7 +73,7 @@ struct Ranking: Codable, Equatable, Sendable {
 }
 
 enum InvestigationAction: String, Codable, Sendable {
-    case searchWeb, recordSearch, citeSources
+    case searchWeb, recordSearch, prepareDebate, citeSources
     case assessQuestion
     case tallyCategories
     case inspectNames
@@ -85,7 +85,7 @@ enum InvestigationAction: String, Codable, Sendable {
     var usesTool: Bool {
         switch self {
         case .searchWeb, .tallyCategories, .inspectNames, .countHyphens, .compareHyphens: true
-        case .recordSearch, .citeSources, .assessQuestion, .conclude, .withhold: false
+        case .recordSearch, .prepareDebate, .citeSources, .assessQuestion, .conclude, .withhold: false
         }
     }
 }

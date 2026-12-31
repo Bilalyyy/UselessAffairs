@@ -5,9 +5,15 @@ enum InvestigationMethod: String, Codable, Sendable {
 }
 
 extension Investigation {
+    /// Earlier ballots already carry briefs. New ones acquire them during the investigation.
+    func webMission(after progress: InvestigationProgress) -> WebResearchMission {
+        guard isDebate else { return .factual }
+        return debate == nil && progress.preparedDebate == nil ? .briefing : .deliberation
+    }
+
     func mission(for progress: InvestigationProgress) -> any InvestigationMission {
         guard method == .question, let assessment = progress.assessment else { return mission }
-        if assessment.usesWeb { return WebResearchMission(requiresInquiry: isDebate) }
+        if assessment.usesWeb { return webMission(after: progress) }
         switch assessment.method {
         case .frequency: return FrequencyMission()
         case .hyphens: return HyphenMission(review: assessment.requiresReview)
@@ -53,8 +59,9 @@ extension InvestigationMission {
 extension InvestigationAction {
     func description(for plan: InvestigationPlan) -> String {
         switch self {
+        case .prepareDebate: "Submit two opposing briefs for independent consideration."
         case .citeSources where plan.isDebate:
-            "Issue the decree. Reserve any alternative solution for the order."
+            "Issue the decree implementing the selected position."
         case .searchWeb: "Seek public background with a new query. No URLs or private data."
         case .citeSources: "State a decision with reasons and supporting source IDs."
         case .recordSearch: "Record the gateway response."

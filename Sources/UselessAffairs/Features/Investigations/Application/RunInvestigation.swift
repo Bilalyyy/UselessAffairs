@@ -103,29 +103,31 @@ struct RunInvestigation: Sendable {
         }
         guard limits.maximumPlannerDuration > .zero else { throw InvestigationError.plannerTimedOut }
 
+        let closingSteps = session.investigation.webMission(after: progress).closingCalls
+        let remainingSteps = limits.maximumSteps - progress.actions.count
+        guard remainingSteps >= closingSteps else { throw InvestigationError.stepLimitReached }
         let current = index == 0 ? planner : fallbackPlanners[index - 1]
         let allowance = current.maximumUsagePerCall
         let nextStep = progress.steps.count + 1
         let reserved = try await diagnostics.observe(.reservation, step: nextStep) {
-            do {
-                return try spent.reserving(allowance, within: limits.maximumModelUsage)
-            } catch InvestigationError.modelBudgetExceeded {
+            let ceiling = limits.maximumModelUsage
+            guard spent.canReserve(closingSteps, at: allowance, within: ceiling) else {
                 // A larger fallback may be unaffordable while the primary still fits on resume.
-                if index > 0, (try? spent.reserving(planner.maximumUsagePerCall, within: limits.maximumModelUsage)) != nil {
+                if index > 0, spent.canReserve(closingSteps, at: planner.maximumUsagePerCall, within: ceiling) {
                     throw InvestigationError.modelBudgetExceeded
                 }
                 throw InvestigationError.caseBudgetExceeded
             }
+            return try spent.reserving(allowance, within: ceiling)
         }
         // Failed attempts can leave less capacity than the step count suggests.
-        // Keep one full model call for evaluating any newly purchased evidence.
-        let canReview = (try? reserved.reserving(allowance, within: limits.maximumModelUsage)) != nil
+        let canReview = reserved.canReserve(closingSteps, at: allowance, within: limits.maximumModelUsage)
         // Decide from committed receipts before even asking Tavily for quota.
         let converged = session.investigation.shouldCloseResearch(after: progress)
-        let finalReviewOnly = forcedReview || converged
+        let finalReviewOnly = forcedReview || converged || progress.preparedDebate != nil
         var searchCredits = 0
         if !finalReviewOnly, canReview, progress.assessment?.usesWeb == true, eligible.contains(.searchWeb),
-           remainingTools > 0, limits.maximumSteps - progress.actions.count >= 3 {
+           remainingTools > 0, remainingSteps >= 2 + closingSteps {
             searchCredits = try await diagnostics.observe(.quota, step: nextStep) {
                 guard let webSearch else { throw InvestigationError.invalidPlan }
                 let quota = try await webSearch.quota(timeout: ContinuousClock.now.duration(to: watchdog.deadline))
@@ -142,6 +144,7 @@ struct RunInvestigation: Sendable {
         // line of inquiry alone must lead to a ruling.
         var abstentionAvailable = false
         if !converged, searchCredits == 0, session.investigation.isDebate,
+           progress.preparedDebate?.allowsAbstention != false,
            progress.sources.count > progress.screeningSourceCount {
             abstentionAvailable = try await store.mayAbstain(in: session)
         }
@@ -158,7 +161,7 @@ struct RunInvestigation: Sendable {
         let budget = InvestigationBudget(
             limits: limits,
             remainingExecutionDuration: ContinuousClock.now.duration(to: watchdog.deadline),
-            remainingSteps: finalReviewOnly ? 1 : limits.maximumSteps - progress.actions.count,
+            remainingSteps: finalReviewOnly ? closingSteps : remainingSteps,
             remainingToolCalls: finalReviewOnly ? 0 : remainingTools,
             remainingModelUsage: try limits.maximumModelUsage.subtracting(spent),
             searchCredits: searchCredits
@@ -166,7 +169,7 @@ struct RunInvestigation: Sendable {
         guard budget.remainingExecutionDuration > .zero else { throw InvestigationError.executionTimedOut }
         let plan = InvestigationPlan(session.investigation, progress: progress, budget: budget,
                                      abstentionAvailable: abstentionAvailable)
-        let canIssueDecree = plan.isDebate && plan.choices.contains(.citeSources)
+        let canCloseResearch = plan.isDebate && plan.choices.contains { !$0.usesTool }
         let unused: ModelUsage
         let step: InvestigationStep
         let finalReview = plan.usesWebResearch && !plan.choices.contains(.searchWeb)
@@ -178,12 +181,15 @@ struct RunInvestigation: Sendable {
             incident.stage = .validation
             incident.action = decision.action
             unused = try allowance.subtracting(decision.usage)
-            step = try validate(decision, for: session, progress: progress, plan: plan, budget: budget)
+            step = try validate(
+                decision, for: session, progress: progress, plan: plan, budget: budget,
+                abstentionAvailable: abstentionAvailable
+            )
             if let issue = progress.evidenceIssue(for: step, investigation: session.investigation) {
                 incident.evidenceIssue = issue
                 throw InvestigationError.invalidPlan
             }
-            if case .requested(let query) = step, canIssueDecree, progress.repeatsResearch(query) {
+            if case .requested(let query) = step, canCloseResearch, progress.repeatsResearch(query) {
                 incident.evidenceIssue = .repeatedQuery
                 throw InvestigationError.invalidPlan
             }
@@ -193,7 +199,7 @@ struct RunInvestigation: Sendable {
             // A fallback may fail on a different rule. Persist the search block
             // before handing over, and give the next reader only a decision.
             let duplicate = incident.evidenceIssue == .repeatedQuery
-            if duplicate, case .received = progress.steps.last, canIssueDecree || !incident.switchingModel {
+            if duplicate, case .received = progress.steps.last, canCloseResearch || !incident.switchingModel {
                 try await diagnostics.observe(.checkpoint, step: nextStep) {
                     try await store.markBlockedSearch(step: nextStep, in: session)
                 }
@@ -204,7 +210,7 @@ struct RunInvestigation: Sendable {
             try watchdog.checkDeadline()
             return try await advance(
                 from: progress, spent: reserved, watchdog: watchdog, index: index + 1,
-                finalReviewOnly: finalReviewOnly || (duplicate && canIssueDecree)
+                finalReviewOnly: finalReviewOnly || (duplicate && canCloseResearch)
             )
         }
         let charged = try reserved.subtracting(unused)
@@ -219,7 +225,8 @@ struct RunInvestigation: Sendable {
 
     private func validate(
         _ decision: PlannerDecision, for session: InvestigationSession,
-        progress: InvestigationProgress, plan: InvestigationPlan, budget: InvestigationBudget
+        progress: InvestigationProgress, plan: InvestigationPlan, budget: InvestigationBudget,
+        abstentionAvailable: Bool
     ) throws -> InvestigationStep {
         guard plan.choices.contains(decision.action) else {
             throw InvestigationError.invalidAction(decision.action)
@@ -229,6 +236,9 @@ struct RunInvestigation: Sendable {
         if decision.action == .searchWeb {
             guard let query = decision.query, webSearch != nil else { throw InvestigationError.invalidPlan }
             step = .requested(query)
+        } else if decision.action == .prepareDebate {
+            guard let briefs = decision.arguments else { throw InvestigationError.invalidPlan }
+            step = .debated(BlindDebate(arguments: briefs, allowsAbstention: abstentionAvailable))
         } else if decision.action == .citeSources {
             guard let finding = decision.finding, finding.position != .open || plan.allowsAbstention else {
                 throw InvestigationError.invalidPlan

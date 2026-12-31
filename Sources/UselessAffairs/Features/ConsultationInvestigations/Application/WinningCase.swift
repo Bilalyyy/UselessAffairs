@@ -73,6 +73,10 @@ struct WinningCase: Sendable {
     /// A completed search, even an empty one, allows a debate to proceed to decree.
     /// Factual cases still need fresh evidence before duplicate recovery closes research.
     mutating func prepareForResume(at progress: InvestigationProgress, blockedSearch: Bool) {
+        if progress.preparedDebate != nil {
+            finalReviewOnly = true
+            return
+        }
         guard blockedSearch || seed.shouldCloseResearch(after: progress) else { return }
         guard case .received = progress.steps.last,
               seed.isDebate || progress.sources.count > initial.sources.count else { return }
@@ -89,7 +93,7 @@ struct WinningCase: Sendable {
         for _ in 0..<selectionAttempts { remaining = try remaining.subtracting(perCall) }
         let imported = initial.actions.count { $0.usesTool }
         return InvestigationLimits(
-            maximumSteps: initial.steps.count + 2 * researchLimit + 1,
+            maximumSteps: initial.steps.count + 2 * researchLimit + seed.webMission(after: initial).closingCalls,
             maximumToolCalls: imported + researchLimit,
             maximumModelUsage: remaining
         )

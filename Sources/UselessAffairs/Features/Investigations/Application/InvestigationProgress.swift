@@ -3,6 +3,7 @@
 enum InvestigationStep: Codable, Equatable, Sendable {
     case requested(String)
     case received(SearchEvidence?)
+    case debated(BlindDebate)
     case cited(WebFinding)
     case assessed(QuestionAssessment, hasObservations: Bool)
     case tallied(Ranking)
@@ -17,6 +18,7 @@ enum InvestigationStep: Codable, Equatable, Sendable {
         switch self {
         case .requested: .searchWeb
         case .received: .recordSearch
+        case .debated: .prepareDebate
         case .cited: .citeSources
         case .assessed: .assessQuestion
         case .tallied: .tallyCategories
@@ -47,6 +49,11 @@ struct InvestigationProgress: Codable, Equatable, Sendable {
     var assessment: QuestionAssessment? {
         guard case .assessed(let result, _) = steps.first else { return nil }
         return result
+    }
+
+    var preparedDebate: BlindDebate? {
+        for case .debated(let debate) in steps { return debate }
+        return nil
     }
 
     var leavesDebateOpen: Bool {
@@ -83,16 +90,24 @@ struct InvestigationProgress: Codable, Equatable, Sendable {
         return ranking.leaders != comparison.leaders
     }
 
-    func canAdvance(to next: Self, for investigation: Investigation) -> Bool {
-        guard next.steps.count == steps.count + 1, next.steps.starts(with: steps),
-              let action = next.actions.last else { return false }
-        if case .assessed(let assessment, let hasObservations) = next.steps.last {
+    enum ValidationMode { case checkpoint, replay }
+
+    func canAdvance(to next: Self, for investigation: Investigation, mode: ValidationMode = .checkpoint) -> Bool {
+        guard !isComplete, next.steps.count == steps.count + 1, next.steps.starts(with: steps),
+              let step = next.steps.last else { return false }
+        if case .assessed(let assessment, let hasObservations) = step {
             guard !assessment.usesWeb || investigation.webEnabled == true,
                   hasObservations == !investigation.observations.isEmpty,
                   (try? assessment.validate()) != nil else { return false }
         }
-        if let step = next.steps.last, evidenceIssue(for: step, investigation: investigation) != nil { return false }
-        return !isComplete && investigation.allowedActions(in: self).contains(action)
+        guard evidenceIssue(for: step, investigation: investigation) == nil else { return false }
+        let allowed = investigation.allowedActions(in: self)
+        // Older ballots committed the briefs and ruling together. Only replay
+        // accepts that format, after the same evidence checks as the original.
+        if case .cited(let finding) = step, finding.arguments != nil {
+            return mode == .replay && allowed.contains(.prepareDebate)
+        }
+        return allowed.contains(step.action)
     }
 
     init(steps: [InvestigationStep]) {

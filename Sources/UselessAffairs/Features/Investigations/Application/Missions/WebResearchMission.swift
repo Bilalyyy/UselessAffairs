@@ -1,26 +1,41 @@
 import Foundation
 
-struct WebResearchMission: InvestigationMission {
+enum WebResearchMission: InvestigationMission {
+    case factual, briefing, deliberation
+
     static let maximumSearches = ResearchBudget.maximumCredits
-    let requiresInquiry: Bool
+    var closingCalls: Int { self == .briefing ? 2 : 1 }
+    private var closingAction: InvestigationAction { self == .briefing ? .prepareDebate : .citeSources }
 
     var guidance: String {
-        if requiresInquiry {
-            return """
+        switch self {
+        case .briefing:
+            """
+            You are the Clerk of Useless Affairs. Prepare two equally persuasive, self-contained briefs in formal English.
+            Defend incompatible outcomes for the same circumstances. Take the absurd premise seriously.
+            Give each a concrete reason. Omit labels, cross-references, recommendations and any verdict.
+            Never invent evidence. If sources are unhelpful, argue from the premise alone.
+            """
+        case .deliberation:
+            """
             You are the Minister of Useless Affairs. Rule in formal English.
             Treat the absurd premise as a serious matter of state. If evidence contradicts it, rule on the discrepancy.
-            Choose a side or set your own rule. State that exact outcome in a concise, enforceable order.
+            Weigh the anonymous positions on merit. Their order is random. Use A or B only in the private position field.
+            Choose alternative for a distinct rule. Write for readers who see neither letter.
+            State the outcome in a concise, enforceable order. In reason and reply, name the claims by their substance
+            and answer the strongest objection.
             Add a special provision only if it sharpens the ruling.
             List every source you rely on by ID in citations. If none help, use [] and decide on the arguments alone.
             You may draw on real laws, principles and institutions. Never invent evidence, quotations or claims about existing law.
             Justify your decision using impeccable logic based on a completely stupid and unexpected premise. \
             Defend it with absolute seriousness.
             """
+        case .factual:
+            """
+            Give a factual answer in formal English. Cite the IDs you rely on.
+            Withhold if facts are insufficient or conflicting and explain the gap.
+            """
         }
-        return """
-        Give a factual answer in formal English. Cite the IDs you rely on.
-        Withhold if facts are insufficient or conflicting and explain the gap.
-        """
     }
 
     func facts(in progress: InvestigationProgress) -> [String: Int] {
@@ -30,25 +45,26 @@ struct WebResearchMission: InvestigationMission {
     func eligibleActions(in progress: InvestigationProgress) -> [InvestigationAction] {
         if progress.isComplete { return [] }
         if case .requested = progress.steps.last { return [.recordSearch] }
+        if progress.preparedDebate != nil { return [.citeSources] }
         // Withheld judgments remain legal for replay of existing journals.
         var choices: [InvestigationAction] = [.withhold]
         if progress.queries.count < Self.maximumSearches { choices.append(.searchWeb) }
-        if requiresInquiry || !progress.sources.isEmpty { choices.append(.citeSources) }
+        if self != .factual || !progress.sources.isEmpty { choices.append(closingAction) }
         return choices
     }
 
     func preferences(in progress: InvestigationProgress, budget: InvestigationBudget) -> [InvestigationAction] {
-        // A search needs a reservation, a response checkpoint and a final decision.
+        if progress.preparedDebate != nil { return [.citeSources] }
+        // A search takes two steps. Leave room for both briefs and ruling.
         let needsLead = progress.assessment?.evidenceGap != nil && progress.queries.isEmpty
-        let needsFollowUp = requiresInquiry && progress.assessment?.evidenceGap == nil
+        let needsFollowUp = self != .factual && progress.assessment?.evidenceGap == nil
             && progress.queries.count == 1 && progress.steps.last?.action == .recordSearch
-        if needsLead || needsFollowUp, budget.remainingSteps >= 3,
+        if needsLead || needsFollowUp, budget.remainingSteps >= 2 + closingCalls,
            budget.remainingToolCalls > 0, budget.searchCredits > 0 {
             return [.searchWeb]
         }
-        // Once the mandatory lead is in, prefer a ruling. The plan still
-        // intersects these preferences with legal and affordable actions.
-        if requiresInquiry { return [.citeSources, .searchWeb] }
+        // After the first lead, prefer closing research over buying another search.
+        if self != .factual { return [closingAction, .searchWeb] }
         return eligibleActions(in: progress)
     }
 
@@ -91,7 +107,7 @@ extension InvestigationProgress {
         case emptyReason, reasonTooLong, reasonContainsURL, reasonContainsControls, repeatedArgument
         case repeatedSummary, invalidArguments, missingArguments, invalidArgumentText
         case thesisTooLong, antithesisTooLong, replyTooLong
-        case invalidPosition, missingCitation, duplicateCitation, unknownCitation
+        case privateLabel, invalidPosition, missingCitation, duplicateCitation, unknownCitation
     }
 
     private static func reasonIssue(_ text: String?) -> EvidenceIssue? {
@@ -112,7 +128,23 @@ extension InvestigationProgress {
     // Only the failed rule's identifier may enter the private incident log.
     func evidenceIssue(for step: InvestigationStep, investigation: Investigation) -> EvidenceIssue? {
         if let issue = evidenceIssue(for: step, requiresInquiry: investigation.isDebate) { return issue }
-        if case .cited(let finding) = step { return finding.argumentIssue(for: investigation) }
+        if case .debated(let hearing) = step {
+            guard investigation.webMission(after: self) == .briefing else { return .invalidArguments }
+            let briefs = hearing.arguments
+            guard !BlindDebate.containsLabel(briefs.thesis), !BlindDebate.containsLabel(briefs.antithesis) else {
+                return .privateLabel
+            }
+            return briefs.issue(for: investigation.question)
+        }
+        if case .cited(let finding) = step {
+            // Earlier inline rulings must still replay under their original rules.
+            if let hearing = preparedDebate {
+                let paragraphs = [finding.summary, finding.reason, finding.reply].compactMap { $0 }
+                if paragraphs.contains(where: BlindDebate.containsLabel) { return .privateLabel }
+                if finding.position == .open && !hearing.allowsAbstention { return .invalidPosition }
+            }
+            return finding.argumentIssue(for: investigation, prepared: preparedDebate?.arguments)
+        }
         return nil
     }
 

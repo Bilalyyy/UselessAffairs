@@ -35,6 +35,14 @@ private struct OpenRouterChoice: Decodable {
 }
 
 struct OpenRouterResponse: Decodable {
+    private struct Ruling: Decodable {
+        let summary: String
+        let citations: [Int]
+        let reason: String
+        let position: BlindDebate.Choice?
+        let reply: String?
+    }
+
     private struct Usage: Decodable {
         let total_tokens: UInt64
         let cost: Decimal
@@ -68,7 +76,8 @@ struct OpenRouterResponse: Decodable {
             throw ConnectorError.invalidToolCall
         }
         let usage = call.usage
-        if action == .searchWeb || action == .citeSources || (action == .withhold && plan.usesWebResearch) {
+        if action == .searchWeb || action == .prepareDebate || action == .citeSources
+            || (action == .withhold && plan.usesWebResearch) {
             let data = Data(call.arguments.utf8)
             // Allow multibyte text in both arguments and both explanatory paragraphs.
             let byteLimit = switch action {
@@ -86,20 +95,35 @@ struct OpenRouterResponse: Decodable {
             if action == .withhold, fields.count == 1, let reason = fields["reason"] as? String {
                 return PlannerDecision(withholdingReason: paragraph(reason), usage: usage)
             }
+            if action == .prepareDebate, fields.count == 2,
+               let thesis = fields["thesis"] as? String, let antithesis = fields["antithesis"] as? String {
+                return PlannerDecision(
+                    arguments: Debate(thesis: brief(thesis), antithesis: brief(antithesis)), usage: usage
+                )
+            }
             if action == .citeSources {
                 var expected: Set<String> = ["summary", "citations", "reason"]
                 if plan.isDebate { expected.formUnion(["position", "reply"]) }
-                if plan.isDebate, plan.debate == nil { expected.formUnion(["thesis", "antithesis"]) }
                 guard Set(fields.keys) == expected,
-                      let finding = try? JSONDecoder().decode(WebFinding.self, from: data),
-                      let reason = finding.reason, (finding.position != nil) == (plan.isDebate),
-                      finding.position != .open || plan.allowsAbstention,
-                      (finding.reply != nil) == (plan.isDebate)
-                else { throw ConnectorError.invalidToolCall }
+                      let finding = try? JSONDecoder().decode(Ruling.self, from: data),
+                      (finding.reply != nil) == plan.isDebate else { throw ConnectorError.invalidToolCall }
+                let position: Debate.Position?
+                if plan.isDebate {
+                    guard let debate = plan.debate, let choice = finding.position, plan.positions.contains(choice) else {
+                        throw ConnectorError.invalidToolCall
+                    }
+                    position = debate.resolve(choice)
+                } else {
+                    position = nil
+                }
+                func publicParagraph(_ value: String) -> String {
+                    let text = paragraph(value)
+                    return plan.debate?.publicText(text) ?? text
+                }
                 return PlannerDecision(finding: WebFinding(
-                    summary: paragraph(finding.summary), citations: finding.citations,
-                    reason: paragraph(reason), position: finding.position, reply: finding.reply.map(paragraph),
-                    thesis: finding.thesis.map(paragraph), antithesis: finding.antithesis.map(paragraph)
+                    summary: publicParagraph(finding.summary), citations: finding.citations,
+                    reason: publicParagraph(finding.reason), position: position,
+                    reply: finding.reply.map(publicParagraph)
                 ), usage: usage)
             }
             throw ConnectorError.invalidToolCall
@@ -119,6 +143,13 @@ struct OpenRouterResponse: Decodable {
             throw ConnectorError.invalidToolCall
         }
         return PlannerDecision(action, usage: usage)
+    }
+
+    // Remove explicit side headings before checking for duplicate arguments
+    // and before either text can enter the minister's anonymous reading.
+    private static func brief(_ text: String) -> String {
+        let heading = /^(?:the )?(?:motion|opposition|thesis|antithesis|position [ab])\s*[:–—-]\s*/.ignoresCase()
+        return paragraph(text).replacing(heading, with: "")
     }
 
     // Formatting introduced by a provider need not cost a second deliberation.

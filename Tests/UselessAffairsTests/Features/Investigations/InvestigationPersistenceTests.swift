@@ -118,6 +118,39 @@ struct InvestigationPersistenceTests {
         }
     }
 
+    @Test func aNewCheckpointCannotBypassTheIndependentDeliberation() async throws {
+        try await withApp(configure: configure) { app in
+            try await app.autoMigrate()
+            var seed = try QuestionSnapshot.make(question: "Can clocks retire?", observations: [])
+            seed.webEnabled = true
+            seed.ballotOnly = true
+            let store = FluentInvestigationStore(database: app.db)
+            let session = try await store.acquire(seed)
+            let assessment = QuestionAssessment(
+                verdict: .admit, reason: "Filed.", tools: [.searchWeb], evidenceGap: .unsearched
+            )
+            let initial = InvestigationProgress(steps: [.assessed(assessment, hasObservations: false)])
+            try await store.save(initial, in: session)
+            let inline = WebFinding(
+                summary: "Retirement is granted.", citations: [], reason: "A duty can end.",
+                position: .thesis, reply: "Time may continue alone.",
+                thesis: "The hours are long.", antithesis: "Time never rests."
+            )
+            let combined = InvestigationProgress(steps: initial.steps + [.cited(inline)])
+            #expect(initial.canAdvance(to: combined, for: seed, mode: .replay))
+            await #expect(throws: InvestigationError.invalidCheckpoint) {
+                try await store.save(combined, in: session)
+            }
+            let briefs = try #require(inline.arguments)
+            let ready = InvestigationProgress(steps: initial.steps + [.debated(.init(arguments: briefs))])
+            try await store.save(ready, in: session)
+            try await store.release(session)
+            let resumed = try await store.acquire(seed)
+            #expect(resumed.progress == ready)
+            try await store.release(resumed)
+        }
+    }
+
     @Test func staleWorkerCannotOverwriteOrReleaseAnotherLease() async throws {
         try await withApp(configure: configure) { app in
             try await app.autoMigrate()
