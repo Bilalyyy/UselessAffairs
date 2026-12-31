@@ -1,0 +1,22 @@
+#extend("Shared/layout"):
+  #export("head"):
+    <link rel="stylesheet" href="/assets/parliament/chamber.css">
+    #if(refresh):
+      <script defer src="/assets/parliament/minutes.js"></script>
+    #endif
+  #endexport
+  #export("content"):
+    <article class="chamber">
+      <header>
+        <p class="house-reference">Public gallery · Sitting No. #(day)</p>
+        <h1>Parliamentary proceedings</h1>
+        <p class="house-question">#(question)</p>
+        <p class="house-remit">The House may express an opinion. The Minister is under no obligation to acquire one.</p>
+      </header>
+      #extend("ParliamentaryProceedings/minutes")
+      <p class="house-remit">This dramatised exchange has no bearing on the decree.
+        <a href="/consultations/#(day)">View the official case</a>
+      </p>
+    </article>
+  #endexport
+#endextend

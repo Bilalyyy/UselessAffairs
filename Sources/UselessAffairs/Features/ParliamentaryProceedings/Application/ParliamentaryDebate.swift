@@ -1,0 +1,122 @@
+import Foundation
+
+enum ParliamentaryTurn: Int, CaseIterable, Sendable {
+    case motion, opposition, reply, rebuttal, adjournment
+
+    // Share the time left after both briefs arrive. Leave a minute for the broadcast.
+    func timeout(at time: TimeInterval, in period: BudgetPeriod, budget: ResearchBudget) -> Duration? {
+        let remaining = Self.allCases.count - rawValue
+        let protectedCalls = (ResearchBudget.dailyModelCalls + Sitting.perDay - 1) / Sitting.perDay
+        let available = SittingClock(period.sitting.id).publication - time - 60
+        let seconds = available / Double(remaining)
+        guard seconds >= 15, budget.availableCalls(in: period) >= protectedCalls + remaining else { return nil }
+        return .seconds(min(45, seconds.rounded(.down)))
+    }
+
+    var office: String {
+        switch self {
+        case .motion, .reply: "The Motion"
+        case .opposition, .rebuttal: "The Opposition"
+        case .adjournment: "The Speaker"
+        }
+    }
+}
+
+/// Frozen with the draw. Each advocate receives only their own argument.
+struct DebateMatter: Codable, Equatable, Sendable {
+    let day: Int
+    let question: String
+    let positions: Debate
+    let acceptedVotes: Int
+    let winningVotes: Int
+    let selectionReason: String
+    let fictionalExhibit: String?
+    let excerpts: [String]
+    let precedent: Precedent?
+
+    struct Precedent: Codable, Equatable, Sendable {
+        let reference: String
+        let question: String
+        let decision: String
+    }
+
+    static func precedent(for question: String, among recent: [PublishedDecree]) -> DebateMatter.Precedent? {
+        func keywords(_ text: String) -> Set<Substring> {
+            Set(Topic.key(text).split(separator: " ").filter {
+                $0.count >= 4 && !["should", "would", "could", "does", "must", "when", "what", "have",
+                                   "that", "with", "before", "after", "constitute", "considered"].contains($0)
+            })
+        }
+        let terms = keywords(question)
+        for publication in recent {
+            guard let decree = publication.content, decree.outcome == .ruling,
+                  terms.intersection(keywords(publication.title)).count >= 2 else { continue }
+            return .init(reference: publication.reference, question: publication.title, decision: decree.decision)
+        }
+        return nil
+    }
+}
+
+struct ParliamentaryDebate: Sendable {
+    static let target = 240
+    static let margin = 240
+    static let limit = target + margin
+    let cast: ParliamentaryCast
+    let lines: [String]
+
+    init(cast: ParliamentaryCast, lines: [String]) throws {
+        guard cast.isValid, lines.count == ParliamentaryTurn.allCases.count else { throw DebateError.invalidTranscript }
+        for index in lines.indices {
+            try Self.validate(lines[index], after: lines.prefix(index))
+        }
+        self.cast = cast
+        self.lines = lines
+    }
+
+    static func validate(_ line: String, after previous: ArraySlice<String>) throws {
+        guard OrderText.isValid(line, limit: limit), !line.contains(where: \.isNewline),
+              line == line.trimmingCharacters(in: .whitespacesAndNewlines),
+              !previous.contains(where: { $0.caseInsensitiveCompare(line) == .orderedSame })
+        else { throw DebateError.invalidTranscript }
+    }
+}
+
+enum DebateError: Error { case invalidTranscript, expired }
+
+struct ParliamentaryBroadcast: Sendable {
+    let matter: DebateMatter
+    let debate: ParliamentaryDebate
+    let started: TimeInterval
+    let releases: [TimeInterval]
+    let adjournedAt: TimeInterval
+
+    init(matter: DebateMatter, debate: ParliamentaryDebate, started: TimeInterval) {
+        self.matter = matter
+        self.debate = debate
+        self.started = started
+
+        // Allow roughly three words per second and a pause for each change of speaker.
+        // The administrative deadline can shorten the exchange, never stretch it.
+        let durations = debate.lines.map { line in
+            max(6, (Double(line.split(whereSeparator: \.isWhitespace).count) / 3).rounded() + 1)
+        }
+        let total = durations.reduce(0, +)
+        let duration = min(total, 90, max(0, SittingClock(matter.day).publication - started))
+        var elapsed: TimeInterval = 0
+        releases = durations.map { seconds in
+            defer { elapsed += seconds }
+            return started + (elapsed * duration / total).rounded()
+        }
+        adjournedAt = started + duration
+    }
+}
+
+enum ParliamentaryGallery: Sendable {
+    case waiting(question: String)
+    case broadcasting(ParliamentaryBroadcast)
+    case unavailable(question: String)
+}
+
+protocol ParliamentaryReader: Sendable {
+    func gallery(for day: Int, at time: TimeInterval) async throws -> ParliamentaryGallery?
+}

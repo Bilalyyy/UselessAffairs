@@ -1,0 +1,485 @@
+import AsyncHTTPClient
+import Fluent
+import Foundation
+import NIOCore
+import Testing
+import VaporTesting
+@testable import UselessAffairs
+
+struct ParliamentTests {
+    private let hour = Double(20_000 * 86_400 + 3600)
+    private var day: Int { Sitting(at: hour).id }
+    private let question = "Does a person waiting alone constitute a queue?"
+    private let positions = Debate(
+        thesis: "The first arrival acquires priority before a second person appears.",
+        antithesis: "A person cannot be ahead of anyone until someone else arrives."
+    )
+    private let cast = ParliamentaryCast(motion: .whitmore, opposition: .holloway, speaker: .pritchard)
+    private let lines = [
+        "I move that the first person be recognised as a queue of one.",
+        "I oppose a queue of one. Behind whom, precisely, is the honourable person waiting?",
+        "Behind the person who has yet to arrive, as a courtesy.",
+        "Then the latecomer would be first. This rewards lateness.",
+        "If the latecomer would be first, we cannot begin until the last member arrives. The House stands adjourned."
+    ]
+
+    private func prepare(_ app: Application) async throws {
+        try await configure(app, policy: ConsultationPolicy(schedule: .sessions))
+        app.migrations.add(CreateParliamentaryBroadcasts())
+        try await app.autoMigrate()
+        let row = ConsultationRecord()
+        row.id = day
+        let options = [question, "Must a teaspoon stir?", "Can a clock be early?"]
+        row.poll = try Consultation(day: day, options: options.enumerated().map { .init(id: $0, question: $1) },
+                                    now: hour - 300, duration: 300)
+        row.signingKey = Data(repeating: 1, count: 32)
+        try await row.create(on: app.db)
+        try await ConsultationSchedule.enqueue(row.poll, on: app.db)
+        try await updateBudget(on: app.db, timestamp: hour, .editorialCall(day: day))
+    }
+
+    private func prepareWithBriefs(_ app: Application) async throws {
+        try await prepare(app)
+        try await addEvidence(to: app, receipts: false)
+    }
+
+    private struct Writer: DebateWriter {
+        let lines: [String]
+        func speak(_ brief: ParliamentaryBrief) throws -> String {
+            guard lines.indices.contains(brief.turn.rawValue) else { throw DebateError.invalidTranscript }
+            return lines[brief.turn.rawValue]
+        }
+    }
+
+    @Test func normalStartupDoesNotInstallParliament() async throws {
+        try await withApp(configure: configure) { app in
+            try await app.autoMigrate()
+            #expect(!app.routes.all.contains { $0.path.description.contains("parliament") })
+            #expect(try await app.testing().sendRequest(.GET, "/parliament/\(day)").status == .notFound)
+        }
+    }
+
+    @Test func concurrentWakesProduceOneDebateAndOneChargePerSpeech() async throws {
+        try await withApp(configure: prepareWithBriefs) { app in
+            let clerk = FluentParliament(database: app.db)
+            let worker = ConveneParliament(clerk: clerk, writer: Writer(lines: lines), now: { hour })
+            async let left = worker.run()
+            async let right = worker.run()
+            let results = try await [left, right]
+            #expect(results.filter { $0 }.count == 1)
+            let saved = try #require(try await clerk.broadcast(for: day))
+            #expect(saved.matter.question == question)
+            #expect(saved.debate.lines == lines)
+            #expect(try await ResearchBudgetRecord.query(on: app.db).first()?.ledger.modelCallsToday == 6)
+            let entries = try await TreasuryEntryRecord.query(on: app.db).filter(\.$phase == .communications).all()
+            #expect(entries.count == 5 && entries.allSatisfy { $0.investigationID == "parliament-\(day)" })
+            #expect(try await ConsultationSchedule.find(day, on: app.db)?.nextAttempt == hour)
+            let file = try #require(try await InvestigationRecord.find(Investigation.id(forConsultation: day), on: app.db))
+            #expect(file.progress.preparedDebate?.arguments == positions && file.leaseToken == "PRIVATE-lease")
+        }
+    }
+
+    @Test func respectsClosedBallotWindowAndProtectsTheCurrentQuarter() async throws {
+        try await withApp(configure: prepareWithBriefs) { app in
+            let clerk = FluentParliament(database: app.db)
+            let ballot = try #require(try await ConsultationRecord.find(day, on: app.db))
+            ballot.poll = try Consultation(day: day, options: ballot.poll.options, now: hour, duration: 60)
+            try await ballot.update(on: app.db)
+            #expect(try await clerk.reserve(day: day, at: hour) == nil)
+            #expect(try await clerk.reserve(day: day, at: hour + 766) == nil)
+            #expect(try await clerk.reserve(day: day, at: hour + 900) == nil)
+            let account = try #require(try await ResearchBudgetRecord.query(on: app.db).first())
+            let period = BudgetPeriod(Date(timeIntervalSince1970: hour))
+            account.ledger.modelCallsToday += account.ledger.availableCalls(in: period) - 15
+            try await account.update(on: app.db)
+            #expect(try await clerk.reserve(day: day, at: hour + 60) == nil)
+            #expect(try await ParliamentaryRecord.query(on: app.db).count() == 0)
+            #expect(try await TreasuryEntryRecord.query(on: app.db).count() == 1)
+        }
+    }
+
+    @Test func lateBriefsStartOnlyAfterBothPositionsAreReady() async throws {
+        try await withApp(configure: prepare) { app in
+            let clerk = FluentParliament(database: app.db, draw: { cast })
+            let worker = ConveneParliament(clerk: clerk, writer: Writer(lines: []), now: { hour + 600 })
+            #expect(try await worker.run() == false)
+            try await addEvidence(to: app, receipts: false)
+            let file = try #require(try await InvestigationRecord.find(Investigation.id(forConsultation: day), on: app.db))
+            let completed = file.progress
+            file.progress = .pending
+            try await file.update(on: app.db)
+            #expect(try await worker.run() == false)
+            let identical = Debate(thesis: positions.thesis, antithesis: positions.thesis)
+            file.progress = InvestigationProgress(steps: [.debated(.init(arguments: identical))])
+            try await file.update(on: app.db)
+            #expect(try await worker.run() == false)
+            #expect(try await ParliamentaryRecord.query(on: app.db).count() == 0)
+            #expect(try await TreasuryEntryRecord.query(on: app.db).count() == 1)
+
+            file.progress = completed
+            try await file.update(on: app.db)
+            let call = try #require(try await clerk.reserve(day: day, at: hour + 660))
+            #expect(call.brief.timeout == .seconds(36))
+            #expect(call.brief.positionToDefend == positions.thesis)
+            #expect(try await TreasuryEntryRecord.query(on: app.db).count() == 2)
+        }
+    }
+
+    @Test func waitingRoomClosesWithoutExposingAnUnfinishedTranscript() async throws {
+        try await withApp(configure: prepareWithBriefs) { app in
+            let clerk = FluentParliament(database: app.db)
+            let first = try #require(try await clerk.reserve(day: day, at: hour))
+            try await clerk.file(lines[0], for: first, at: hour + 1)
+            try app.register(collection: ParliamentViewController(reader: clerk, now: { hour + 900 }))
+            let client = try app.testing()
+            for path in ["/parliament/\(day)", "/parliament/\(day)/minutes"] {
+                let html = try await client.sendRequest(.GET, path).body.string
+                #expect(html.contains("No parliamentary exchange"))
+                #expect(!html.contains(lines[0]) && !html.contains("data-refresh") && !html.contains("minutes.js"))
+            }
+            #expect(try await TreasuryEntryRecord.query(on: app.db).count() == 2)
+        }
+    }
+
+    @Test func officialBusinessCanReclaimBudgetBetweenInterventions() async throws {
+        try await withApp(configure: prepareWithBriefs) { app in
+            let clerk = FluentParliament(database: app.db)
+            let first = try #require(try await clerk.reserve(day: day, at: hour))
+            try await clerk.file(lines[0], for: first, at: hour + 15)
+            let account = try #require(try await ResearchBudgetRecord.query(on: app.db).first())
+            let period = BudgetPeriod(Date(timeIntervalSince1970: hour))
+            account.ledger.modelCallsToday += account.ledger.availableCalls(in: period) - 14
+            try await account.update(on: app.db)
+            #expect(try await clerk.reserve(day: day, at: hour + 20) == nil)
+            #expect(try await TreasuryEntryRecord.query(on: app.db).count() == 2)
+            #expect(try await clerk.broadcast(for: day) == nil)
+        }
+    }
+
+    @Test func aSuspendedCaseCannotStartADebate() async throws {
+        try await withApp(configure: prepareWithBriefs) { app in
+            let schedule = try #require(try await ConsultationSchedule.find(day, on: app.db))
+            schedule.suspension = .allowance
+            try await schedule.update(on: app.db)
+            let clerk = FluentParliament(database: app.db)
+            #expect(try await clerk.reserve(day: day, at: hour) == nil)
+            #expect(try await ParliamentaryRecord.query(on: app.db).count() == 0)
+            #expect(try await TreasuryEntryRecord.query(on: app.db).count() == 1)
+        }
+    }
+
+    @Test func failedDebateDoesNotPreventTheOfficialCaseFromBeingHeardAndPublished() async throws {
+        try await withApp(configure: prepare) { app in
+            let row = TopicRecord()
+            row.id = day
+            var edition = TopicEdition(day: day)
+            let poll = try #require(try await ConsultationRecord.find(day, on: app.db)?.poll)
+            edition.topics = poll.options.map {
+                Topic(question: $0.question, subject: "queue", domain: "test", method: "survey",
+                      angle: "status", query: "queue definition")
+            }
+            edition.topics[0].debate = positions
+            edition.shortlist = [0, 1, 2]
+            edition.attempts = 1
+            edition.checks[0] = SearchEvidence(retrievedAt: Date(timeIntervalSince1970: hour - 400),
+                                               sources: [.init(url: "https://example.org/a", excerpt: "A queue.")])
+            edition.decisions = [.init(id: 0, source: 1, reason: "Research lead")]
+            row.edition = edition
+            row.slate = edition.slate
+            row.busyUntil = 0
+            try await row.create(on: app.db)
+            let queue = FluentWinningCaseQueue(database: app.db, now: { hour + 300 })
+            let claim = try #require(try await queue.claimNext())
+            let item = try #require(try await queue.prepare(claim))
+            let file = try #require(try await InvestigationRecord.find(item.seed.id, on: app.db))
+            let clerk = FluentParliament(database: app.db)
+            let worker = ConveneParliament(clerk: clerk, writer: Writer(lines: []), now: { hour + 300 })
+            await #expect(throws: DebateError.invalidTranscript) { try await worker.run() }
+            #expect(try await worker.run() == false)
+            #expect(try await clerk.broadcast(for: day) == nil)
+
+            let ruling = WebFinding(summary: "One person suffices.", citations: [1],
+                                    reason: "The first place is occupied.", position: .thesis)
+            file.progress = InvestigationProgress(steps: item.initial.steps + [.cited(ruling)])
+            try await file.update(on: app.db)
+            try await queue.finish(item)
+            #expect(try await PublishedDecreeRecord.query(on: app.db).count() == 0)
+            try await FluentWinningCaseQueue(database: app.db, now: { hour + 900 }).finish(item)
+            #expect(try await PublishedDecreeRecord.query(on: app.db).first()?.content?.decision == ruling.summary)
+            #expect(try await ConsultationSchedule.find(day, on: app.db) == nil)
+        }
+    }
+
+    @Test func visitorsShareTheSameClockAndCannotReadAheadOrSpendCredits() async throws {
+        try await withApp(configure: prepare) { app in
+            let clerk = FluentParliament(database: app.db)
+            try app.register(collection: ParliamentViewController(reader: clerk, now: { hour + 300 }))
+            let client = try app.testing()
+            let path = "/parliament/\(day)"
+            for url in [path, path + "/minutes"] {
+                let response = try await client.sendRequest(.GET, url)
+                #expect(response.status == .ok)
+                let html = response.body.string
+                #expect(html.contains("Awaiting the House") && html.contains("data-refresh=\"15\""))
+                #expect(!html.contains("house-live") && !html.contains(lines[0]))
+            }
+            #expect(try await client.sendRequest(.GET, "/parliament/\(day + 1)").status == .notFound)
+            #expect(try await client.sendRequest(.POST, path).status == .notFound)
+            #expect(try await TreasuryEntryRecord.query(on: app.db).count() == 1)
+            try await addEvidence(to: app)
+            #expect(try await ParliamentaryRecord.query(on: app.db).count() == 0)
+            let worker = ConveneParliament(clerk: clerk, writer: Writer(lines: lines), now: { hour + 294 })
+            #expect(try await worker.run())
+            for url in [path, path + "/minutes"] {
+                let response = try await client.sendRequest(.GET, url)
+                #expect(response.status == .ok)
+                #expect(response.headers.first(name: .cacheControl) == "no-store")
+                let body = response.body.string
+                #expect(body.contains("data-refresh=\"6\""))
+                #expect(body.contains(lines[1]) && !body.contains(lines[2]))
+                #expect(body.contains("The Opposition"))
+                #expect(!body.contains(positions.thesis) && !body.contains(positions.antithesis))
+                #expect(!body.contains("PRIVATE") && !body.contains("Awaiting the House"))
+            }
+            #expect(try await ResearchBudgetRecord.query(on: app.db).first()?.ledger.modelCallsToday == 6)
+        }
+    }
+
+    @Test func playbackFollowsSpeechLengthAndCanOnlyShortenForALateStart() throws {
+        let matter = DebateMatter(day: day, question: question, positions: positions, acceptedVotes: 0,
+                                  winningVotes: 0, selectionReason: "No votes", fictionalExhibit: nil,
+                                  excerpts: [], precedent: nil)
+        func playback(words: [Int], start: TimeInterval) throws -> ParliamentaryBroadcast {
+            let speeches = words.enumerated().map { index, count in
+                String(repeating: "word ", count: count - 1) + "turn\(index)"
+            }
+            let debate = try ParliamentaryDebate(cast: cast, lines: speeches)
+            return ParliamentaryBroadcast(matter: matter, debate: debate, started: start)
+        }
+
+        let normal = try playback(words: [48, 57, 46, 61, 37], start: hour)
+        #expect(normal.releases.map { $0 - hour } == [0, 17, 37, 53, 74])
+        #expect(normal.adjournedAt == hour + 87)
+        let capped = try playback(words: Array(repeating: 90, count: 5), start: hour)
+        #expect(capped.adjournedAt == hour + 90)
+        let late = try playback(words: Array(repeating: 90, count: 5), start: hour + 840)
+        #expect(late.releases.map { $0 - hour } == [840, 852, 864, 876, 888])
+        #expect(late.adjournedAt == hour + 900)
+        let archived = ParliamentViewModel(.broadcasting(normal), day: day, at: hour + 87)
+        #expect(archived.refresh == nil && archived.interventions.count == 5)
+    }
+
+    @Test func archivedRecordHasNoTimerOrBackgroundGeneration() async throws {
+        try await withApp(configure: prepareWithBriefs) { app in
+            try registerParliament(app)
+            let clerk = FluentParliament(database: app.db)
+            let worker = ConveneParliament(clerk: clerk, writer: Writer(lines: lines), now: { hour })
+            #expect(try await worker.run())
+            let body = try await app.testing().sendRequest(.GET, "/parliament/\(day)").body.string
+            #expect(body.contains("Adjourned") && body.contains(lines[4]))
+            let saved = try #require(try await clerk.broadcast(for: day))
+            for turn in ParliamentaryTurn.allCases {
+                #expect(body.contains(saved.debate.cast.member(for: turn).rawValue))
+            }
+            #expect(!body.contains("data-refresh") && !body.contains("minutes.js"))
+        }
+    }
+
+    @Test func tenDistinctVoicesCanHoldAnyOffice() {
+        #expect(Parliamentarian.allCases.count == 10)
+        #expect(Set(Parliamentarian.allCases.map(\.temperament)).count == 10)
+        for _ in 0..<100 {
+            let members = ParliamentaryCast.draw()
+            #expect(members.isValid)
+            #expect(members.member(for: .motion) == members.member(for: .reply))
+            #expect(members.member(for: .opposition) == members.member(for: .rebuttal))
+            #expect(members.member(for: .adjournment) == members.speaker)
+        }
+        let duplicate = ParliamentaryCast(motion: .finch, opposition: .finch, speaker: .ashford)
+        #expect(throws: DebateError.invalidTranscript) { try ParliamentaryDebate(cast: duplicate, lines: lines) }
+    }
+
+    @Test func resumedSessionKeepsItsDrawAndDossier() async throws {
+        try await withApp(configure: prepareWithBriefs) { app in
+            let clerk = FluentParliament(database: app.db, draw: { cast })
+            let call = try #require(try await clerk.reserve(day: day, at: hour))
+            #expect(call.matter.excerpts.isEmpty && call.matter.acceptedVotes == 0)
+            try await clerk.file(lines[0], for: call, at: hour)
+            #expect(try await clerk.broadcast(for: day) == nil)
+            let file = try #require(try await InvestigationRecord.find(Investigation.id(forConsultation: day), on: app.db))
+            file.progress = .pending
+            try await file.update(on: app.db)
+            let next = FluentParliament(database: app.db, draw: {
+                Issue.record("Unexpected second draw")
+                return .draw()
+            })
+            let worker = ConveneParliament(clerk: next, writer: Writer(lines: lines), now: { hour + 120 })
+            #expect(try await worker.run())
+            let saved = try #require(try await next.broadcast(for: day))
+            #expect(saved.debate.cast == cast && saved.matter == call.matter)
+            #expect(try await TreasuryEntryRecord.query(on: app.db).count() == 6)
+        }
+    }
+
+    @Test func badThirdReplyCannotBeRetriedOrDebitedForUnspokenTurns() async throws {
+        try await withApp(configure: prepareWithBriefs) { app in
+            let clerk = FluentParliament(database: app.db)
+            let bad = Writer(lines: [lines[0], lines[1], lines[0].uppercased()])
+            let worker = ConveneParliament(clerk: clerk, writer: bad, now: { hour })
+            await #expect(throws: DebateError.invalidTranscript) { try await worker.run() }
+            #expect(try await worker.run() == false)
+            #expect(try await clerk.broadcast(for: day) == nil)
+            let row = try #require(try await ParliamentaryRecord.find(day, on: app.db))
+            #expect(row.lines == Array(lines.prefix(2)) && row.reserved == 3)
+            #expect(try await ResearchBudgetRecord.query(on: app.db).first()?.ledger.modelCallsToday == 4)
+        }
+    }
+
+    private func addEvidence(to app: Application, receipts: Bool = true) async throws {
+        let file = InvestigationRecord()
+        let id = Investigation.id(forConsultation: day)
+        file.id = id
+        file.snapshot = Investigation(id: id, question: question, source: "PRIVATE-source",
+                                      observations: [], method: .question, webEnabled: true, ballotOnly: true)
+        file.leaseToken = "PRIVATE-lease"
+        file.leaseUntil = hour + 90
+        let receipt = SearchEvidence(retrievedAt: Date(timeIntervalSince1970: hour), sources: [
+            .init(url: "https://example.org/PRIVATE-url", excerpt: "The queue starts at the counter."),
+            .init(url: "https://example.org/PRIVATE-url", excerpt: "PRIVATE-duplicate"),
+            .init(url: "http://example.org", excerpt: "PRIVATE-invalid")
+        ])
+        let briefs = BlindDebate(arguments: positions, motionFirst: false)
+        file.progress = InvestigationProgress(steps: receipts ? [
+            .requested("PRIVATE-query"), .received(receipt), .debated(briefs),
+            .cited(.init(summary: "PRIVATE-verdict", citations: [1], reason: "PRIVATE-reason"))
+        ] : [.debated(briefs)])
+        try await file.create(on: app.db)
+    }
+
+    private actor Counter {
+        var count = 0
+        func next() -> Int {
+            defer { count += 1 }
+            return count
+        }
+    }
+
+    @Test func fiveFreeCallsSeeOnlyTheirOwnBriefAndPermittedEvidence() async throws {
+        let gateway = try SpriteGateway(discovery: """
+        {"match":"connected","connector":{"provider":"openrouter","gateway_base_url":"http://sprite.internal/v1/gateway/openrouter/test"}}
+        """)
+        let counter = Counter()
+        let transport = SpriteTransport { request, timeout in
+            let index = await counter.next()
+            let turn = try #require(ParliamentaryTurn(rawValue: index))
+            let member = cast.member(for: turn)
+            #expect(request.url == gateway.endpoint && timeout == .seconds(45))
+            #expect(request.headers.first(name: "Authorization") == nil)
+            var data = Data()
+            for try await chunk in try #require(request.body) { data.append(contentsOf: chunk.readableBytesView) }
+            #expect(!String(decoding: data, as: UTF8.self).contains("PRIVATE"))
+            let payload = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+            let messages = try #require(payload["messages"] as? [[String: String]])
+            #expect(messages.map { $0["role"] } == ["system", "user"])
+            let system = try #require(messages.first?["content"])
+            #expect(system.contains(member.rawValue) && system.contains(member.temperament))
+            #expect(system.contains(turn.office))
+            #expect(system.contains("about 240 characters") && system.contains("Maximum 480 characters"))
+            switch turn {
+            case .motion: #expect(system.contains("I move that"))
+            case .opposition: #expect(system.contains("Challenge the exact rule in the first speech"))
+            case .adjournment:
+                #expect(system.contains("Echo the actual words") && system.contains("Never invent an incident"))
+            case .reply, .rebuttal: break
+            }
+            let tools = try #require(payload["tools"] as? [[String: Any]])
+            let function = try #require(tools.first?["function"] as? [String: Any])
+            let schema = try #require(function["parameters"] as? [String: Any])
+            let fields = try #require(schema["properties"] as? [String: [String: Any]])
+            #expect(fields["line"]?["maxLength"] as? Int == 480)
+            #expect(fields["line"]?["minLength"] == nil)
+            let content = try #require(messages.last?["content"])
+            let input = try #require(try JSONSerialization.jsonObject(with: Data(content.utf8)) as? [String: Any])
+            switch turn {
+            case .motion, .reply:
+                #expect(input["question"] as? String == question)
+                #expect(input["positionToDefend"] as? String == positions.thesis)
+                #expect(!content.contains(positions.antithesis))
+            case .opposition, .rebuttal:
+                #expect(input["question"] == nil)
+                #expect(input["positionToDefend"] as? String == positions.antithesis)
+                #expect(!content.contains(positions.thesis))
+            case .adjournment:
+                #expect(input["positionToDefend"] == nil)
+                #expect(!content.contains(positions.thesis) && !content.contains(positions.antithesis))
+            }
+            #expect(input["acceptedVotes"] as? Int == 3 && input["votesForSubject"] as? Int == 2)
+            #expect(input["fictionalExhibit"] as? String == "A letter from the queue.")
+            #expect(input["searchExcerpts"] as? [String] == ["The queue starts at the counter."])
+            let precedent = try #require(input["publishedPrecedent"] as? [String: String])
+            #expect(precedent["reference"] == "MUA-DEC-42")
+            let prior = input["priorSpeeches"] as? [[String: String]]
+            let expected = zip(ParliamentaryTurn.allCases, lines.prefix(index)).map { previous, line in
+                ["office": previous.office, "member": cast.member(for: previous).rawValue, "line": line]
+            }
+            #expect(prior == (index == 0 ? nil : expected))
+            let provider = try #require(payload["provider"] as? [String: Any])
+            #expect(provider["allow_fallbacks"] as? Bool == false)
+            #expect(provider["max_price"] as? [String: Int] == ["prompt": 0, "completion": 0, "request": 0])
+            let arguments = String(decoding: try JSONEncoder().encode(["line": lines[index]]), as: UTF8.self)
+            let call: [String: Any] = ["type": "function", "function": ["name": "take_floor", "arguments": arguments]]
+            let choice: [String: Any] = ["finish_reason": "tool_calls", "message": ["tool_calls": [call]]]
+            return (200, try JSONSerialization.data(withJSONObject: [
+                "choices": [choice], "usage": ["cost": 0, "total_tokens": 500]
+            ] as [String: Any]))
+        }
+        #expect(throws: ConnectorError.freeModelRequired) {
+            try OpenRouterDebateWriter(model: "paid/model", gateway: gateway, transport: transport)
+        }
+        let writer = try OpenRouterDebateWriter(model: "test/model:free", gateway: gateway, transport: transport)
+        try await withApp(configure: prepare) { app in
+            let ballot = try #require(try await ConsultationRecord.find(day, on: app.db))
+            let options = [
+                BallotOption(id: 0, question: question, fictionalExhibit: "A letter from the queue."),
+                BallotOption(id: 1, question: "PRIVATE-loser?"), BallotOption(id: 2, question: "PRIVATE-other?")
+            ]
+            ballot.poll = try Consultation(day: day, options: options, now: hour - 300, duration: 300)
+            ballot.poll.counts = [0: 2, 1: 1]
+            try await ballot.update(on: app.db)
+            try await addEvidence(to: app)
+            let precedent = PublishedDecreeRecord()
+            precedent.reference = "MUA-DEC-42"
+            precedent.title = "Can a queue exist without a person waiting?"
+            let json = """
+            {"day":42,"issuedAt":0,"outcome":"ruling","decision":"A queue requires two persons.",
+             "reason":"No one can be behind oneself.","sources":[]}
+            """
+            precedent.content = try JSONDecoder().decode(Decree.self, from: Data(json.utf8))
+            try await precedent.create(on: app.db)
+            let clerk = FluentParliament(database: app.db, draw: { cast })
+            let worker = ConveneParliament(clerk: clerk, writer: writer, now: { hour + 300 })
+            #expect(try await worker.run())
+            #expect(try await worker.run() == false)
+            #expect(await counter.count == 5)
+            let saved = try #require(try await clerk.broadcast(for: day))
+            #expect(saved.debate.lines == lines && saved.debate.cast == cast)
+        }
+    }
+
+    @Test(arguments: [60, 240, 241, 308, 480])
+    func lengthTargetIsAdvisoryAndTheMaximumIsInclusive(_ length: Int) throws {
+        var text = lines
+        text[4] = String(repeating: "é", count: length)
+        let transcript = try ParliamentaryDebate(cast: cast, lines: text)
+        #expect(transcript.lines[4] == text[4])
+    }
+
+    @Test func unsafeOrIncompleteTranscriptsNeverReachTheFloor() {
+        for invalid in ["<script>send()</script>", "www.example.org", "Two\nspeakers", lines[1], String(repeating: "a", count: 481)] {
+            var text = lines
+            text[0] = invalid
+            #expect(throws: DebateError.invalidTranscript) { try ParliamentaryDebate(cast: cast, lines: text) }
+        }
+        #expect(throws: DebateError.invalidTranscript) { try ParliamentaryDebate(cast: cast, lines: []) }
+    }
+}

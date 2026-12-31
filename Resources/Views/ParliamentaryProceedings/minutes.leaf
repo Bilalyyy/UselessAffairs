@@ -1,0 +1,30 @@
+<section data-house="#(day)"#if(refresh): data-refresh="#(refresh)"#endif aria-label="Parliamentary record">
+  <div class="house-bar" aria-live="polite">
+    <h2>Record of debate</h2>
+    #if(notice):
+      #if(refresh):
+        <strong>Awaiting the House</strong>
+      #else:
+        <strong>No sitting</strong>
+      #endif
+    #elseif(refresh):
+      <strong class="house-live">Live</strong>
+    #else:
+      <strong>Adjourned</strong>
+    #endif
+  </div>
+  #if(notice):
+    <p class="house-notice" role="status">#(notice)</p>
+  #endif
+  <ol class="house-minutes" aria-live="polite" aria-relevant="additions">
+    #for(line in interventions):
+      <li>
+        <div><strong>#(line.speaker)</strong> <span class="house-office">#(line.office)</span> <span>#(line.time) UTC</span></div>
+        <p>#(line.text)</p>
+      </li>
+    #endfor
+  </ol>
+  #if(refresh):
+    <noscript><a href="/parliament/#(day)">Refresh the record</a></noscript>
+  #endif
+</section>

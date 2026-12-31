@@ -1,0 +1,44 @@
+# Parliamentary proceedings
+
+The public gallery stages one non-binding debate per eligible ordinary sitting. Ten fictional members can serve in any office. A draw without replacement assigns the Motion, Opposition and Speaker. The clerk saves all three identities and a single dossier with the first reservation.
+
+| Turn | Office | Prior speeches supplied |
+| --- | --- | --- |
+| Opening motion | Motion | None |
+| Opening objection | Opposition | Opening motion |
+| Reply | Motion | Both openings |
+| Rebuttal | Opposition | First three speeches |
+| Procedural adjournment | Speaker | All four speeches |
+
+Each intervention uses a fresh conversation and one free tool call. The Motion defends the dossier's thesis and the Opposition defends its antithesis. Each receives the same assignment again on their second turn. The Opposition receives the actual speeches in place of the original ballot question. The Speaker has no assigned side and draws a reason to adjourn from the exchange. Members have no research tools and cannot write to the official case.
+
+The writing target is about 240 characters per speech. A margin of 240 additional characters brings the hard limit to 480 Unicode scalars in both the tool schema and the local validator. Shorter contributions are welcome.
+
+The complete transcript starts a shared playback clock. Each speech gets roughly three words per second plus a one-second pause, with a minimum of six seconds before scaling. The clerk shortens the intervals proportionally when the exchange would exceed 90 seconds or run past the scheduled publication. Visitors arriving after adjournment can read the full record immediately.
+
+## Dossier
+
+The clerk reads the winning question, aggregate result and selection reason from the closed ballot. A fictional exhibit has its own field. The clerk includes up to four valid, distinct search receipts, favouring recent evidence. If the inquiry has no receipts, the winner's verified screening material can supply them. A published ruling may be included when its title shares at least two significant terms with the question. The comparison considers the latest 24 publications.
+
+Fluent handles storage and transactions. Bound SQLite JSON projections select the two arguments and search receipts from the matching investigation. Selecting the progress field through Fluent would also decode the private draw and the ruling. The original thesis and antithesis retain their roles even when the Minister sees them in reverse order. URLs are validated and deduplicated locally. The model receives excerpts only.
+
+## Isolation and recovery
+
+Only the tests register this feature. The application has no startup hook, scheduled job or link to the gallery.
+
+The worker exits without drawing members or reserving credits until both valid positions exist. A later invocation can then start the debate. The worker protects a full quarter's allocation for official work. Each call shares the time left among the outstanding speeches, with a 45-second ceiling and a minute reserved for the broadcast. If fewer than 15 seconds per speech remain, no further call is reserved.
+
+Each reservation and its Treasury communications entry commit together. The provider call runs outside the transaction. Only the next unreserved turn can start. A restart between validated speeches resumes with the same cast and dossier. An uncertain or invalid call consumes its reservation and stops that debate permanently. No partial transcript is published. The five-call ceiling has no retries or paid fallback.
+
+## Integration points
+
+1. Register the additive migration `CreateParliamentaryBroadcasts()` after the existing migrations. Apply it before enabling any reader or worker.
+2. Call `try registerParliament(app)` only in opted-in session deployments after the database and HTTP client have been configured.
+3. Invoke `parliament --openrouter <free-model-id>` separately from the official cycle with the existing Sprite discovery mechanism. Allow repeat wakes while the dossier is being prepared. The command does not wait in a loop.
+4. Link to `/parliament/<sitting-id>` after the ballot closes. The waiting room checks the minutes every 15 seconds while visible. Once the full exchange is filed, the server releases interventions progressively. After adjournment the complete transcript remains available. If the sitting ends without a broadcast, the waiting room stops checking. Readers never initiate model calls.
+
+Disable the worker and registration to take the gallery offline. Existing records can stay in place.
+
+## Verification
+
+Run `swift test --filter Parliament` from the package directory. The tests use an in-memory database and simulated model replies. Run `node --test Tests/Frontend/parliament.test.mjs` to check live updates, reconnection and adjournment.
