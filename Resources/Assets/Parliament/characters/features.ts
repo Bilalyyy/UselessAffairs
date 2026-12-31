@@ -1,14 +1,14 @@
 import { Color, MathUtils, Vector3 } from 'three';
-import type { Paint, Sculpt } from './sculpt';
+import type { Sculpt } from './sculpt';
 
 const pi = Math.PI;
 export const bell = (x: number, width: number) => Math.exp(-((x / width) ** 2));
 
-// Both portraits are sculpted around the seated rig's optical centres. Local
+// Portraits are sculpted around the seated rig's optical centres. Local
 // coordinates use the same head origin as Whitmore, with the eyes at y = 32.
-export function complexion(base: number): Paint {
+export function complexion(base: number) {
   const rose = new Color(0xca5447);
-  return (_u, _v, p) => {
+  return (_u: number, _v: number, p: Vector3) => {
     const x = Math.abs(p.x);
     const colour = new Color(base);
     if (p.z < 1) return colour;
@@ -26,15 +26,22 @@ export function complexion(base: number): Paint {
 export const jawBlend = (p: Vector3) =>
   (1 - MathUtils.smoothstep(p.y, 151, 156)) * MathUtils.smoothstep(p.z, 14, 30) * 0.7;
 
-export function ear(s: Sculpt, d: number, x: number, pearl: boolean) {
-  s.oval('head', 0xd88c6a, [d * x, 25.8, 1], [3.54, 5.45, 2.9], [0, 0, -d * 0.25]);
-  s.oval('head', 0xad5946, [d * (x + 0.34), 26, 3.02], [2.32, 3.99, 1], [0, 0, -d * 0.26]);
-  s.stroke('head', 0xf2b38c, [
+export function ear(s: Sculpt, d: number, x: number, pearl?: boolean, skin?: number) {
+  s.oval('head', skin ?? 0xd88c6a, [d * x, 25.8, 1], [3.54, 5.45, 2.9], [0, 0, -d * 0.25]);
+  s.oval(
+    'head',
+    skin === undefined ? 0xad5946 : new Color(skin).multiplyScalar(0.52),
+    [d * (x + 0.34), 26, 3.02],
+    [2.32, 3.99, 1],
+    [0, 0, -d * 0.26],
+  );
+  s.stroke('head', skin === undefined ? 0xf2b38c : new Color(skin).multiplyScalar(1.24), [
     [d * (x - 1), 26.3, 4, 0.1],
     [d * x, 29.7, 3.88, 0.59],
     [d * (x + 2.4), 28, 3.67, 0.62],
     [d * (x + 1), 23, 3.72, 0.12],
   ]);
+  if (pearl === undefined) return;
   s.oval('head', 0xf2ae47, [d * x, 21.41, 4], [1.88, 1.9, 1.35], undefined, 'metal');
   s.oval(
     'head',
@@ -46,7 +53,15 @@ export function ear(s: Sculpt, d: number, x: number, pearl: boolean) {
   );
 }
 
-export function eye(s: Sculpt, d: number, iris: number, lid: number, gaze: number) {
+export function eye(
+  s: Sculpt,
+  d: number,
+  iris: number,
+  lid: number,
+  gaze: number,
+  lowerLid = 0xf6ad8b,
+  slant = 0.12,
+) {
   const cx = 8 * d;
   const x = cx + gaze - d * 0.31;
   s.oval('head', 0xffeddd, [cx, 32, 18.4], [5.05, 2.44, 4.47]);
@@ -61,7 +76,7 @@ export function eye(s: Sculpt, d: number, iris: number, lid: number, gaze: numbe
   const hinge = d > 0 ? 'eyelidL' : 'eyelidR';
   for (const upper of [true, false]) {
     // Keep the eyeliner attached to the lid throughout the shared blink.
-    const edge = (t: number) => (upper ? 0.219 : -0.231) * Math.cos(t) + 0.12 * Math.sin(t);
+    const edge = (t: number) => (upper ? 0.219 : -0.231) * Math.cos(t) + slant * Math.sin(t);
     const shell = (t: number, a: number) =>
       new Vector3(
         cx + d * 5.65 * Math.sin(t) * Math.cos(a),
@@ -70,7 +85,7 @@ export function eye(s: Sculpt, d: number, iris: number, lid: number, gaze: numbe
       );
     s.surface(
       upper ? hinge : 'head',
-      (_u, v) => new Color(upper ? lid : 0xf6ad8b).multiplyScalar(0.65 + 0.35 * Math.sin(v * pi)),
+      (_u, v) => new Color(upper ? lid : lowerLid).multiplyScalar(0.65 + 0.35 * Math.sin(v * pi)),
       32,
       12,
       (u, v) => {

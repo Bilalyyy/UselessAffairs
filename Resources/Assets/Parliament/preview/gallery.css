@@ -35,6 +35,16 @@ nav:not([hidden]) {
   border: 1px solid #bc945b;
   box-shadow: 0 8px 24px #08060569;
 }
+nav a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #edcb90;
+  white-space: nowrap;
+  padding: 0 12px;
+  min-height: 42px;
+  text-underline-offset: 4px;
+}
 button {
   background: none;
   border: 1px solid transparent;
@@ -58,13 +68,14 @@ button:focus-visible {
   outline: 2px solid white;
   outline-offset: 1px;
 }
-@media (max-width: 740px) {
+@media (max-width: 940px) {
   nav:not([hidden]) {
     width: 94%;
     justify-content: center;
     flex-wrap: wrap;
   }
-  button {
+  button,
+  nav a {
     padding: 0 10px;
     font-size: 0.9rem;
     flex: auto;

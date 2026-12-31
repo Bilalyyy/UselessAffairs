@@ -55,8 +55,7 @@ export function insignia(s: Sculpt, centreX: number, centreY: number, z: number)
 
 // The right hand holds an exhibit. The left rests above the blotter.
 // Keep accessories on hand joints so they follow the same performance.
-export function restingHand(s: Sculpt, x: number, ring: boolean) {
-  const skin = 0xe1a07e;
+export function restingHand(s: Sculpt, x: number, ring: boolean, skin = 0xe1a07e, nail = 0xd98673) {
   s.oval('handL', skin, [x, 98, 65], [8.1, 4.61, 9.12], [-0.07, -0.68, 0]);
   for (let i = 0; i < 4; i++) {
     const a = x - 4.5 + i * 3.2,
@@ -78,7 +77,7 @@ export function restingHand(s: Sculpt, x: number, ring: boolean) {
     );
     s.oval(
       'handL',
-      0xd98673,
+      nail,
       [a - 7.74, 96.27, z + 5.48],
       [0.93, 1.18, 0.39],
       [0.22, 0.02, -0.54],
@@ -98,8 +97,7 @@ export function restingHand(s: Sculpt, x: number, ring: boolean) {
   }
 }
 
-export function grip(s: Sculpt, x: number, y: number, z: number) {
-  const skin = 0xe19a77;
+export function grip(s: Sculpt, x: number, y: number, z: number, skin = 0xe19a77, nail = 0xe3a090) {
   s.oval('handR', skin, [x - 4, y, z - 2.7], [6.14, 7.36, 5.44], [0, 0.21, -0.29]);
   s.stroke('handR', skin, [
     [x - 3, y - 2, z - 4, 2.6],
@@ -126,7 +124,7 @@ export function grip(s: Sculpt, x: number, y: number, z: number) {
     );
     s.oval(
       'handR',
-      0xe3a090,
+      nail,
       [end - 0.92, h, z + 4.46],
       [1.21, 0.99, 0.34],
       [-0.05, 0.52, -0.29],

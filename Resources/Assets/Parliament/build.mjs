@@ -4,7 +4,7 @@ import { copyFile, mkdir, writeFile } from 'node:fs/promises';
 
 // A self-contained preview can be opened offline without registering application routes.
 const outdir = '../../../runtime/parliament-3d';
-await mkdir(outdir, { recursive: true });
+await mkdir(outdir + '/portraits', { recursive: true });
 const exporter = '../../../runtime/parliament-tools/export.mjs';
 await build({
   entryPoints: ['tools/export.mjs'],
@@ -17,20 +17,27 @@ const { exportMember, exportMinister, exportCymbalist, models } = await import(p
 await writeFile(outdir + '/minister.glb', await exportMinister());
 await writeFile(outdir + '/cymbalist.glb', await exportCymbalist());
 for (const [name, model] of Object.entries(models)) {
-  await writeFile(outdir + '/' + name + '.glb', await exportMember(model));
+  const bytes = await exportMember(model);
+  await writeFile(outdir + '/' + name + '.glb', bytes);
+  // Offline viewers can load one local script at a time without a file server.
+  await writeFile(
+    outdir + '/portraits/' + name + '.js',
+    `document.currentScript.model="${Buffer.from(bytes).toString('base64')}";`,
+  );
 }
 
 await build({
-  loader: { '.glb': 'binary', '.mp3': 'dataurl' },
-  entryPoints: ['preview/gallery.ts'],
-  outdir,
   bundle: true,
   minify: true,
   target: 'es2022',
   format: 'iife',
   legalComments: 'inline',
+
+  loader: { '.glb': 'binary', '.mp3': 'dataurl' },
+  entryPoints: ['preview/gallery.ts', 'preview/members.ts'],
+  outdir,
 });
-for (const file of ['index.html', 'gallery.css', 'broadcast.css']) {
+for (const file of ['index.html', 'gallery.css', 'broadcast.css', 'members.html', 'members.css']) {
   await copyFile('preview/' + file, outdir + '/' + file);
 }
 await copyFile('node_modules/three/LICENSE', outdir + '/three-LICENSE.txt');

@@ -34,7 +34,7 @@ test('the gallery assigns each founding member their intended temperament', () =
 
 test('distinct performances preserve breathing, eyelids and articulation', () => {
   const neutral = seatedClips();
-  const profiles = [solemn, impatient, sceptical].map(seatedClips);
+  const profiles = Object.values(models).map(({ profile }) => seatedClips(profile));
   for (const { listening, speaking } of profiles) {
     for (const joint of ['chest', 'eyelidL', 'eyelidR']) {
       const key = joint + '.quaternion';

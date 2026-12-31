@@ -99,3 +99,204 @@ export const sceptical = {
     ],
   },
 } as const satisfies AnimationProfile;
+
+// Count three units, then hold the ruler up for inspection.
+export const methodical = {
+  listening: [
+    [0, 0],
+    [1, 5, -8],
+    [2, 1, -8],
+    [3, 5, -8],
+    [4, 1, -8],
+    [5, 5, -8],
+    [6, 1, -8],
+    [8, 0, 14],
+    [11, 0, 14],
+    [12, 0],
+  ],
+  indignation: {
+    head: [
+      [0, 0],
+      [0.4, 6, -9],
+      [0.9, 6, -9],
+      [1.31, -5, 6],
+      [2.15, 0],
+    ],
+    forearmR: [
+      [0, 0],
+      [0.56, -15],
+      [1.46, -15],
+      [2.15, 0],
+    ],
+  },
+} as const satisfies AnimationProfile;
+
+// Test each interpretation against the other side of the room.
+export const literal = {
+  listening: [
+    [0, 0],
+    [2, 0, 14, 5],
+    [5, 0, 14, 5],
+    [6.3, 1, -11, -6],
+    [9.6, 1, -11, -6],
+    [12, 0],
+  ],
+  indignation: {
+    head: [
+      [0, 0],
+      [0.7, 4, -14, -4],
+      [1.6, 4, -14, -4],
+      [2.05, -4, 6],
+      [2.7, 0],
+    ],
+    forearmR: [
+      [0, 0],
+      [0.78, -22],
+      [1.73, -22],
+      [2.7, 0],
+    ],
+  },
+} as const satisfies AnimationProfile;
+
+// Trace the figures down the receipt, then look up at the House.
+export const frugal = {
+  listening: [
+    [0, 0],
+    [1, 2, -12],
+    [3.8, 10, -12],
+    [4.18, -2, 7],
+    [6.9, -2, 7],
+    [8.8, 8, -11],
+    [10, 8, -11],
+    [12, 0],
+  ],
+  indignation: {
+    head: [
+      [0, 0],
+      [0.41, -5, 5],
+      [0.75, 2, 5],
+      [1.14, -2, 5],
+      [1.85, 0],
+    ],
+    forearmR: [
+      [0, 0],
+      [0.46, -12],
+      [0.88, -6],
+      [1.24, -12],
+      [1.85, 0],
+    ],
+  },
+} as const satisfies AnimationProfile;
+
+// A slow, conversational agreement followed by a single emphatic nod.
+export const genial = {
+  listening: [
+    [0, 0],
+    [2, 2, 13, -4],
+    [3, 6, 13, -4],
+    [4, 0, 13, -4],
+    [7, 0, -9, 3],
+    [10, 0, -9, 3],
+    [12, 0],
+  ],
+  indignation: {
+    head: [
+      [0, 0],
+      [0.9, -7],
+      [1.29, 8],
+      [1.78, -3],
+      [2.31, 0],
+    ],
+    forearmR: [
+      [0, 0],
+      [0.94, -11],
+      [1.62, -5],
+      [2.31, 0],
+    ],
+  },
+} as const satisfies AnimationProfile;
+
+// Lift the seal, stamp once and wait for acknowledgement.
+export const executive = {
+  listening: [
+    [0, 0],
+    [1, -3, 11],
+    [3.7, -3, 11],
+    [4.4, 4, 11],
+    [4.9, -2, 11],
+    [6.3, -2, -14],
+    [10.7, -2, -14],
+    [12, 0],
+  ],
+  indignation: {
+    head: [
+      [0, 0],
+      [0.67, -4, -5],
+      [0.91, 5, -5],
+      [1.39, -2],
+      [2, 0],
+    ],
+    forearmR: [
+      [0, 0],
+      [0.6, -16],
+      [0.89, 0],
+      [2, 0],
+    ],
+  },
+} as const satisfies AnimationProfile;
+
+// Look for the next claimant on both benches.
+export const apprehensive = {
+  listening: [
+    [0, 0],
+    [0.62, 2, 15],
+    [2.47, 2, 15],
+    [2.93, 1, -16],
+    [4.8, 1, -16],
+    [5.5, 0, 7],
+    [7, -4, 7],
+    [8.1, -2, -9],
+    [11, -2, -9],
+    [12, 0],
+  ],
+  indignation: {
+    head: [
+      [0, 0],
+      [0.31, -8, 7, 5],
+      [0.61, -6, -8],
+      [0.92, -5, 8],
+      [1.21, -4, -5],
+      [1.95, 0],
+    ],
+  },
+} as const satisfies AnimationProfile;
+
+// Draw a sharp distinction and close the matter.
+export const decisive = {
+  listening: [
+    [0, 0],
+    [1.4, -5, -10],
+    [4, -5, -10],
+    [4.6, 3, 10],
+    [5.3, 0, 10],
+    [9.7, 0, 10],
+    [10.4, 3],
+    [12, 0],
+  ],
+  indignation: {
+    head: [
+      [0, 0],
+      [0.24, -3, 8],
+      [0.71, 7, -5],
+      [1.05, 0, -5],
+      [1.65, 0],
+    ],
+    forearmR: [
+      [0, 0],
+      [0.28, -14],
+      [0.7, -2],
+      [1.18, -5],
+      [1.65, 0],
+    ],
+  },
+} as const satisfies AnimationProfile;

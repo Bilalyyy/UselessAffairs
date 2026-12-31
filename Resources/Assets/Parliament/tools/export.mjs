@@ -7,8 +7,20 @@ import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { holloway } from '../characters/holloway';
 import { pritchard } from '../characters/pritchard';
 import { whitmore } from '../characters/whitmore';
+import { pennington, blackwell, ashford, fairchild, langley, finch, beckett } from '../characters/members';
 import { seatedClips } from '../animation/seated';
-import { impatient, sceptical, solemn } from '../animation/personalities';
+import {
+  impatient,
+  sceptical,
+  solemn,
+  methodical,
+  literal,
+  frugal,
+  genial,
+  executive,
+  apprehensive,
+  decisive,
+} from '../animation/personalities';
 import { shadeCreases } from './occlusion.mjs';
 
 // Three's binary exporter reads Blobs through the browser FileReader API.
@@ -23,6 +35,13 @@ export const models = {
   'sir-reginald-whitmore': { create: whitmore, profile: solemn },
   'margaret-holloway': { create: holloway, profile: impatient },
   'eleanor-pritchard': { create: pritchard, profile: sceptical },
+  'arthur-pennington': { create: pennington, profile: methodical },
+  'edmund-blackwell': { create: blackwell, profile: literal },
+  'beatrice-ashford': { create: ashford, profile: frugal },
+  'winston-fairchild': { create: fairchild, profile: genial },
+  'victoria-langley': { create: langley, profile: executive },
+  'harold-finch': { create: finch, profile: apprehensive },
+  'florence-beckett': { create: beckett, profile: decisive },
 };
 
 export async function exportMember({ create, profile }) {

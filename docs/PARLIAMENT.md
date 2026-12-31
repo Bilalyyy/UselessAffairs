@@ -54,7 +54,7 @@ npm test
 npm run build
 ```
 
-Open `runtime/parliament-3d/index.html` from the repository root in a WebGL 2 browser. Keep the generated directory together when sharing the offline preview. It includes the Three.js licence. The bundle, geometry and textures require no network access at runtime.
+Open `runtime/parliament-3d/index.html` from the repository root in a WebGL 2 browser. Keep the generated directory together when sharing the offline preview. It includes the Three.js licence. The preview works offline when opened directly from disk.
 
 Choose a camera with the five buttons or keys 1–5. Drag or use the arrow keys to look around. Zoom with the wheel or plus and minus keys. Double-click to restore the current view. H toggles the controls, Escape restores them and Home returns to the public gallery. The offline preview uses the following example cast. Office assignments in the application remain independent of appearance.
 
@@ -67,7 +67,23 @@ Choose a camera with the five buttons or keys 1–5. Drag or use the arrow keys 
 
 Only the active close-up plays a listening loop. **Test speech** triggers a silent articulation study. **Indignation** plays the member's objection once. Both gestures move the head, so only one can run at a time. Reduced motion switches to straight cuts and disables automatic motion. Both buttons remain available.
 
-The build writes the three seated members, the standing Minister and the cymbalist to `runtime/parliament-3d/` and embeds them in the offline preview. Each seated member includes the resolved clips and its own skeleton instance. The protractor and pencil follow hand joints. The plate, desk shadows and extra fabric detail belong to the preview.
+The build writes ten seated members, the standing Minister and the cymbalist to `runtime/parliament-3d/`. The debate bundle embeds the example cast and the two mechanical performers. Each seated member includes the resolved clips and its own skeleton instance. The protractor and pencil follow hand joints. The plate, desk shadows and extra fabric detail belong to the preview.
+
+### Roll of Members
+
+Choose **Roll of Members** or open `members.html` to inspect the ten portraits. Each member has a direct link such as `members.html#beatrice-ashford`. The portrait viewer loads only the selected member. Over HTTP it requests the standalone GLB. When opened from disk it reads the matching script in `portraits/` to avoid local file restrictions. Keep that folder with the offline viewer. Select a name or use the arrows, then try **Close-up**, **Test speech** and **Indignation**. The viewer uses the high desk for Whitmore and a bench for the other portraits. This choice does not assign an office in a sitting.
+
+| Member | Exhibit | Personal gesture | Standalone model |
+| --- | --- | --- | --- |
+| Arthur Pennington | Graduated ruler | Counts three units and displays the scale | `arthur-pennington.glb` |
+| Edmund Blackwell | Magnifying glass | Examines the evidence from either side | `edmund-blackwell.glb` |
+| Beatrice Ashford | Itemised receipt | Checks the amount and raises the bill | `beatrice-ashford.glb` |
+| Winston Fairchild | Tablespoon | Emphasises his point with a nod | `winston-fairchild.glb` |
+| Victoria Langley | Official stamp | Brings the seal down on the desk | `victoria-langley.glb` |
+| Harold Finch | Brass key | Scans the benches for another claimant | `harold-finch.glb` |
+| Florence Beckett | Shears | Cuts the discussion short | `florence-beckett.glb` |
+
+The seven portraits in `characters/members/` compose facial proportions, hair, clothing and a hand-held exhibit independently of the motion profiles. The right grip is the exhibit's local origin. The roster test compares the exported names with the Swift draw. Each model also runs the shared rig, glTF round-trip and desk-clearance tests.
 
 ### Minister and mechanical cabinet
 

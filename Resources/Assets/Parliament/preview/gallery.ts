@@ -157,7 +157,7 @@ async function open() {
     btn.textContent = shot.name;
     btn.setAttribute('aria-pressed', String(i === current));
     btn.onclick = () => choose(i);
-    nav.append(btn);
+    nav.insertBefore(btn, nav.querySelector('a'));
     return btn;
   });
 

@@ -1,19 +1,47 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import { AnimationMixer, CatmullRomCurve3, LoopOnce, Vector3 } from 'three';
 import { Sculpt } from '../characters/sculpt';
 import { exportMember, models } from '../tools/export.mjs';
+import { memberIDs, roster, portraitID } from '../preview/roster';
 import { performer } from '../preview/performer';
 import { stations } from '../stage';
 import { joints } from '../characters/rig';
 import { whitmore } from '../characters/whitmore';
 import { seatedClips } from '../animation/seated';
 
+test('every member eligible for the draw has a unique portrait and profile', () => {
+  const swiftSource = readFileSync(
+    '../../../Sources/UselessAffairs/Features/ParliamentaryProceedings/Application/Parliamentarian.swift',
+    'utf8',
+  );
+  const names = Array.from(swiftSource.matchAll(/^\s*case\s+\w+\s*=\s*"([^"]+)"/gm), ([, name]) =>
+    name.toLowerCase().replaceAll(' ', '-'),
+  );
+  assert.ok(names.length > 0);
+  assert.deepEqual([...memberIDs].sort(), names.sort());
+  for (const id of memberIDs) {
+    assert.equal(roster[id].name.toLowerCase().replaceAll(' ', '-'), id);
+    assert.equal(portraitID('#' + id), id);
+  }
+  assert.deepEqual(Object.keys(models).sort(), names.sort());
+  assert.equal(new Set(Object.values(models).map((model) => model.create)).size, names.length);
+});
+
+test('portrait links resolve only registered members, even when opened from disk', () => {
+  for (const hash of ['', '#../gallery', '#constructor', '#__proto__', '#%2e%2e/script', '#not-a-member']) {
+    assert.equal(portraitID(hash), 'arthur-pennington');
+  }
+});
+
 function checkPose(scene, clip, time) {
   for (const track of clip.tracks) {
     const joint = scene.getObjectByName(track.name.split('.')[0]);
     const expected = track.createInterpolant().evaluate(time);
-    joint.quaternion.toArray().forEach((value, i) => assert.ok(Math.abs(value - expected[i]) < 1e-5, track.name));
+    joint.quaternion
+      .toArray()
+      .forEach((value, i) => assert.ok(Math.abs(value - expected[i]) < 1e-5, track.name));
   }
 }
 
@@ -22,6 +50,7 @@ for (const [name, model] of Object.entries(models)) {
   const { listening, speaking, indignation } = seatedClips(profile);
   test(name + ' has finite geometry, unit normals and normalized joint weights', () => {
     const member = create();
+    assert.equal(member.name.toLowerCase().replaceAll('_', '-'), name);
     const { position, normal, color, skinWeight, skinIndex } = member.geometry.attributes;
     assert.deepEqual(
       member.skeleton.bones.map((b) => b.name),
@@ -182,6 +211,8 @@ for (const [name, model] of Object.entries(models)) {
         if (speaker || index === 0) assert.ok(lowest < deskHeight + 0.023);
       }
     }
+    if (name === 'victoria-langley')
+      assert.ok(rightHandHeights[0] < deskHeight + 0.005, 'the seal must reach the desk');
     if (profile?.indignation?.forearmR || profile?.indignation?.handR) {
       assert.ok(Math.max(...rightHandHeights) - rightHandHeights[0] > 0.015, 'lift the exhibit');
       assert.ok(Math.abs(rightHandHeights.at(-1) - rightHandHeights[0]) < 1e-6, 'lower the exhibit');

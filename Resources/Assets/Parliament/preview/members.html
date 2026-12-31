@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <title>Roll of Members · Ministry of Useless Affairs</title>
+    <link rel="stylesheet" href="members.css" />
+    <script defer src="members.js"></script>
+  </head>
+  <body>
+    <header>
+      <a href="index.html">← Public gallery</a>
+      <h1>Roll of Members</h1>
+      <span id="number"></span>
+    </header>
+    <main>
+      <canvas aria-label="Parliamentary portrait"></canvas>
+      <p role="status">Preparing the chamber…</p>
+    </main>
+    <footer>
+      <div>
+        <button id="previous" aria-label="Previous member">‹</button>
+        <select aria-label="Member"></select>
+        <button id="next" aria-label="Next member">›</button>
+      </div>
+      <div>
+        <button id="zoom" aria-pressed="false">Close-up</button>
+        <button id="speak">Test speech</button>
+        <button id="react">Indignation</button>
+      </div>
+    </footer>
+  </body>
+</html>

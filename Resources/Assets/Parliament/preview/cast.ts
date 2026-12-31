@@ -5,13 +5,14 @@ import pritchard from '../../../../runtime/parliament-3d/eleanor-pritchard.glb';
 import { contactShadow } from '../environment/details';
 import { stations, type Office } from '../stage';
 import { breakfastExhibit } from './exhibit';
+import { roster } from './roster';
 import { performer } from './performer';
 
 // A fixed cast for the offline study. No office is baked into a member's GLB.
 const seating = [
-  { office: 'speaker', name: 'Sir Reginald Whitmore', asset: whitmore, hands: [-0.28, 0.28] },
-  { office: 'motion', name: 'Margaret Holloway', asset: holloway, hands: [0.21] },
-  { office: 'opposition', name: 'Eleanor Pritchard', asset: pritchard, hands: [0.14, -0.17] },
+  { office: 'speaker', asset: whitmore, ...roster['sir-reginald-whitmore'] },
+  { office: 'motion', asset: holloway, ...roster['margaret-holloway'] },
+  { office: 'opposition', asset: pritchard, ...roster['eleanor-pritchard'] },
 ] as const;
 
 type Member = Awaited<ReturnType<typeof performer>> & { name: string };
