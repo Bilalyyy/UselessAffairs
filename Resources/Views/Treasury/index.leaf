@@ -43,9 +43,11 @@
       The Treasury records each decree upon publication and each public poll upon opening.
       Direct selections incur no electoral charge. Accepted ballots are counted once when the closed
       result enters the investigation file.</p>
-    <p>Ministerial deliberations and parliamentary proceedings share one monthly ceiling of #(sharedAuthority).
+    <p>Ministerial deliberations, parliamentary proceedings and institutional deterioration
+      share one monthly ceiling of #(sharedAuthority).
       Replaying a debate incurs no further charge. Unused daily deliberations
       lapse at midnight UTC. Each reservation commits one unit, even if the attempt yields no finding.
       Reuse of an existing source incurs no further charge.</p>
+    <p>Expenditure on institutional deterioration remains payable even where the original matter is found to be sufficiently useless.</p>
   #endexport
 #endextend

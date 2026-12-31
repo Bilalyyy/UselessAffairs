@@ -14,28 +14,17 @@ struct MinistryViewModel: Encodable, Sendable {
     let directory = MinistryDirectory()
     let reference: String?
     let decreeLink: String?
+    let replayLink: String?
     let question: String?
     let reportLink: String?
     let figures: [Figure]
     let expenditureNote: String?
-    let reportYear: Int?
-    let refinements: [Figure]
 
-    init(_ latest: MinistryCase?, report: RefinementReport? = nil) {
-        reportYear = report?.year
-        refinements = report.map { report in
-            [
-                Figure(label: "Matters referred", value: String(report.referred)),
-                Figure(label: "Revisions adopted", value: String(report.adopted)),
-                Figure(label: "Originals upheld", value: String(report.retained)),
-                Figure(label: "No decision recorded", value: String(report.referred - report.adopted - report.retained)),
-                Figure(label: "Recorded commitments", value: ministerialAmount(report.commitments)),
-                Figure(label: "Practical benefit required", value: "None")
-            ]
-        } ?? []
+    init(_ latest: MinistryCase?, hasReplay: Bool = false) {
         reference = latest?.reference
         // A saved link must still reach this decree after it leaves the first page.
         decreeLink = latest.map { PublicRecordPath.decree($0.publicationID) }
+        replayLink = hasReplay ? latest.map { PublicRecordPath.parliamentaryReplay($0.day) } : nil
         question = latest?.question
         reportLink = latest.flatMap { $0.ballot == nil ? nil : PublicRecordPath.consultation($0.day) }
         expenditureNote = latest?.commitments.flatMap(Self.additionalChargesNote)

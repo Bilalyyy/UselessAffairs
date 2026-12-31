@@ -38,6 +38,7 @@ Each reservation and its parliamentary Treasury entry commit together against th
 2. Schedule `Scripts/daily-cycle "$MUA_MODEL"` once every five minutes. With a session schedule and OpenRouter discovery, the launcher runs `parliament --openrouter "$MUA_MODEL"` after the official cycle, even if Buffer is disabled. It sends a termination signal after 240 seconds and allows five more seconds before a forced stop. A parliamentary failure leaves the core exit status intact and allows communications to proceed. The next wake checks the saved dossier again.
 3. The closed consultation card links to `/parliament/<sitting-id>` for the active ordinary sitting and recorded exchanges. While visible, the waiting room checks the minutes every 15 seconds. It stops if the sitting ends without a broadcast. The server releases speeches progressively.
 4. Once the Speaker’s intervention is public, the minutes offer **Watch the debate in 3D**. The same release check protects direct requests to `/parliament/<sitting-id>/gallery`. A visitor can watch the entire performance from the beginning, independently of other visitors. The written record stays available without JavaScript or WebGL.
+5. The homepage links to the recording for the latest published decree when available. A new decree without a recording removes the previous link, even if the two cases share a title.
 
 The written record and 3D gallery disclose that AI generated the debate. The record shows the posted cost at adjournment. The gallery shows it when playback ends and hides it again on rewind or replay. Playback incurs no charge.
 
@@ -45,7 +46,7 @@ The screening page receives only the sitting number, public question, saved appo
 
 If audio stalls for two seconds during playback, the opening continues silently from the last frame. Losing the graphics context pauses the sitting and restores the link to the written record. Playback can resume when the browser restores the context.
 
-Run the asset build below before starting Vapor locally or building a Docker image. It generates `Public/assets/parliament/3d/` alongside the separate offline study. The release workflow packages only the public assets. On startup, an installation without the player keeps the written minutes and omits the replay route.
+Run the asset build below before starting Vapor locally or building a Docker image. It generates `Public/assets/parliament/3d/` alongside the separate offline study. The release workflow packages only the public assets. Vapor checks the player script, stylesheet and all twelve 3D models at startup. If any required file is missing, unreadable or empty, the written minutes remain available and Vapor omits the replay route and links.
 
 ## Verification
 

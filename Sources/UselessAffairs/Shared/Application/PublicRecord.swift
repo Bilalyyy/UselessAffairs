@@ -8,6 +8,10 @@ enum PublicRecordPath {
     static func decree(_ publicationID: Int) -> String {
         "/decrees/\(publicationID)"
     }
+
+    static func parliamentaryReplay(_ day: Int) -> String {
+        "/parliament/\(day)/gallery"
+    }
 }
 
 extension Date.VerbatimFormatStyle {

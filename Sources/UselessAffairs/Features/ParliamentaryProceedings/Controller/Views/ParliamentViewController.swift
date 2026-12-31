@@ -105,8 +105,7 @@ struct ParliamentViewModel: Encodable, Sendable {
                 time: stamp.formatted(Date.VerbatimFormatStyle.utcClock), text: broadcast.debate.lines[index]
             )
         }
-        // The final speech is public at its release, even while the Speaker is still on the floor.
-        if hasPlayer, released.count == turns.count {
+        if hasPlayer, broadcast.canReplay(at: time) {
             replay = Replay(number: day, question: question, cast: broadcast.debate.cast,
                             lines: interventions.map(\.text))
         }

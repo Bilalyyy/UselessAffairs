@@ -98,6 +98,15 @@ struct MinistryDirectory: Encodable, Sendable {
             duty: "Examines the motion and the objections raised by the opposition. The Minister may pursue a new lead, favour either submission, set another rule or, exceptionally, leave the debate open by decree. Each action must pass the rules of procedure."
         ),
         .init(
+            title: "The House of Useless Affairs",
+            designation: .swift("Parliamentary proceedings", "ParliamentaryProceedings/Application/ConveneParliament.swift"),
+            duty: """
+                Three members are drawn by lot from a standing assembly of ten. \
+                The Motion proposes, the Opposition objects and the Speaker adjourns. \
+                The Minister is under no obligation to have listened.
+                """
+        ),
+        .init(
             title: "Office of Official Publications",
             designation: .swift("Decrees", "Decrees/Application/Decree.swift"),
             duty: "Checks the record and citation references before entering the determination, its reasons and sources in the Register. Each consultation may give rise to one decree."
@@ -164,6 +173,11 @@ struct MinistryDirectory: Encodable, Sendable {
             title: "Public Counter",
             designation: .init("Vapor · Leaf", "https://docs.vapor.codes/leaf/overview/"),
             duty: "Receives ballots and provides access to the Register, electoral reports and accounts. A visit cannot commission an inquiry."
+        ),
+        .init(
+            title: "Public Gallery",
+            designation: .init("Three.js · TypeScript", "https://threejs.org/"),
+            duty: "Permits citizens to witness parliamentary proceedings in three dimensions. Attendance is optional. Understanding is neither required nor guaranteed."
         ),
         .init(
             title: "Office of Works",

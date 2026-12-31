@@ -35,6 +35,9 @@
       #if(question):
         <div class="file-links">
           <a href="#(decreeLink)">Read the decree</a>
+          #if(replayLink):
+            <a href="#(replayLink)">Watch the parliamentary debate</a>
+          #endif
           #if(reportLink):
             <a href="#(reportLink)">Electoral integrity report</a>
           #endif
@@ -65,16 +68,6 @@
         #endfor
       </ol>
     </section>
-    #if(reportYear):
-      <section class="case-file" aria-labelledby="refinements">
-        <h2 id="refinements">Annual return on the deterioration of institutional relevance · #(reportYear)</h2>
-        <dl>
-          #for(figure in refinements):
-            <div><dt>#(figure.label)</dt><dd>#(figure.value)</dd></div>
-          #endfor
-        </dl>
-      </section>
-    #endif
     <section aria-labelledby="services">
       <h2 id="services">Standing services</h2>
       <ul class="directory">

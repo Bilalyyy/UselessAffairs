@@ -48,10 +48,10 @@ private func registerPublicRecords(_ app: Application, sessions: Bool) throws {
     app.asyncCommands.use(TreasuryCommand(reader: treasury), as: "treasury")
     try app.register(collection: TreasuryViewController(readStatement: ReadMonthlyStatement(reader: treasury)))
     let ministry = ReadMinistry(
-        decrees: reader, ballots: FluentClosedBallotReader(database: app.db), treasury: treasury,
-        refinements: FluentRefinementReportReader(database: app.db)
+        decrees: reader, ballots: FluentClosedBallotReader(database: app.db), treasury: treasury
     )
-    try app.register(collection: MinistryViewController(ministry: ministry))
+    let replays = sessions ? try registerParliament(app) : nil
+    try app.register(collection: MinistryViewController(ministry: ministry, replays: replays))
     let register = ReadDecreeRegister(reader: reader, treasury: treasury)
     let citizens = FluentCitizenRegister(database: app.db)
     try app.register(collection: DecreeRegisterViewController(
@@ -59,7 +59,6 @@ private func registerPublicRecords(_ app: Application, sessions: Bool) throws {
     ))
     if sessions {
         app.storage[SessionLayout.self] = true
-        try registerParliament(app)
         try app.register(collection: SittingViewController(reader: FluentSittingReader(database: app.db)))
         try app.register(collection: CitizenActionController(writer: citizens, origin: .configured))
     }

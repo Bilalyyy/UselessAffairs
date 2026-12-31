@@ -225,6 +225,7 @@ struct ParliamentTests {
             let clerk = FluentParliament(database: app.db)
             let first = try #require(try await clerk.reserve(day: day, at: hour))
             try await clerk.file(lines[0], for: first, at: hour + 1)
+            #expect(try await !clerk.hasReplay(for: day, at: hour + 900))
             try app.register(collection: ParliamentViewController(
                 reader: clerk, treasury: FluentTreasury(database: app.db), hasPlayer: true, now: { hour + 900 }))
             let client = try app.testing()
@@ -403,6 +404,77 @@ struct ParliamentTests {
         }
     }
 
+    enum GalleryBuild: CaseIterable { case complete, missingMember, emptyScript }
+
+    @Test(arguments: GalleryBuild.allCases)
+    func homeLinksOnlyToTheLatestPlayableDebate(_ build: GalleryBuild) async throws {
+        // Exercise route registration independently of a local or CI asset build.
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let assets = root.appendingPathComponent("assets/parliament/3d")
+        try FileManager.default.createDirectory(at: assets, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let installed = build == .complete
+        // Use the public asset names from the 3D roster, independently of Swift display names.
+        let files = [
+            "player.js", "player.css", "minister.glb", "cymbalist.glb",
+            "sir-reginald-whitmore.glb", "margaret-holloway.glb", "eleanor-pritchard.glb",
+            "arthur-pennington.glb", "edmund-blackwell.glb", "beatrice-ashford.glb",
+            "winston-fairchild.glb", "victoria-langley.glb", "harold-finch.glb", "florence-beckett.glb"
+        ]
+        for file in files {
+            if build == .missingMember && file == "sir-reginald-whitmore.glb" { continue }
+            let contents = build == .emptyScript && file == "player.js" ? Data() : Data([1])
+            try contents.write(to: assets.appendingPathComponent(file))
+        }
+        try await withApp(configure: { app in
+            app.directory.publicDirectory = root.path + "/"
+            try await configure(app, policy: ConsultationPolicy(schedule: .sessions))
+            try await seedBallot(app)
+            try await addEvidence(to: app, receipts: false)
+        }) { app in
+            func publish(_ sitting: Int) async throws {
+                let decree = PublishedDecreeRecord()
+                decree.reference = PublishedDecree.reference(for: sitting)
+                decree.title = question
+                let issued = Date(timeIntervalSince1970: SittingClock(sitting).publication)
+                let json = """
+                {"day":\(sitting),"issuedAt":\(issued.timeIntervalSinceReferenceDate),
+                 "outcome":"ruling","decision":"One person suffices.",
+                 "reason":"The first place is occupied.","sources":[]}
+                """
+                decree.content = try JSONDecoder().decode(Decree.self, from: Data(json.utf8))
+                try await decree.create(on: app.db)
+            }
+            let clerk = FluentParliament(database: app.db)
+            let worker = ConveneParliament(clerk: clerk, writer: Writer(lines: lines), now: { hour })
+            #expect(try await worker.run())
+            let client = try app.testing()
+            let path = "/parliament/\(day)/gallery"
+            let label = "Watch the parliamentary debate"
+            let unpublished = try await client.sendRequest(.GET, "/")
+            #expect(!unpublished.body.string.contains(label))
+            try await publish(day)
+            let home = try await client.sendRequest(.GET, "/")
+            let html = home.body.string
+            #expect(home.status == .ok && html.contains("Latest case"))
+            #expect(html.contains("href=\"\(path)\">\(label)</a>") == installed)
+            #expect(!html.contains(lines[0]) && !html.contains("player.js"))
+            #expect(try await client.sendRequest(.GET, path).status == (installed ? .ok : .notFound))
+            let record = try await client.sendRequest(.GET, "/parliament/\(day)")
+            #expect(record.status == .ok && record.body.string.contains(lines[4]))
+            #expect(record.body.string.contains("house-replay") == installed)
+
+            // An identical title in a later case must never inherit this sitting's recording.
+            try await publish(day + 4)
+            let newer = try await client.sendRequest(.GET, "/")
+            #expect(newer.status == .ok && !newer.body.string.contains(label))
+            try await CreateParliamentaryBroadcasts().revert(on: app.db)
+            let unavailable = try await client.sendRequest(.GET, "/")
+            #expect(unavailable.status == .ok && !unavailable.body.string.contains(label))
+            #expect(try await TreasuryEntryRecord.query(on: app.db).count() == 6)
+        }
+    }
+
     @Test(arguments: [false, true])
     func replayRequiresTheLastPublicSpeechAndAnInstalledPlayer(_ installed: Bool) async throws {
         try await withApp(configure: prepareWithBriefs) { app in
@@ -411,6 +483,8 @@ struct ParliamentTests {
             #expect(try await worker.run())
             let saved = try #require(try await clerk.broadcast(for: day))
             let release = try #require(saved.releases.last)
+            #expect(try await clerk.hasReplay(for: day, at: release - 0.01) == false)
+            #expect(try await clerk.hasReplay(for: day, at: release))
             let early = ParliamentViewModel(.broadcasting(saved), day: day, at: release - 0.01, hasPlayer: installed)
             #expect(early.replay == nil && early.interventions.count == 4)
             try app.register(collection: ParliamentViewController(
@@ -467,6 +541,10 @@ struct ParliamentTests {
         let late = try playback(words: Array(repeating: 90, count: 5), start: hour + 840)
         #expect(late.releases.map { $0 - hour } == [840, 852, 864, 876, 888])
         #expect(late.adjournedAt == hour + 900)
+        let lastSecond = try playback(words: [48, 57, 46, 61, 37], start: hour + 899.2)
+        #expect(lastSecond.adjournedAt == hour + 900)
+        #expect(lastSecond.canReplay(at: lastSecond.adjournedAt))
+        #expect(lastSecond.releases.allSatisfy { $0 <= lastSecond.adjournedAt })
         let archived = ParliamentViewModel(.broadcasting(normal), day: day, at: hour + 87)
         #expect(archived.refresh == nil && archived.interventions.count == 5)
     }

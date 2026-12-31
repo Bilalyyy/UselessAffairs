@@ -14,13 +14,51 @@ struct TreasuryTests {
         let date = try Date("2028-02-29T23:59:59Z", strategy: .iso8601)
         let zero = ServiceTotal(units: 0, amount: 0)
         let spent = ServiceExpenditure(publications: zero, openings: zero, ballots: zero,
-                                       deliberations: zero, parliament: zero, searches: zero)
+                                       deliberations: zero, parliament: zero, refinement: zero, searches: zero)
         let statement = MonthlyStatement(period: BudgetPeriod(date), expenditure: spent)
         #expect(statement.deliberationCeiling == 29 * 1_000 * 1_000)
         #expect(statement.researchCeiling == 900 * 2_500)
         #expect(statement.authorizedResearch == 31_250_000)
         #expect(TreasuryViewModel(statement).month == "February 2028")
         #expect(TreasuryViewModel(statement).divisions.compactMap(\.authorized) == ["M$ 31,250,000"])
+    }
+
+    @Test func deteriorationPartitionsTheMonthlyModelAllowanceAtThePostedRate() async throws {
+        try await withApp(configure: prepare) { app in
+            let date = try Date("2026-12-31T23:59:59Z", strategy: .iso8601)
+            let period = BudgetPeriod(date)
+            let treasury = FluentTreasury(database: app.db)
+            let id = Investigation.id(forConsultation: period.sitting.id)
+            let office = "refinement-\(period.day)"
+            let postings: [TreasuryPosting] = [
+                .init(investigationID: id, phase: .selection, resource: .deliberation, slot: 1),
+                .init(investigationID: id, phase: .parliament, resource: .deliberation, slot: 2),
+                .init(investigationID: office, phase: .refinement, resource: .deliberation, slot: 3),
+                .init(investigationID: id, phase: .investigation, resource: .search, slot: 1)
+            ]
+            for posting in postings {
+                try await treasury.post(posting, period: period, at: date.timeIntervalSince1970)
+            }
+            let historical = try #require(try await TreasuryEntryRecord.query(on: app.db)
+                .filter(\.$phase == .refinement).first())
+            historical.amount = 800
+            try await historical.update(on: app.db)
+
+            let read = ReadMonthlyStatement(reader: treasury)
+            let statement = try await read(at: date)
+            let spent = statement.expenditure
+            #expect(spent.deliberations == ServiceTotal(units: 3, amount: 2_800))
+            #expect(spent.ministerialDeliberations == ServiceTotal(units: 1, amount: 1_000))
+            #expect(spent.parliament == ServiceTotal(units: 1, amount: 1_000))
+            #expect(spent.refinement == ServiceTotal(units: 1, amount: 800))
+            #expect(spent.research == 5_300 && spent.total == 5_300)
+            #expect(CaseExpenditure(try await treasury.journal(for: id)).total == 4_500)
+            let division = try #require(TreasuryViewModel(statement).divisions.last)
+            #expect(division.lines.map(\.committed) == ["M$ 1,000", "M$ 1,000", "M$ 800", "M$ 2,500"])
+            #expect(division.committed == "M$ 5,300")
+            let january = try await read(at: date.addingTimeInterval(1))
+            #expect(january.expenditure.refinement == ServiceTotal(units: 0, amount: 0))
+        }
     }
 
     @Test func mixedParliamentaryJournalsKeepOriginalRatesAndDoNotAbsorbGazetteCalls() async throws {

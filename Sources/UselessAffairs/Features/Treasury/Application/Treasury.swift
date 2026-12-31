@@ -97,13 +97,18 @@ struct ServiceExpenditure: Sendable, Equatable {
     let publications: ServiceTotal
     let openings: ServiceTotal
     let ballots: ServiceTotal
-    // Parliament draws from the same quota. Only the inclusive amount feeds the division total.
+    // Parliament and refinement are subsets of deliberations. Only the inclusive
+    // amount feeds the division total, regardless of the outcome of each attempt.
     let deliberations: ServiceTotal
     let parliament: ServiceTotal
+    let refinement: ServiceTotal
     let searches: ServiceTotal
 
     var ministerialDeliberations: ServiceTotal {
-        ServiceTotal(units: deliberations.units - parliament.units, amount: deliberations.amount - parliament.amount)
+        ServiceTotal(
+            units: deliberations.units - parliament.units - refinement.units,
+            amount: deliberations.amount - parliament.amount - refinement.amount
+        )
     }
 
     var administration: Int { publications.amount }

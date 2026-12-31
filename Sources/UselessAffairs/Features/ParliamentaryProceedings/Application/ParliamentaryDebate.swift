@@ -90,6 +90,12 @@ struct ParliamentaryBroadcast: Sendable {
     let releases: [TimeInterval]
     let adjournedAt: TimeInterval
 
+    // The Speaker's intervention is public at its release, before formal adjournment.
+    func canReplay(at time: TimeInterval) -> Bool {
+        guard let finalRelease = releases.last else { return false }
+        return finalRelease <= time
+    }
+
     init(matter: DebateMatter, debate: ParliamentaryDebate, started: TimeInterval) {
         self.matter = matter
         self.debate = debate
@@ -105,7 +111,8 @@ struct ParliamentaryBroadcast: Sendable {
         var elapsed: TimeInterval = 0
         releases = durations.map { seconds in
             defer { elapsed += seconds }
-            return started + (elapsed * duration / total).rounded()
+            // Rounding a shortened sitting must never release a speech after adjournment.
+            return started + min(duration, (elapsed * duration / total).rounded())
         }
         adjournedAt = started + duration
     }
@@ -119,4 +126,8 @@ enum ParliamentaryGallery: Sendable {
 
 protocol ParliamentaryReader: Sendable {
     func gallery(for day: Int, at time: TimeInterval) async throws -> ParliamentaryGallery?
+}
+
+protocol ParliamentaryReplayReader: Sendable {
+    func hasReplay(for day: Int, at time: TimeInterval) async throws -> Bool
 }

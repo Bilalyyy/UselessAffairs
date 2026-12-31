@@ -117,6 +117,7 @@ struct MinistryTests {
             #expect(!html.contains("expenditure-note"))
             #expect(!html.contains("Search limit per case"))
             #expect(!html.contains("Latest case"))
+            #expect(!html.contains("Watch the parliamentary debate"))
             #expect(!html.contains("Annual return on the deterioration"))
             #expect(html.contains("Office of Institutional Deterioration"))
             #expect(!html.contains("<form"))
@@ -125,12 +126,18 @@ struct MinistryTests {
                          "Tavily", "Fly Sprites", "SQLite", "Vapor", "National Archives", "GitHub Actions",
                          "Daily cycle · Fly Automations", "Topic selection · Swift", "Investigations · Swift",
                          "Founding Commission", "Office of Rejected Affairs Appeals", "National Reserve of Unresolved Affairs",
-                         "Directorate of Investigations", "Decrees", "Treasury",
+                         "Directorate of Investigations", "The House of Useless Affairs", "Parliamentary proceedings · Swift",
+                         "Public Gallery", "Three.js · TypeScript", "Decrees", "Treasury",
                          "Court of Administrative Appeals", "Office of Further Clarification",
                          "Office of Ministerial Consistency", "Office of Public Communications", "Buffer", "LinkedIn"] {
                 #expect(html.contains(term), "Missing directory entry for \(term)")
             }
             let directory = MinistryDirectory()
+            #expect(directory.procedure.contains { $0.title == "The House of Useless Affairs" })
+            #expect(directory.services.contains { $0.title == "Public Gallery" })
+            #expect(html.contains("The Minister is under no obligation to have listened."))
+            #expect(html.contains("Permits citizens to witness parliamentary proceedings in three dimensions."))
+            #expect(html.contains("Attendance is optional. Understanding is neither required nor guaranteed."))
             let offices = directory.appointments + directory.procedure + directory.services
             let entries = html.components(separatedBy: "<details class=\"office\">").dropFirst()
             #expect(entries.count == offices.count)
@@ -182,9 +189,11 @@ struct MinistryTests {
         #expect(investigations.designation.href == source + "Sources/UselessAffairs/Features/Investigations/Application/RunInvestigation.swift")
         let research = try #require(directory.services.first { $0.title == "Bureau of Documentary Research" })
         #expect(research.designation.href == "https://fly.io/sprites/ecosystem/#connectors/tavily")
+        let gallery = try #require(directory.services.first { $0.title == "Public Gallery" })
+        #expect(gallery.designation.href == "https://threejs.org/")
     }
 
-    @Test func annualReturnPublishesOnlyAggregateFiguresAndActualCharges() async throws {
+    @Test func retainedOriginalIsChargedOnceInTreasuryWithoutAnAnnualReturnOnTheHomepage() async throws {
         try await withApp(configure: prepare) { app in
             let timestamp = Date().timeIntervalSince1970
             let today = Int(timestamp / 86_400)
@@ -203,13 +212,18 @@ struct MinistryTests {
             row.job = try #require(ReserveRefinement(entry))
             try await row.create(on: app.db)
             try await updateBudget(on: app.db, timestamp: timestamp, .refinement(day: today))
-            let response = try await app.testing().sendRequest(.GET, "/")
-            let html = response.body.string
-            #expect(html.contains("Annual return on the deterioration of institutional relevance"))
-            #expect(html.contains("Originals upheld</dt><dd>1"))
-            #expect(html.contains("Recorded commitments</dt><dd>M$ 1,000"))
-            #expect(!html.contains(topic.question))
-            #expect(!html.contains(topic.query))
+            let client = try app.testing()
+            let home = try await client.sendRequest(.GET, "/").body.string
+            #expect(home.contains("Office of Institutional Deterioration"))
+            #expect(!home.contains("Annual return") && !home.contains("Originals upheld"))
+            let html = try await client.sendRequest(.GET, "/treasury").body.string
+            #expect(html.contains("Institutional deterioration<small>1 × M$ 1,000</small>"))
+            #expect(html.contains("Ministerial deliberation<small>0 × M$ 1,000</small>"))
+            #expect(html.contains("Expenditure on institutional deterioration remains payable even where the original matter is found to be sufficiently useless."))
+            for page in [home, html] {
+                #expect(!page.contains(topic.question) && !page.contains(topic.query))
+            }
+            #expect(try await RefinementRecord.find(today, on: app.db)?.stage == .retained)
             #expect(try await TreasuryEntryRecord.query(on: app.db).count() == 1)
         }
     }

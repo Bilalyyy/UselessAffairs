@@ -124,7 +124,7 @@ struct FluentTreasury: TreasuryJournal, CaseExpenditureReader, MonthlyExpenditur
             return try await ServiceExpenditure(
                 publications: charges(.publication), openings: charges(.opening), ballots: charges(.counting),
                 deliberations: reservations(.deliberation), parliament: parliamentaryReservations(),
-                searches: reservations(.search)
+                refinement: reservations(.deliberation, phase: .refinement), searches: reservations(.search)
             )
         }
     }

@@ -49,12 +49,14 @@ The [monthly statement](http://127.0.0.1:8080/treasury) reports commitments in M
 | General Administration | Official publication | M$ 250 per decree issued |
 | Public Consultation | Electoral administration | M$ 500 per public poll opened |
 | Public Consultation | Ballot counting | M$ 10 per accepted ballot at transfer to the investigation |
-| Research & Investigation | Ministerial deliberation | M$ 1,000 per model reservation |
+| Research & Investigation | Ministerial deliberation | M$ 1,000 per model reservation outside Parliament and the Office of Institutional Deterioration |
+| Research & Investigation | Parliamentary proceedings | M$ 1,000 per reserved intervention |
+| Research & Investigation | Institutional deterioration | M$ 1,000 per reserved draft or comparison |
 | Research & Investigation | Documentary research | M$ 2,500 per search reservation |
 
-The research ceiling reflects the daily model allowance and the maximum included search allocation after reserves. Actual availability depends on current quotas. The other divisions record services as incurred. Direct selection bypasses both electoral charges. An open poll with no votes incurs only the opening charge.
+The three model services share one allowance. Each reservation appears on exactly one service line. The research ceiling reflects the daily model allowance and the maximum included search allocation after reserves. Actual availability depends on current quotas. The other divisions record services as incurred. Direct selection bypasses both electoral charges. An open poll with no votes incurs only the opening charge.
 
-The register breaks down each decree’s recorded commitments by preliminary assessment, public consultation, investigation and publication. Operators can inspect an individual journal using the case identifier printed by `investigate`, or the consultation identifier as in this example.
+The register breaks down each decree’s recorded commitments by preliminary assessment, public consultation, investigation, parliamentary proceedings and publication. Operators can inspect an individual journal using the case identifier printed by `investigate`, or the consultation identifier as in this example.
 
 ```sh
 swift run UselessAffairs treasury consultation-20814
@@ -296,7 +298,7 @@ While a ballot is open, the Office can use an idle wake or the interval between 
 
 The Office uses the reader’s comment to revise one promising unseen alternate, falling back to the National Reserve if none is available. A second reader sees the two anonymous versions in alternating order. Only a clear improvement on the same premise can qualify an unseen alternate or replace a question in reserve. A tie confers no new eligibility.
 
-Run migrations before upgrading. The Office uses up to two free model calls per UTC day and no searches. Its commitments appear under `refinement-<UTC day>` in the Treasury. The Ministry publishes annual totals once work begins. The original ballot, votes, recall date and two-candidacy limit remain intact.
+Run migrations before upgrading. The Office uses up to two free model calls per UTC day and no searches. Its commitments appear under `refinement-<UTC day>` in the Treasury. The monthly statement lists these reservations under **Institutional deterioration**, including attempts that leave the original wording intact. The original ballot, votes, recall date and two-candidacy limit remain intact.
 
 ## Investigate closed ballots
 

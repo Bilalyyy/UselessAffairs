@@ -59,6 +59,7 @@ struct TreasuryViewModel: Encodable, Sendable {
                 Line("Ministerial deliberation", rate: TreasuryResource.deliberation.rate,
                      usage: spent.ministerialDeliberations),
                 Line("Parliamentary proceedings", rate: TreasuryResource.deliberation.rate, usage: spent.parliament),
+                Line("Institutional deterioration", rate: TreasuryResource.deliberation.rate, usage: spent.refinement),
                 Line("Documentary research", rate: TreasuryResource.search.rate, usage: spent.searches,
                      authorized: statement.researchCeiling)
             ], authorized: ministerialAmount(statement.authorizedResearch), committed: ministerialAmount(spent.research))

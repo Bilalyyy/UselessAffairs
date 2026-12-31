@@ -28,7 +28,7 @@ struct CreateParliamentaryBroadcasts: AsyncMigration {
     }
 }
 
-struct FluentParliament: ParliamentaryClerk, ParliamentaryReader {
+struct FluentParliament: ParliamentaryClerk, ParliamentaryReader, ParliamentaryReplayReader {
     let database: any Database
     var draw: @Sendable () -> ParliamentaryCast = ParliamentaryCast.draw
 
@@ -108,8 +108,7 @@ struct FluentParliament: ParliamentaryClerk, ParliamentaryReader {
     func hasGallery(for day: Int, at time: TimeInterval) async throws -> Bool {
         let sitting = Sitting(at: time)
         guard Sitting.isSession(day), day <= sitting.id else { return false }
-        if let started = try await ParliamentaryRecord.query(on: database)
-            .field(\.$started).filter(\.$id == day).first()?.started {
+        if let started = try await broadcastStart(for: day) {
             return started <= time
         }
         guard sitting.id == day else { return false }
@@ -123,6 +122,21 @@ struct FluentParliament: ParliamentaryClerk, ParliamentaryReader {
               schedule.suspension == nil else { return false }
         return try await AppointmentRecord.query(on: db).field(\.$id)
             .filter(\.$calledIn == sitting.id).first() == nil
+    }
+
+    func hasReplay(for day: Int, at time: TimeInterval) async throws -> Bool {
+        let current = Sitting(at: time).id
+        guard Sitting.isSession(day), day <= current else { return false }
+        // The clerk sets started only when filing the final speech. All speeches
+        // are public by the end of the sitting, so archived links need no dossier.
+        if day < current { return try await hasGallery(for: day, at: time) }
+        return try await broadcast(for: day)?.canReplay(at: time) == true
+    }
+
+    private func broadcastStart(for day: Int) async throws -> TimeInterval? {
+        try await ParliamentaryRecord.query(on: database)
+            .field(\.$started).filter(\.$id == day)
+            .filter(\.$reserved == ParliamentaryTurn.allCases.count).first()?.started
     }
 
     func broadcast(for day: Int) async throws -> ParliamentaryBroadcast? {
