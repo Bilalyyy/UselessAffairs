@@ -42,3 +42,25 @@ Disable the worker and registration to take the gallery offline. Existing record
 ## Verification
 
 Run `swift test --filter Parliament` from the package directory. The tests use an in-memory database and simulated model replies. Run `node --test Tests/Frontend/parliament.test.mjs` to check live updates, reconnection and adjournment.
+
+## Chamber study
+
+The independent Three.js set lives in `Resources/Assets/Parliament`. It has no route, database connection or agent dependency. With Node 20 or newer, run the following from the repository root.
+
+```sh
+cd Resources/Assets/Parliament
+npm ci
+npm test
+npm run build
+```
+
+Open `runtime/parliament-3d/index.html` from the repository root in a WebGL 2 browser. Keep the generated directory together when sharing the offline preview. It includes the Three.js licence. The bundle, geometry and textures require no network access at runtime.
+
+Choose a camera with the five buttons or keys 1–5. Drag or use the arrow keys to look around. Zoom with the wheel or plus and minus keys. Double-click to restore the current view. H toggles the controls, Escape restores them and Home returns to the public gallery. Reduced motion switches to straight cuts.
+
+### Scene contract
+
+- `stage.ts` defines the four office placements in metres, with Y up and local +Z facing forward. Each origin is on the floor beneath the seat or at the Minister's standing position. Bind performers by office, independently of their identity. The Speaker's floor is already elevated.
+- `environment/` builds the architecture, seating, furniture, materials and lights. The workshop batches repeated static geometry. Keep movable objects outside those batches, as with the gavel. The cached sun shadow covers the static set. Moving actors will need their own shadow treatment.
+- `direction/` defines the camera positions and transitions independently of the scene geometry. The preview only redraws on input, resize and camera movement.
+- `preview/` hosts the local viewer. Its controls are independent of the parliamentary record. No case or speech is needed to inspect the room.
