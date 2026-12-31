@@ -17,3 +17,13 @@ export const stations = {
 } satisfies Record<string, Station>;
 
 export type Office = keyof typeof stations;
+
+// The timber surface sits 4.5 mm below the top of the leather blotter.
+// Adjust the furniture to the performer so feet and seat stay grounded.
+export const deskHeight = { low: 0.914, high: 1.01 } as const;
+export type DeskHeights = Readonly<Record<Exclude<Office, 'minister'>, number>>;
+export const standardDesks: DeskHeights = {
+  motion: deskHeight.low,
+  opposition: deskHeight.low,
+  speaker: deskHeight.high,
+};

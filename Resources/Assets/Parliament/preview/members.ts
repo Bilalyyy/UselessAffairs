@@ -8,10 +8,10 @@ import {
 } from 'three';
 import { createChamber } from '../environment/chamber';
 import { contactShadow } from '../environment/details';
-import { stations } from '../stage';
+import { deskHeight, stations } from '../stage';
 import { performer } from './performer';
 import { memberAsset } from './memberAsset';
-import { memberIDs, portraitID, roster, type MemberID } from './roster';
+import { handContacts, memberIDs, portraitID, roster, type MemberID } from './roster';
 
 const canvas = document.querySelector('canvas')!;
 const selector = document.querySelector('select')!;
@@ -89,7 +89,8 @@ function portraits() {
     const request = new AbortController();
     pending = request;
     const { signal } = request;
-    const { name, hands } = roster[id];
+    const { name, desk } = roster[id];
+    const hands = handContacts(id);
     selector.value = id;
     document.querySelector('#number')!.textContent =
       String(selector.selectedIndex + 1).padStart(2, '0') + ' / ' + memberIDs.length;
@@ -103,9 +104,8 @@ function portraits() {
     try {
       const data = await memberAsset(id, signal);
       if (signal.aborted) return;
-      const highDesk = id === 'sir-reginald-whitmore';
-      station = highDesk ? stations.speaker : stations.motion;
-      const next = await performer(data, station);
+      station = desk === deskHeight.high ? stations.speaker : stations.motion;
+      const next = await performer(data, station, name);
       // glTF parsing may complete after the visitor has moved to another seat.
       if (signal.aborted) return release(next);
       actor = next;
@@ -113,7 +113,7 @@ function portraits() {
       shadows.forEach((shadow, i) => {
         shadow.visible = i < hands.length;
         if (!shadow.visible) return;
-        shadow.position.set(hands[i], highDesk ? 1.016 : 0.92, highDesk ? 0.73 : 0.66);
+        shadow.position.set(...hands[i]);
         next.scene.localToWorld(shadow.position);
       });
       canvas.setAttribute('aria-label', name);

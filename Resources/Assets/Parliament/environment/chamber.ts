@@ -11,12 +11,13 @@ import {
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { architecture } from './architecture';
 import { daylight } from './daylight';
+import type { DeskHeights } from '../stage';
 import { furniture } from './furniture';
 import { galleries, publicGallery } from './gallery';
 import { createMaterials } from './materials';
 import { Workshop } from './workshop';
 
-export function createChamber(renderer: WebGLRenderer) {
+export function createChamber(renderer: WebGLRenderer, desks?: DeskHeights) {
   const scene = new Scene();
   scene.background = new Color(0x26170f);
   scene.fog = new Fog(0xe6b06c, 9, 60);
@@ -24,7 +25,7 @@ export function createChamber(renderer: WebGLRenderer) {
   architecture(w);
   galleries(w);
   publicGallery(w);
-  furniture(w);
+  furniture(w, desks);
   scene.add(w.finish());
   daylight(scene);
 

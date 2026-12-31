@@ -1,5 +1,5 @@
 import { SphereGeometry } from 'three';
-import { stations } from '../stage';
+import { stations, standardDesks } from '../stage';
 import { frame, lamp, panel, shadow } from './details';
 import { gavel } from './gavel';
 import type { Workshop } from './workshop';
@@ -107,20 +107,21 @@ function files(w: Workshop, count: number) {
   }
 }
 
-export function furniture(w: Workshop) {
+export function furniture(w: Workshop, desks = standardDesks) {
   const m = w.m;
   const { speaker, minister } = stations;
   w.at(speaker.origin, speaker.yaw, () => {
     chair(w, true);
     w.at([0, 0, 1], 0, () => {
-      desk(w, 3.45, 1.01, 0.97);
-      for (const s of [-1, 1]) lamp(w, s * 1.388, 1.012, 0, 1.18, true);
-      w.at([0.42, 1.05, 0], 0, () => {
+      const top = desks.speaker;
+      desk(w, 3.45, top, 0.97);
+      for (const s of [-1, 1]) lamp(w, s * 1.388, top + 0.002, 0, 1.18, true);
+      w.at([0.42, top + 0.04, 0], 0, () => {
         w.post(m.dark, [0, 0, 0], 0.141, 0.072);
         w.post(m.brass, [0, 0.004, 0], 0.142, 0.013);
         w.place(gavel(m), [0, 0.036, 0], 0.28);
       });
-      w.box(m.paper, [0, 1.021, 0.045], [0.401, 0.011, 0.311]);
+      w.box(m.paper, [0, top + 0.011, 0.045], [0.401, 0.011, 0.311]);
     });
   });
 
@@ -130,16 +131,17 @@ export function furniture(w: Workshop) {
     w.at(origin, yaw, () => {
       chair(w, false);
       w.at([0, 0, 0.868], 0, () => {
-        desk(w, 2.22, 0.914, 0.932);
-        w.at([-side * 0.91, 0.914, 0.21], 0, () => banker(w));
-        w.at([side * 0.811, 0.914, -0.19], 0, () => files(w, 5));
-        w.at([side * 0.844, 0.914, 0.18], 0.032, () => files(w, 9));
-        w.at([side * 0.35, 0.914, 0.265], 0.106, () => files(w, 3));
-        w.box(m.paper, [0, 0.924, -0.216], [0.31, 0.01, 0.241]);
-        w.post(m.brass, [-side * 0.6, 0.953, -0.024], 0.05, 0.071);
-        w.post(m.onyx, [-side * 0.6, 0.99, -0.024], 0.038, 0.008);
-        w.box(m.onyx, [-side * 0.59, 1.066, -0.024], [0.012, 0.171, 0.012], -side * 0.14);
-        w.box(m.gilt, [-side * 0.58, 1.149, -0.024], [0.014, 0.034, 0.014], -side * 0.14);
+        const top = desks[office];
+        desk(w, 2.22, top, 0.932);
+        w.at([-side * 0.91, top, 0.21], 0, () => banker(w));
+        w.at([side * 0.811, top, -0.19], 0, () => files(w, 5));
+        w.at([side * 0.844, top, 0.18], 0.032, () => files(w, 9));
+        w.at([side * 0.35, top, 0.265], 0.106, () => files(w, 3));
+        w.box(m.paper, [0, top + 0.01, -0.216], [0.31, 0.01, 0.241]);
+        w.post(m.brass, [-side * 0.6, top + 0.039, -0.024], 0.05, 0.071);
+        w.post(m.onyx, [-side * 0.6, top + 0.076, -0.024], 0.038, 0.008);
+        w.box(m.onyx, [-side * 0.59, top + 0.152, -0.024], [0.012, 0.171, 0.012], -side * 0.14);
+        w.box(m.gilt, [-side * 0.58, top + 0.235, -0.024], [0.014, 0.034, 0.014], -side * 0.14);
       });
     });
   }

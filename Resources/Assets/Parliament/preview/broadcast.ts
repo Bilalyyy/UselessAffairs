@@ -1,7 +1,8 @@
-import { DebatePlayer, type Debate } from '../debate/player';
+import type { DebatePlayer } from '../debate/player';
 import type { CameraDirector } from '../direction/camera';
 import { shots } from '../direction/views';
-import type { seatMembers } from './cast';
+import { seats } from './roster';
+import type { SeatedMembers } from './cast';
 
 function timestamp(seconds: number) {
   return Math.floor(seconds / 60) + ':' + String(Math.floor(seconds % 60)).padStart(2, '0');
@@ -12,27 +13,25 @@ function setText(element: HTMLElement, value: string) {
 }
 
 export function broadcast(
-  debate: Debate,
-  cast: Awaited<ReturnType<typeof seatMembers>>,
+  player: DebatePlayer,
+  cast: SeatedMembers,
   camera: CameraDirector,
   refresh: () => void,
 ) {
-  const player = new DebatePlayer(debate);
   const panel = document.querySelector<HTMLElement>('#broadcast')!;
   const heading = panel.querySelector<HTMLElement>('#floor')!;
   const caption = panel.querySelector<HTMLElement>('#caption')!;
   const clock = panel.querySelector<HTMLElement>('#clock')!;
   const seek = panel.querySelector<HTMLInputElement>('input')!;
   const toggle = panel.querySelector<HTMLButtonElement>('#toggle')!;
-  const seats = ['motion', 'opposition', 'speaker'] as const;
   const portraits = new Map(shots.map((shot) => [shot.office, shot]));
-  panel.querySelector('#sitting')!.textContent = 'Sitting No. ' + debate.number;
+  panel.querySelector('#sitting')!.textContent = 'Sitting No. ' + player.debate.number;
   seek.max = String(player.duration);
   panel.querySelector('#duration')!.textContent = timestamp(player.duration);
   let previousShot: number | undefined;
   let previousTime: number | undefined;
   function stopActors() {
-    for (const actor of cast.values()) actor.mixer.stopAllAction();
+    for (const actor of Object.values(cast)) actor.mixer.stopAllAction();
     previousShot = undefined;
   }
 
@@ -42,7 +41,7 @@ export function broadcast(
     const subject = reduced ? floor : (moment.reaction?.seat ?? floor);
     const shot = portraits.get(subject)!;
     if (!reduced) {
-      for (const seat of seats) cast.get(seat)!.animation.pose(seat, moment, player.time);
+      for (const seat of seats) cast[seat].animation.pose(seat, moment, player.time);
     }
     if (!reduced || previousShot !== moment.turn) {
       const push = reduced || moment.reaction ? 0 : (0.06 * (1 - Math.cos(Math.PI * moment.progress))) / 2;
@@ -51,7 +50,7 @@ export function broadcast(
     previousShot = moment.turn;
 
     const label = floor
-      ? cast.get(floor)!.name + '  ·  ' + portraits.get(floor)!.name
+      ? cast[floor].name + '  ·  ' + portraits.get(floor)!.name
       : player.ended
         ? 'Record of proceedings'
         : 'Question before the House';

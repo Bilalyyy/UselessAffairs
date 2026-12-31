@@ -34,7 +34,7 @@ await build({
   legalComments: 'inline',
 
   loader: { '.glb': 'binary', '.mp3': 'dataurl' },
-  entryPoints: ['preview/gallery.ts', 'preview/members.ts'],
+  entryPoints: { gallery: 'preview/example.ts', members: 'preview/members.ts' },
   outdir,
 });
 for (const file of ['index.html', 'gallery.css', 'broadcast.css', 'members.html', 'members.css']) {

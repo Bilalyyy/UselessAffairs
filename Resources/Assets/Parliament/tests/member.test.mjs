@@ -16,16 +16,13 @@ test('every member eligible for the draw has a unique portrait and profile', () 
     '../../../Sources/UselessAffairs/Features/ParliamentaryProceedings/Application/Parliamentarian.swift',
     'utf8',
   );
-  const names = Array.from(swiftSource.matchAll(/^\s*case\s+\w+\s*=\s*"([^"]+)"/gm), ([, name]) =>
-    name.toLowerCase().replaceAll(' ', '-'),
-  );
-  assert.ok(names.length > 0);
-  assert.deepEqual([...memberIDs].sort(), names.sort());
+  const names = Array.from(swiftSource.matchAll(/^\s*case\s+\w+\s*=\s*"([^"]+)"/gm), ([, name]) => name);
+  assert.deepEqual(memberIDs.map((id) => roster[id].name).sort(), names.sort());
   for (const id of memberIDs) {
     assert.equal(roster[id].name.toLowerCase().replaceAll(' ', '-'), id);
     assert.equal(portraitID('#' + id), id);
   }
-  assert.deepEqual(Object.keys(models).sort(), names.sort());
+  assert.deepEqual(Object.keys(models).sort(), [...memberIDs].sort());
   assert.equal(new Set(Object.values(models).map((model) => model.create)).size, names.length);
 });
 
@@ -118,7 +115,11 @@ for (const [name, model] of Object.entries(models)) {
     // The asset may be a view into a larger binary bundle.
     const packed = new Uint8Array(bytes.length + 8);
     packed.set(bytes, 4);
-    const { scene, listen, play, busy, mixer } = await performer(packed.subarray(4, -4), stations.opposition);
+    const { scene, listen, play, busy, mixer } = await performer(
+      packed.subarray(4, -4),
+      stations.opposition,
+      roster[name].name,
+    );
     assert.deepEqual(scene.position.toArray(), stations.opposition.origin);
     assert.equal(scene.rotation.y, stations.opposition.yaw);
     const meshes = [];
@@ -183,8 +184,7 @@ for (const [name, model] of Object.entries(models)) {
       return vertices;
     });
     const p = new Vector3();
-    const speaker = create === whitmore;
-    const deskHeight = speaker ? 1.0145 : 0.9185;
+    const deskHeight = roster[name].desk + 0.0045;
     const rightHandHeights = [];
     const sampleTimes = [
       0,
@@ -208,7 +208,7 @@ for (const [name, model] of Object.entries(models)) {
         }
         assert.ok(Number.isFinite(lowest) && lowest >= deskHeight);
         if (index === 1) rightHandHeights.push(lowest);
-        if (speaker || index === 0) assert.ok(lowest < deskHeight + 0.023);
+        if (create === whitmore || index === 0) assert.ok(lowest < deskHeight + 0.023);
       }
     }
     if (name === 'victoria-langley')

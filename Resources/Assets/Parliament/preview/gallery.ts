@@ -1,8 +1,12 @@
-import { ACESFilmicToneMapping, PCFShadowMap, WebGLRenderer } from 'three';
-import { toast } from '../debate/toast';
+import { ACESFilmicToneMapping, PCFShadowMap, WebGLRenderer, type Object3D, type Scene } from 'three';
+import type { Office } from '../stage';
+import { DebatePlayer, type Debate } from '../debate/player';
+import { roster, desksFor, handContacts, resolveCast, seats, type Cast } from './roster';
+import { contactShadow } from '../environment/details';
+import { memberAsset } from './memberAsset';
 import { openingAddress } from './opening';
 import { broadcast } from './broadcast';
-import { seatMembers } from './cast';
+import { seatMembers, type SeatedMembers } from './cast';
 import { CameraDirector } from '../direction/camera';
 import { portraitRenderer } from './portrait';
 import { installMinister } from './minister';
@@ -13,14 +17,41 @@ const canvas = document.querySelector('canvas')!;
 const nav = document.querySelector('nav')!;
 const notice = document.querySelector<HTMLElement>('#notice')!;
 
-async function open() {
+export interface Sitting extends Debate {
+  readonly cast: Cast;
+}
+
+function arrangeMembers(scene: Scene, cast: SeatedMembers, exhibit?: () => Object3D) {
+  for (const seat of seats) {
+    const actor = cast[seat];
+    for (const point of handContacts(actor.id)) {
+      const shade = contactShadow(0.42, 0.31);
+      shade.position.set(...point);
+      actor.scene.add(shade);
+    }
+    scene.add(actor.scene);
+  }
+  if (exhibit) {
+    const prop = exhibit();
+    prop.position.set(-0.14, roster[cast.motion.id].desk + 0.005, 1.055);
+    cast.motion.scene.add(prop);
+  }
+}
+
+export async function openGallery(sitting: Sitting, exhibit?: () => Object3D) {
+  const ids = resolveCast(sitting.cast);
+  const player = new DebatePlayer(sitting);
+  const cast = await seatMembers(ids, memberAsset);
   const renderer = new WebGLRenderer({ canvas, antialias: true });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFShadowMap;
   renderer.toneMapping = ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.16;
-  const { scene, refreshLighting } = createChamber(renderer);
-  const cast = await seatMembers(scene);
+  const { scene, refreshLighting } = createChamber(renderer, desksFor(ids));
+  arrangeMembers(scene, cast, exhibit);
+  function occupantAt(office?: Office) {
+    return office && office !== 'minister' ? cast[office] : undefined;
+  }
   const minister = await installMinister(scene);
   const { cabinet } = minister;
   const mechanism = document.querySelector<HTMLFieldSetElement>('#mechanism')!;
@@ -35,7 +66,7 @@ async function open() {
     );
   }
   let current = linkedView();
-  let member = cast.get(shots[current].office);
+  let member = occupantAt(shots[current].office);
   const render = portraitRenderer(renderer, scene);
   const director = new CameraDirector(shots[current], render);
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -44,7 +75,7 @@ async function open() {
   const speech = document.querySelector<HTMLButtonElement>('#speak')!;
   const watch = document.querySelector<HTMLButtonElement>('#watch')!;
   const leave = document.querySelector<HTMLButtonElement>('#leave')!;
-  const show = broadcast(toast, cast, director, playback);
+  const show = broadcast(player, cast, director, playback);
   const opening = openingAddress(minister, director, reducedMotion, () => {
     location.hash = 'debate';
   });
@@ -143,7 +174,11 @@ async function open() {
     const returningFromCabinet = closeup && current === index;
     if (current !== index) {
       member?.mixer.stopAllAction();
-      member = cast.get(shots[index].office);
+      const { office } = shots[index];
+      member = occupantAt(office);
+      // Keep the selected desk on reload or recast without filling browser history.
+      const hash = '#' + (office ?? 'gallery');
+      if (location.hash !== hash) history.replaceState(history.state, '', hash);
     }
     closeup = false;
     inspect.setAttribute('aria-pressed', 'false');
@@ -152,16 +187,25 @@ async function open() {
     playback();
     director.moveTo(shots[index], !reducedMotion.matches, returningFromCabinet ? 'dolly' : 'arc');
   }
+  const appointments: string[] = [];
   const buttons = shots.map((shot, i) => {
     const btn = document.createElement('button');
     btn.textContent = shot.name;
+    const occupant = occupantAt(shot.office);
+    if (occupant) {
+      appointments.push(shot.name + ', ' + occupant.name);
+      const name = document.createElement('small');
+      name.textContent = occupant.name;
+      btn.append(name);
+    }
     btn.setAttribute('aria-pressed', String(i === current));
     btn.onclick = () => choose(i);
     nav.insertBefore(btn, nav.querySelector('a'));
     return btn;
   });
 
-  const galleryDescription = canvas.getAttribute('aria-label')!;
+  const galleryDescription = appointments.join('. ') + '. ' + canvas.getAttribute('aria-label');
+  canvas.setAttribute('aria-label', galleryDescription);
   function route() {
     opening.close();
     if (location.hash === '#debate') {
@@ -317,8 +361,3 @@ async function open() {
     playback();
   }
 }
-
-open().catch((error) => {
-  notice.textContent = 'The gallery could not open. Check that WebGL 2 is available and reload.';
-  console.error(error);
-});

@@ -1,37 +1,30 @@
-import type { Scene } from 'three';
-import whitmore from '../../../../runtime/parliament-3d/sir-reginald-whitmore.glb';
-import holloway from '../../../../runtime/parliament-3d/margaret-holloway.glb';
-import pritchard from '../../../../runtime/parliament-3d/eleanor-pritchard.glb';
-import { contactShadow } from '../environment/details';
-import { stations, type Office } from '../stage';
-import { breakfastExhibit } from './exhibit';
-import { roster } from './roster';
+import type { Seat } from '../debate/player';
+import { stations } from '../stage';
+import { roster, type Assignments, type MemberID } from './roster';
 import { performer } from './performer';
 
-// A fixed cast for the offline study. No office is baked into a member's GLB.
-const seating = [
-  { office: 'speaker', asset: whitmore, ...roster['sir-reginald-whitmore'] },
-  { office: 'motion', asset: holloway, ...roster['margaret-holloway'] },
-  { office: 'opposition', asset: pritchard, ...roster['eleanor-pritchard'] },
-] as const;
+type LoadModel = (id: MemberID, signal: AbortSignal) => Promise<Uint8Array<ArrayBuffer>>;
+export type SeatedMembers = Awaited<ReturnType<typeof seatMembers>>;
 
-type Member = Awaited<ReturnType<typeof performer>> & { name: string };
-export async function seatMembers(scene: Scene) {
-  const cast = new Map<Office | undefined, Member>();
-  for (const { office, name, asset, hands } of seating) {
-    const actor = await performer(asset, stations[office]);
-    for (const x of hands) {
-      const shade = contactShadow(0.42, 0.31);
-      shade.position.set(x, office === 'speaker' ? 1.016 : 0.92, office === 'speaker' ? 0.73 : 0.66);
-      actor.scene.add(shade);
-    }
-    if (office === 'motion') {
-      const exhibit = breakfastExhibit();
-      exhibit.position.set(-0.14, 0.919, 0.997);
-      actor.scene.add(exhibit);
-    }
-    scene.add(actor.scene);
-    cast.set(office, { name, ...actor });
+// Resolve all three actors before handing any of them to the scene. The order
+// in which the files arrive must never decide who receives the floor.
+export async function seatMembers(ids: Assignments, load: LoadModel) {
+  const request = new AbortController();
+  async function actor(office: Seat) {
+    const id = ids[office];
+    const data = await load(id, request.signal);
+    const member = await performer(data, stations[office], roster[id].name);
+    return { id, ...member };
   }
-  return cast;
+  try {
+    const [motion, opposition, speaker] = await Promise.all([
+      actor('motion'),
+      actor('opposition'),
+      actor('speaker'),
+    ]);
+    return { motion, opposition, speaker };
+  } catch (error) {
+    request.abort();
+    throw error;
+  }
 }

@@ -20,8 +20,12 @@ export async function placeAsset(bytes: Uint8Array<ArrayBuffer>, station: Statio
   return { scene, animations };
 }
 
-export async function performer(bytes: Uint8Array<ArrayBuffer>, station: Station) {
+export async function performer(bytes: Uint8Array<ArrayBuffer>, station: Station, name: string) {
   const { scene, animations } = await placeAsset(bytes, station);
+  // A stale or mislabelled model must never speak under another member's name.
+  if (!scene.getObjectByName(name.replaceAll(' ', '_'))) {
+    throw new Error('Portrait does not match ' + name);
+  }
   scene.traverse((object) => {
     if (!(object instanceof Mesh)) return;
     object.receiveShadow = true;
@@ -45,7 +49,7 @@ export async function performer(bytes: Uint8Array<ArrayBuffer>, station: Station
     if (!busy()) gestures[gesture].reset().play();
   }
   const animation = new AnimationDirector(mixer, { listening: listen, ...gestures });
-  return { scene, mixer, listen, busy, play, animation };
+  return { name, scene, mixer, listen, busy, play, animation };
 }
 
 // Use bind-pose coordinates so fine fibres stay attached during deformation.

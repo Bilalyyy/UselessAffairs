@@ -56,18 +56,37 @@ npm run build
 
 Open `runtime/parliament-3d/index.html` from the repository root in a WebGL 2 browser. Keep the generated directory together when sharing the offline preview. It includes the Three.js licence. The preview works offline when opened directly from disk.
 
-Choose a camera with the five buttons or keys 1–5. Drag or use the arrow keys to look around. Zoom with the wheel or plus and minus keys. Double-click to restore the current view. H toggles the controls, Escape restores them and Home returns to the public gallery. The offline preview uses the following example cast. Office assignments in the application remain independent of appearance.
+Choose a camera with the five buttons or keys 1–5. Drag or use the arrow keys to look around. Zoom with the wheel or plus and minus keys. Double-click to restore the current view. H toggles the controls, Escape restores them and Home returns to the public gallery. The default rehearsal uses the following cast.
 
 | Key | View | Member | Standalone model |
 | --- | --- | --- | --- |
-| 2 | `index.html#motion` | Margaret Holloway | `margaret-holloway.glb` |
+| 2 | `index.html#motion` | Beatrice Ashford | `beatrice-ashford.glb` |
 | 3 | `index.html#speaker` | Sir Reginald Whitmore | `sir-reginald-whitmore.glb` |
 | 4 | `index.html#opposition` | Eleanor Pritchard | `eleanor-pritchard.glb` |
 | 5 | `index.html#minister` | The Minister | `minister.glb` |
 
 Only the active close-up plays a listening loop. **Test speech** triggers a silent articulation study. **Indignation** plays the member's objection once. Both gestures move the head, so only one can run at a time. Reduced motion switches to straight cuts and disables automatic motion. Both buttons remain available.
 
-The build writes ten seated members, the standing Minister and the cymbalist to `runtime/parliament-3d/`. The debate bundle embeds the example cast and the two mechanical performers. Each seated member includes the resolved clips and its own skeleton instance. The protractor and pencil follow hand joints. The plate, desk shadows and extra fabric detail belong to the preview.
+The build writes ten seated members, the standing Minister and the cymbalist to `runtime/parliament-3d/`. The gallery embeds the two mechanical performers and loads only the three appointed members in parallel. Each seated member includes the resolved clips and its own skeleton instance. The protractor and pencil follow hand joints. The plate, desk shadows and extra fabric detail belong to the preview.
+
+### Casting a sitting
+
+Choose **Draw lots** in the local preview to rehearse with three different members drawn without replacement. The link stores their assignments. Reloading or replaying keeps the same cast. To stage a specific combination, use the model names without the file extension.
+
+```text
+index.html?motion=sir-reginald-whitmore&opposition=edmund-blackwell&speaker=eleanor-pritchard#debate
+```
+
+The example entry point owns the draw, the local transcript and the plate. A host with an existing draw calls `openGallery` from `preview/gallery.ts` once with the complete sitting and the gallery markup in place. Pass the exact registered names. No query parameters, random draw, provider call or server connection are needed by the renderer.
+
+```ts
+await openGallery({
+  number, question, lines, // Five speeches in floor order
+  cast: { motion: 'Victoria Langley', opposition: 'Florence Beckett', speaker: 'Arthur Pennington' },
+});
+```
+
+Missing, unknown or repeated names stop the sitting before any model request. Only registered model identifiers reach the loader. A missing or mismatched portrait cancels the remaining downloads and stops the rehearsal. Each member brings their own gestures and hand-held objects. Desk height follows the resting hands while the gavel stays with the chair. The room receives three measurements and has no knowledge of the members. Tests cover all 720 assignments and project the ten portraits at all three stations on landscape and narrow screens.
 
 ### Roll of Members
 
@@ -113,9 +132,9 @@ The scene pauses while hidden or while WebGL is unavailable. Reduced motion uses
 
 Open `index.html#debate` to bypass the address and start the five interventions from sitting 57. The chamber appears for three seconds before the question is displayed for five seconds. The speeches take 87 seconds. Use the timeline to seek, pause or replay the sitting. Escape or the close button returns to the manual gallery. Switching tabs suspends playback. Reduced motion keeps the subtitles and switches between still portraits.
 
-The preview restages the recorded debate about the landing angle of buttered toast. Margaret Holloway takes Beatrice Ashford’s seat. The two references to her surname were adapted accordingly. The replay is silent. Mouth movements follow the duration of a speech.
+The preview restages the recorded debate about the landing angle of buttered toast. The rehearsal addresses the Motion by office so the transcript works with any cast. The replay is silent. Mouth movements follow the duration of a speech.
 
-- `debate/toast.ts` supplies the local transcript. Substitute another complete `Debate` at the gallery entry point to change the sitting. Opening the preview never requests new speeches.
+- `debate/toast.ts` supplies the local transcript. Only `preview/example.ts` selects this fixture and its table prop. Opening the preview never requests new speeches.
 - `debate/player.ts` computes the floor, subtitle and reaction from a single time in seconds. The 90-second ceiling applies to the speeches. Turn boundaries use the same cumulative rounding as the parliamentary record. The opening shot is separate. `debate/captions.ts` chooses breaks across each complete speech and weights reading time by words and characters.
 - `direction/animation.ts` samples the exported clips at the current time. The same pose can be restored after a seek. The camera can show a listener while the subtitle continues to identify the member holding the floor.
 - `preview/broadcast.ts` connects the player, cast, controls and captions. It shares the gallery’s rendering timer and releases the actors when the viewer exits.
