@@ -56,11 +56,16 @@ npm run build
 
 Open `runtime/parliament-3d/index.html` from the repository root in a WebGL 2 browser. Keep the generated directory together when sharing the offline preview. It includes the Three.js licence. The bundle, geometry and textures require no network access at runtime.
 
-Choose a camera with the five buttons or keys 1–5. Drag or use the arrow keys to look around. Zoom with the wheel or plus and minus keys. Double-click to restore the current view. H toggles the controls, Escape restores them and Home returns to the public gallery. Reduced motion switches to straight cuts.
+Choose a camera with the five buttons or keys 1–5. Drag or use the arrow keys to look around. Zoom with the wheel or plus and minus keys. Double-click to restore the current view. H toggles the controls, Escape restores them and Home returns to the public gallery. Open `index.html#speaker` or press 3 for Sir Reginald Whitmore. The close-up plays a listening loop. **Test speech** triggers a silent articulation study. Reduced motion switches to straight cuts and disables automatic character motion.
+
+The build also produces `runtime/parliament-3d/sir-reginald-whitmore.glb`. The preview embeds this file for offline use. Its extra fabric grain and desk shadows belong to the viewer.
 
 ### Scene contract
 
 - `stage.ts` defines the four office placements in metres, with Y up and local +Z facing forward. Each origin is on the floor beneath the seat or at the Minister's standing position. Bind performers by office, independently of their identity. The Speaker's floor is already elevated.
 - `environment/` builds the architecture, seating, furniture, materials and lights. The workshop batches repeated static geometry. Keep movable objects outside those batches, as with the gavel. The cached sun shadow covers the static set. Moving actors will need their own shadow treatment.
-- `direction/` defines the camera positions and transitions independently of the scene geometry. The preview only redraws on input, resize and camera movement.
+- `direction/` defines the camera positions and transitions independently of the scene geometry. The preview also redraws during visible character motion, capped at 24 frames per second outside camera moves.
+- `characters/rig.ts` defines a shared seated skeleton in centimetres. The mesh builder converts coordinates to metres. Each character owns its own skeleton instance, appearance and clothing. The model contains no chair, desk or gavel.
+- `animation/seated.ts` targets named joints independently of character and office. Listening and Speaking affect separate joints so they can play together. Keep new members compatible with these names and local axes.
+- `tools/` bakes contact shading into vertex colours and exports the skinned member and clips. The generated files stay in `runtime/`.
 - `preview/` hosts the local viewer. Its controls are independent of the parliamentary record. No case or speech is needed to inspect the room.

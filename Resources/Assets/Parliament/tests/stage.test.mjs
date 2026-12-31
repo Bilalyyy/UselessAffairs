@@ -76,7 +76,7 @@ function cameraFixture(t) {
   let tick;
   globalThis.requestAnimationFrame = (fn) => {
     tick = fn;
-    return 1;
+    return 0; // A frame handle can be zero.
   };
   globalThis.cancelAnimationFrame = () => {
     tick = undefined;
@@ -134,15 +134,18 @@ test('screen rotation preserves manual framing relative to the new aspect ratio'
 test('camera cuts stop outstanding transitions and reset manual framing', (t) => {
   const { director, advance, pending } = cameraFixture(t);
   director.moveTo(shots[1], true);
+  assert.equal(director.moving, true);
   advance(450);
   assert.ok(director.camera.position.y > shots[0].eye[1]);
   director.moveTo(shots[2], false);
   assert.equal(pending(), false);
+  assert.equal(director.moving, false);
   assert.ok(director.camera.position.distanceTo(new Vector3(...shots[2].eye)) < 1e-9);
   director.adjust(0.4, 0.1, 0.75);
   assert.ok(director.camera.fov < shots[2].fov);
   director.moveTo(shots[0], true);
   advance(1000);
+  assert.equal(director.moving, false);
   assert.ok(director.camera.position.distanceTo(new Vector3(...shots[0].eye)) < 1e-9);
   assert.equal(director.camera.fov, shots[0].fov);
 });

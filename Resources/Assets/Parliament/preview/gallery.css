@@ -70,3 +70,19 @@ button:focus-visible {
     flex: auto;
   }
 }
+
+#speak {
+  position: fixed;
+  top: max(16px, env(safe-area-inset-top));
+  right: 16px;
+  background: #0a1728ef;
+  border-color: #bc945b;
+}
+#speak:hover,
+#speak:disabled {
+  background: #e8d3a9;
+  color: #14283d;
+}
+#speak:disabled {
+  cursor: default;
+}

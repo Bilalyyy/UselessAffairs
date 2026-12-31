@@ -1,10 +1,23 @@
+import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
-import { copyFile, mkdir } from 'node:fs/promises';
+import { copyFile, mkdir, writeFile } from 'node:fs/promises';
 
 // A self-contained preview can be opened offline without registering application routes.
 const outdir = '../../../runtime/parliament-3d';
 await mkdir(outdir, { recursive: true });
+const exporter = '../../../runtime/parliament-tools/export.mjs';
 await build({
+  entryPoints: ['tools/export.mjs'],
+  bundle: true,
+  platform: 'node',
+  format: 'esm',
+  outfile: exporter,
+});
+const { exportWhitmore } = await import(pathToFileURL(exporter).href);
+await writeFile(outdir + '/sir-reginald-whitmore.glb', await exportWhitmore());
+
+await build({
+  loader: { '.glb': 'binary' },
   entryPoints: ['preview/gallery.ts'],
   outdir,
   bundle: true,

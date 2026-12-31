@@ -16,7 +16,7 @@ export class CameraDirector {
   private baseFov: number;
   private zoom = 1;
   private transitionZoom = 1;
-  private frame = 0;
+  private frame?: number;
 
   constructor(
     initial: Shot,
@@ -28,13 +28,17 @@ export class CameraDirector {
     this.baseFov = initial.fov;
   }
 
+  get moving() {
+    return this.frame !== undefined;
+  }
+
   resize(aspect: number) {
     this.camera.aspect = aspect;
     this.draw();
   }
 
   moveTo(shot: Shot, animate: boolean) {
-    cancelAnimationFrame(this.frame);
+    if (this.frame !== undefined) cancelAnimationFrame(this.frame);
     const camera = this.camera;
     const from = camera.position.clone();
     const to = new Vector3(...shot.eye);
@@ -58,7 +62,7 @@ export class CameraDirector {
       this.baseFov = lerp(initialFov, shot.fov, eased);
       this.transitionZoom = lerp(initialZoom, 1, eased);
       this.draw();
-      if (t < 1) this.frame = requestAnimationFrame(update);
+      this.frame = t < 1 ? requestAnimationFrame(update) : undefined;
     };
     update(start);
   }

@@ -1,6 +1,7 @@
 import {
   AdditiveBlending,
   CanvasTexture,
+  Mesh,
   MeshBasicMaterial,
   PlaneGeometry,
   PointLight,
@@ -40,6 +41,13 @@ const shade = new MeshBasicMaterial({
   depthWrite: false,
 });
 const plane = new PlaneGeometry();
+
+export function contactShadow(width: number, depth: number) {
+  const shadow = new Mesh(plane, shade);
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.scale.set(width, depth, 1);
+  return shadow;
+}
 
 export function shadow(w: Workshop, center: Point, width: number, depth: number) {
   w.part(plane, shade, center, [width, depth, 1], [-Math.PI / 2, 0, 0]);

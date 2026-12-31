@@ -1,37 +1,86 @@
 import { ACESFilmicToneMapping, PCFShadowMap, WebGLRenderer } from 'three';
+import whitmore from '../../../../runtime/parliament-3d/sir-reginald-whitmore.glb';
+import { performer } from './performer';
+import { stations } from '../stage';
 import { CameraDirector } from '../direction/camera';
 import { shots } from '../direction/views';
+import { contactShadow } from '../environment/details';
 import { createChamber } from '../environment/chamber';
 
 const canvas = document.querySelector('canvas')!;
 const nav = document.querySelector('nav')!;
 const notice = document.querySelector<HTMLElement>('#notice')!;
 
-function open() {
+async function open() {
   const renderer = new WebGLRenderer({ canvas, antialias: true });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFShadowMap;
   renderer.toneMapping = ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.16;
   const { scene, refreshLighting } = createChamber(renderer);
-  const director = new CameraDirector(shots[0], (camera) => renderer.render(scene, camera));
+  const member = await performer(whitmore, stations.speaker);
+  for (const side of [-1, 1]) {
+    const shade = contactShadow(0.42, 0.31);
+    shade.position.set(side * 0.28, 1.016, 0.73);
+    member.scene.add(shade);
+  }
+  scene.add(member.scene);
+  const speaker = shots.findIndex((shot) => shot.office === 'speaker');
+  let current = location.hash === '#speaker' ? speaker : 0;
+  const director = new CameraDirector(shots[current], (camera) => renderer.render(scene, camera));
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-  let current = 0;
+  const speech = document.querySelector<HTMLButtonElement>('#speak')!;
+  const frameDelay = 1000 / 24;
+  let timer: number | undefined;
+  let last = 0;
+  let lost = false;
+
+  // Only run the close-up while the member is on screen. An explicit
+  // speaking test is available even when automatic motion is disabled.
+  function playback() {
+    clearTimeout(timer);
+    speech.hidden = nav.hidden || current !== speaker;
+    if (current !== speaker || reducedMotion.matches) member.listen.stop();
+    else member.listen.play();
+    if (current !== speaker) member.speak.stop();
+    speech.disabled = member.speak.isRunning();
+    last = performance.now();
+    if (!lost && !document.hidden && (member.listen.isRunning() || member.speak.isRunning())) {
+      timer = window.setTimeout(tick, frameDelay);
+    }
+  }
+  function tick() {
+    const now = performance.now();
+    member.mixer.update((now - last) / 1000);
+    last = now;
+    if (!director.moving) renderer.render(scene, director.camera);
+    speech.disabled = member.speak.isRunning();
+    if (member.listen.isRunning() || member.speak.isRunning()) timer = window.setTimeout(tick, frameDelay);
+  }
+  speech.onclick = () => {
+    member.speak.reset().play();
+    playback();
+  };
+  document.addEventListener('visibilitychange', playback);
+  reducedMotion.addEventListener('change', () => {
+    playback();
+    renderer.render(scene, director.camera);
+  });
   function choose(index: number) {
     current = index;
     buttons.forEach((button, i) => button.setAttribute('aria-pressed', String(i === index)));
+    playback();
     director.moveTo(shots[index], !reducedMotion.matches);
   }
   const buttons = shots.map((shot, i) => {
     const btn = document.createElement('button');
     btn.textContent = shot.name;
-    btn.setAttribute('aria-pressed', String(i === 0));
+    btn.setAttribute('aria-pressed', String(i === current));
     btn.onclick = () => choose(i);
     nav.append(btn);
     return btn;
   });
 
-  // No permanent animation loop. Draw only for input, transitions and resize.
   let drag: { id: number; x: number; y: number } | undefined;
   canvas.addEventListener('pointerdown', (event) => {
     if (!event.isPrimary || event.button !== 0) return;
@@ -88,6 +137,7 @@ function open() {
         break;
       case 'h':
         nav.hidden = !nav.hidden;
+        speech.hidden = nav.hidden || current !== speaker;
         break;
       default:
         if (!/^[1-5]$/.test(event.key)) return;
@@ -105,22 +155,25 @@ function open() {
   }
   window.addEventListener('resize', resize);
   canvas.addEventListener('webglcontextlost', () => {
+    lost = true;
+    clearTimeout(timer);
     notice.textContent = 'Restoring the public gallery…';
     notice.hidden = false;
   });
   canvas.addEventListener('webglcontextrestored', () => {
+    lost = false;
     refreshLighting();
+    playback();
     resize();
     notice.hidden = true;
   });
   resize();
   notice.hidden = true;
   nav.hidden = false;
+  playback();
 }
 
-try {
-  open();
-} catch (error) {
+open().catch((error) => {
   notice.textContent = 'The gallery could not open. Check that WebGL 2 is available and reload.';
   console.error(error);
-}
+});
