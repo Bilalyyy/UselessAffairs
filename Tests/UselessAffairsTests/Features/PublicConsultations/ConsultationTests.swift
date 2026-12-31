@@ -200,6 +200,57 @@ struct ConsultationTests {
         }
     }
 
+    @Test func onlyTheLiveIndexWatchesForAConfirmedBallotWithoutIssuingCredentials() async throws {
+        try await withApp(configure: prepare) { app in
+            let client = try app.testing()
+            let availability = "/consultations/availability"
+            let empty = try await client.sendRequest(.GET, "/consultations")
+            #expect(empty.body.string.contains("No vote is currently open."))
+            #expect(empty.body.string.contains("availability.js"))
+            #expect(!empty.body.string.contains("data-last-closed-day"))
+            #expect(empty.headers.first(name: "Set-Cookie") == nil)
+            #expect(try await client.sendRequest(.GET, availability).status == .noContent)
+
+            try await seed(app.db)
+            let old = FluentConsultations(database: app.db, now: { 100 })
+            _ = try await old.open(day: 21000, policy: .init(duration: "60"))
+            let idle = try await client.sendRequest(.GET, "/consultations")
+            #expect(idle.body.string.contains("data-awaiting-ballot"))
+            #expect(idle.body.string.contains(#"data-availability-message data-last-closed-day="21000" hidden"#))
+            #expect(idle.body.string.contains("Official count"))
+            #expect(!idle.body.string.contains("Cast ballot"))
+            #expect(idle.headers.first(name: "Content-Security-Policy")?.contains("connect-src 'self'") == true)
+            let closed = try await client.sendRequest(.GET, availability)
+            #expect(closed.status == .noContent)
+            #expect(closed.headers.first(name: "Set-Cookie") == nil)
+            #expect(closed.headers.first(name: "Cache-Control") == "no-store")
+
+            try await seed(app.db, day: 21001)
+            let store = FluentConsultations(database: app.db)
+            _ = try await store.open(day: 21001, policy: .init())
+            let notice = try await client.sendRequest(.GET, availability)
+            #expect(notice.status == .ok)
+            #expect(notice.headers.first(name: "Set-Cookie") == nil)
+            #expect(notice.headers.first(name: "Cache-Control") == "no-store")
+            #expect(notice.headers.first(name: "X-Robots-Tag") == "noindex")
+            #expect(try notice.content.decode([String: Int].self) == ["day": 21001])
+            let live = try await client.sendRequest(.GET, "/consultations")
+            #expect(!live.body.string.contains("availability.js"))
+            #expect(!live.body.string.contains("data-awaiting-ballot"))
+            #expect(live.body.string.contains(#"data-index="true""#))
+            #expect(live.body.string.contains(#"name="returnTo" value="index""#))
+            #expect(live.body.string.contains("Cast ballot"))
+            #expect(live.headers.first(name: "Set-Cookie") != nil)
+            for day in [21000, 21001] {
+                let detail = try await client.sendRequest(.GET, "/consultations/\(day)")
+                #expect(!detail.body.string.contains("data-awaiting-ballot"))
+                #expect(!detail.body.string.contains("availability.js"))
+                #expect(!detail.body.string.contains("data-index="))
+                #expect(!detail.body.string.contains("returnTo"))
+            }
+        }
+    }
+
     @Test func publicBallotRequiresMatchingCookieAndForm() async throws {
         try await withApp(configure: prepare) { app in
             let client = try app.testing()
@@ -238,12 +289,12 @@ struct ConsultationTests {
             let cookie = try #require(header.split(separator: ";").first)
             let token = try #require(html.components(separatedBy: "name=\"token\" value=\"").last?.split(separator: "\"").first)
             let path = "/consultations/21000/vote"
-            func post(_ value: String, candidate: Int = 1) async throws -> HTTPResponseStatus {
+            func post(_ value: String, candidate: Int = 1, returnTo: String? = nil) async throws -> TestingHTTPResponse {
                 let encoded = value.replacingOccurrences(of: "+", with: "%2B")
                 let headers: HTTPHeaders = ["Cookie": String(cookie), "Content-Type": "application/x-www-form-urlencoded"]
-                let result = try await client.sendRequest(.POST, path, headers: headers,
-                    body: ByteBuffer(string: "candidate=\(candidate)&token=\(encoded)"))
-                return result.status
+                let destination = returnTo.map { "&returnTo=\($0)" } ?? ""
+                return try await client.sendRequest(.POST, path, headers: headers,
+                    body: ByteBuffer(string: "candidate=\(candidate)&token=\(encoded)\(destination)"))
             }
             let forged = try await client.sendRequest(.POST, path,
                 headers: ["Cookie": String(cookie) + "x", "Content-Type": "application/x-www-form-urlencoded"],
@@ -252,10 +303,18 @@ struct ConsultationTests {
             let crossSite = try await client.sendRequest(.POST, path,
                 headers: ["Cookie": String(cookie), "Sec-Fetch-Site": "cross-site"])
             #expect(crossSite.status == .forbidden)
-            #expect(try await post("forged") == .forbidden)
-            #expect(try await post(String(token), candidate: 77) == .badRequest)
-            #expect(try await post(String(token)) == .seeOther)
-            #expect(try await post(String(token)) == .seeOther)
+            #expect(try await post("forged").status == .forbidden)
+            #expect(try await post(String(token), candidate: 77).status == .badRequest)
+            let redirects: [(String?, String)] = [
+                ("index", "/consultations"),
+                (nil, "/consultations/21000"),
+                ("https://example.org", "/consultations/21000")
+            ]
+            for (returnTo, expected) in redirects {
+                let result = try await post(String(token), returnTo: returnTo)
+                #expect(result.status == .seeOther)
+                #expect(result.headers.first(name: "Location") == expected)
+            }
             let receipt = try await client.sendRequest(.GET, "/consultations/21000", headers: ["Cookie": String(cookie)])
             #expect(receipt.body.string.contains("Ballot recorded"))
             #expect(receipt.body.string.contains("Admitted on appeal"))
@@ -266,7 +325,8 @@ struct ConsultationTests {
             #expect(returning.body.string.contains("Ballot recorded"))
             #expect(returning.headers.first(name: "Set-Cookie") == nil)
             let poll = try await store.read(day: 21000)?.poll
-            #expect(poll?.invalid == 1 && poll?.duplicates == 1)
+            #expect(poll?.invalid == 1 && poll?.duplicates == 2)
+            #expect(poll?.counts.values.reduce(0, +) == 1)
         }
     }
 

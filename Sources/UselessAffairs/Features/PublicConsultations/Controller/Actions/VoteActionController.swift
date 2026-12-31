@@ -9,6 +9,7 @@ struct VoteActionController: RouteCollection, Sendable {
     private struct Ballot: Content {
         let candidate: Int
         let token: String
+        let returnTo: String?
     }
 
     func boot(routes: any RoutesBuilder) throws {
@@ -28,7 +29,8 @@ struct VoteActionController: RouteCollection, Sendable {
         do {
             let outcome = try await writer.vote(day: day, candidate: ballot.candidate, marker: identity.marker)
             if outcome == .invalid { throw Abort(.badRequest) }
-            return request.redirect(to: "/consultations/\(day)")
+            // Only the live index follows future ballots. Never redirect to a supplied URL.
+            return request.redirect(to: ballot.returnTo == "index" ? "/consultations" : "/consultations/\(day)")
         } catch ConsultationError.closed {
             throw Abort(.gone, reason: "This consultation has closed.")
         }

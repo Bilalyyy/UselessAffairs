@@ -1,5 +1,14 @@
 .dates, .reference, .notice, main nav { font: .94rem/1.6 system-ui, sans-serif; }
 .reference { color: #73501e; text-transform: uppercase; letter-spacing: .08em; margin-top: 0; }
+.ballot-notice {
+  margin-bottom: 2rem;
+  padding: 1rem clamp(1rem, 3vw, 1.5rem);
+  border-left: 4px solid #987337;
+  background: #f2efe6;
+}
+.ballot-notice strong { color: #73501e; font: 700 1rem/1.5 system-ui, sans-serif; }
+.ballot-notice p { margin: .25rem 0; font-style: italic; }
+.ballot-notice .notice { color: #384c5f; }
 .admission { display: block; margin-top: .45rem; color: #73501e; font: 600 .875rem/1.5 system-ui, sans-serif; }
 .dates { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .3rem 1rem; border-block: 1px solid #a6afb5; padding: .9rem 0; }
 /* Emphasise the deadline even when the colour change is hard to distinguish. */

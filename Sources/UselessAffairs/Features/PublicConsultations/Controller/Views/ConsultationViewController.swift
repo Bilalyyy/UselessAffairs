@@ -1,14 +1,29 @@
 import Vapor
 
 struct ConsultationViewController: RouteCollection, Sendable {
-    let reader: any ConsultationReader
+    let reader: any ConsultationReader & LatestBallotReader
     let cases: any ConsultationCaseReader
     let secure: Bool
 
     func boot(routes: any RoutesBuilder) throws {
         routes.get("consultations", use: page)
+        routes.get("consultations", "availability", use: availability)
         routes.get("consultations", ":day", use: page)
         routes.get("consultations", ":day", "progress", use: progress)
+    }
+
+    // Waiting pages need only the existence of an open ballot. The regular
+    // page request remains responsible for issuing the signed credential.
+    private func availability(_ request: Request) async throws -> Response {
+        let poll = try await reader.latestPoll()
+        let response = Response(status: .noContent)
+        if let poll, poll.isOpen(at: Date().timeIntervalSince1970) {
+            response.status = .ok
+            try response.content.encode(["day": poll.day])
+        }
+        response.headers.replaceOrAdd(name: .cacheControl, value: "no-store")
+        response.headers.replaceOrAdd(name: "X-Robots-Tag", value: "noindex")
+        return response
     }
 
     private struct Fragment: Encodable {
@@ -62,10 +77,10 @@ struct ConsultationViewController: RouteCollection, Sendable {
         }
         let model = ConsultationViewModel(
             poll: snapshot?.poll, now: now, token: identity?.token, voted: voted, archive: archive,
-            status: status, featured: featured
+            status: status, featured: featured, isIndex: day == nil
         )
         let response: Response
-        if model.proceedings?.pending == true {
+        if model.awaitingBallot || model.proceedings?.pending == true {
             response = try await request.renderPage("PublicConsultations/index", model, allowing: .forms, .localRequests)
         } else {
             response = try await request.renderPage("PublicConsultations/index", model, allowing: .forms)

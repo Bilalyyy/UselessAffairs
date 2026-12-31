@@ -13,6 +13,8 @@ struct ConsultationViewModel: Encodable {
     }
 
     let metadata: PageMetadata
+    let isIndex: Bool
+    let awaitingBallot: Bool
     let day: Int?
     let opening: String?
     let openedOn: String?
@@ -40,8 +42,10 @@ struct ConsultationViewModel: Encodable {
     let sensitivity: String?
 
     init(poll: Consultation?, now: TimeInterval, token: String?, voted: Bool, archive: [ConsultationListing],
-         status: ConsultationCaseStatus? = nil, featured: ConsultationListing? = nil) {
+         status: ConsultationCaseStatus? = nil, featured: ConsultationListing? = nil, isIndex: Bool = false) {
         day = poll?.day
+        self.isIndex = isIndex
+        awaitingBallot = isIndex && poll?.isOpen(at: now) != true
         self.token = token
         self.voted = voted
         self.featured = featured.map(RegisterCard.init)

@@ -6,18 +6,18 @@ import { Script } from "node:vm";
 const source = new URL("../../Public/assets/consultations/clock.js", import.meta.url);
 const script = new Script(readFileSync(source, "utf8"), { filename: source.pathname });
 
-function openBallot(seconds, { voted = false } = {}) {
+function openBallot(seconds, { voted = false, index = false } = {}) {
   let now = 0;
   let tick;
   const row = {
     classList: { toggle(name, enabled) { row[name] = enabled; } },
   };
   const clock = {
-    dataset: { seconds: String(seconds), day: "42" },
+    dataset: { seconds: String(seconds), day: "42", index: index ? "true" : undefined },
     closest: selector => selector === ".dates" ? row : null,
   };
   const button = voted ? null : { setAttribute(name) { this[name] = true; } };
-  const location = { replace(url) { this.href = url; } };
+  const location = { replace(url) { this.href = url; }, reload() { this.reloaded = true; } };
   const elements = { "[data-seconds]": clock, "form button": button };
   script.runInNewContext({
     document: { querySelector: selector => elements[selector] ?? null },
@@ -56,4 +56,15 @@ test("a voter without a form still reaches the report after a delayed tick", () 
   ballot.advance(10_805);
   assert.equal(ballot.row["closing-soon"], false);
   assert.equal(ballot.location.href, "/consultations/42");
+});
+
+test("the index follows the next ballot after closure, including after voting", () => {
+  for (const voted of [false, true]) {
+    const ballot = openBallot(60, { index: true, voted });
+    ballot.advance(59);
+    assert.equal(ballot.location.reloaded, undefined);
+    ballot.advance(1);
+    assert.equal(ballot.location.reloaded, true);
+    assert.equal(ballot.location.href, undefined);
+  }
 });
