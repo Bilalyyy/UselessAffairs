@@ -4,7 +4,9 @@ struct ConsultationViewController: RouteCollection, Sendable {
     let reader: any ConsultationReader & LatestBallotReader
     let cases: any ConsultationCaseReader
     let secure: Bool
-    var hasGallery: (@Sendable (Int, TimeInterval) async throws -> Bool)?
+    let hasPlayer: Bool
+    var galleryAccess: (@Sendable (Int, TimeInterval) async throws -> GalleryAccess?)?
+    var now: @Sendable () -> TimeInterval = { Date().timeIntervalSince1970 }
 
     func boot(routes: any RoutesBuilder) throws {
         routes.get("consultations", use: page)
@@ -18,7 +20,7 @@ struct ConsultationViewController: RouteCollection, Sendable {
     private func availability(_ request: Request) async throws -> Response {
         let poll = try await reader.latestPoll()
         let response = Response(status: .noContent)
-        if let poll, poll.isOpen(at: Date().timeIntervalSince1970) {
+        if let poll, poll.isOpen(at: now()) {
             response.status = .ok
             try response.content.encode(["day": poll.day])
         }
@@ -29,29 +31,29 @@ struct ConsultationViewController: RouteCollection, Sendable {
 
     private struct Fragment: Encodable {
         let proceedings: CaseProgressViewModel
-        let parliamentLink: String?
     }
 
-    private func parliamentLink(for progress: CaseProgressViewModel, at time: TimeInterval, logger: Logger) async -> String? {
-        guard let hasGallery, Sitting.isSession(progress.day) else { return nil }
-        let path = "/parliament/\(progress.day)"
+    private func proceedings(for day: Int, at time: TimeInterval, logger: Logger) async throws -> CaseProgressViewModel? {
+        guard let status = try await cases.status(for: day, at: time) else { return nil }
+        var gallery: CaseGalleryViewModel?
         // A missing parliamentary archive must never interrupt an official ballot.
-        do {
-            return try await hasGallery(progress.day, time) ? path : nil
-        } catch {
-            logger.warning("Parliamentary archive unavailable for sitting \(progress.day)")
-            return nil
+        if let galleryAccess, Sitting.isSession(day) {
+            do {
+                if let access = try await galleryAccess(day, time) {
+                    gallery = CaseGalleryViewModel(access, day: day, hasPlayer: hasPlayer)
+                }
+            } catch {
+                logger.warning("Parliamentary archive unavailable for sitting \(day)")
+            }
         }
+        return CaseProgressViewModel(status, day: day, now: time, gallery: gallery)
     }
 
     private func progress(_ request: Request) async throws -> Response {
-        let now = Date().timeIntervalSince1970
         guard let day = request.parameters.get("day", as: Int.self),
-              let status = try await cases.status(for: day, at: now)
+              let progress = try await proceedings(for: day, at: now(), logger: request.logger)
         else { throw Abort(.notFound) }
-        let progress = CaseProgressViewModel(status, day: day, now: now)
-        let link = await parliamentLink(for: progress, at: now, logger: request.logger)
-        let fragment = Fragment(proceedings: progress, parliamentLink: link)
+        let fragment = Fragment(proceedings: progress)
         let response = try await request.renderPage("PublicConsultations/progress", fragment)
         response.headers.replaceOrAdd(name: .cacheControl, value: "no-store")
         // Only the complete consultation report belongs in search results.
@@ -64,7 +66,7 @@ struct ConsultationViewController: RouteCollection, Sendable {
         if request.parameters.get("day") != nil && day == nil { throw Abort(.notFound) }
         let snapshot = try await reader.read(day: day)
         if day != nil && snapshot == nil { throw Abort(.notFound) }
-        let now = Date().timeIntervalSince1970
+        let now = self.now()
         var identity: BallotIdentity?
         var voted = false
         if let snapshot, snapshot.poll.isOpen(at: now) {
@@ -79,25 +81,22 @@ struct ConsultationViewController: RouteCollection, Sendable {
         } else {
             archive = []
         }
-        var status: ConsultationCaseStatus?
+        var progress: CaseProgressViewModel?
         var featured: ConsultationListing?
         if let poll = snapshot?.poll, now >= poll.closes {
-            status = try await cases.status(for: poll.day, at: now)
+            progress = try await proceedings(for: poll.day, at: now, logger: request.logger)
         } else if day == nil, let poll = snapshot?.poll, poll.isOpen(at: now),
                   let previous = archive.first, previous.closes <= now,
-                  let previousStatus = try await cases.status(for: previous.day, at: now) {
+                  let previousProgress = try await proceedings(for: previous.day, at: now, logger: request.logger) {
             // The index follows the last selection while voting continues on the next matter.
             // Use the public listing, never the earlier ballot's signing key.
             featured = previous
-            status = previousStatus
+            progress = previousProgress
         }
-        var model = ConsultationViewModel(
+        let model = ConsultationViewModel(
             poll: snapshot?.poll, now: now, token: identity?.token, voted: voted, archive: archive,
-            status: status, featured: featured, isIndex: day == nil
+            proceedings: progress, featured: featured, isIndex: day == nil
         )
-        if let progress = model.proceedings {
-            model.parliamentLink = await parliamentLink(for: progress, at: now, logger: request.logger)
-        }
         let response: Response
         if model.awaitingBallot || model.proceedings?.pending == true {
             response = try await request.renderPage("PublicConsultations/index", model, allowing: .forms, .localRequests)

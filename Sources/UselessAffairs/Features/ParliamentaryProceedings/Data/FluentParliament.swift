@@ -91,7 +91,10 @@ struct FluentParliament: ParliamentaryClerk, ParliamentaryReader, ParliamentaryR
     func gallery(for day: Int, at time: TimeInterval) async throws -> ParliamentaryGallery? {
         let sitting = Sitting(at: time)
         guard Sitting.isSession(day), day <= sitting.id else { return nil }
-        if let broadcast = try await broadcast(for: day), time >= broadcast.started {
+        let clock = SittingClock(day)
+        // Apply the same door time to the record, the minutes and the 3D route.
+        guard time >= clock.galleryOpening else { return nil }
+        if time >= clock.examination, let broadcast = try await broadcast(for: day), time >= broadcast.clock.started {
             return .broadcasting(broadcast)
         }
         // The waiting room uses the certified ballot alone. It cannot reserve a call.
@@ -103,16 +106,20 @@ struct FluentParliament: ParliamentaryClerk, ParliamentaryReader, ParliamentaryR
         return .waiting(question: question)
     }
 
-    // A closed consultation card can link to the waiting room or to a released
-    // broadcast. Never read the speeches or the private dossier to build the link.
-    func hasGallery(for day: Int, at time: TimeInterval) async throws -> Bool {
+    func galleryAccess(for day: Int, at time: TimeInterval) async throws -> GalleryAccess? {
         let sitting = Sitting(at: time)
-        guard Sitting.isSession(day), day <= sitting.id else { return false }
-        if let started = try await broadcastStart(for: day) {
-            return started <= time
+        guard Sitting.isSession(day), day <= sitting.id else { return nil }
+        if day < sitting.id {
+            return try await hasArchivedBroadcast(for: day, at: time) ? .adjourned : nil
         }
-        guard sitting.id == day else { return false }
-        return try await Self.hasActiveCase(in: sitting, on: database)
+        let clock = SittingClock(day)
+        // Only the current sitting needs speech lengths to calculate adjournment.
+        // Exclude unfinished transcripts and never load the private dossier here.
+        if time >= clock.examination, let broadcast = try await broadcastClock(for: day), time >= broadcast.started {
+            return time < broadcast.adjournedAt ? .live : .adjourned
+        }
+        guard try await Self.hasActiveCase(in: sitting, on: database) else { return nil }
+        return time < clock.galleryOpening ? .scheduled(opensAt: clock.galleryOpening) : .open
     }
 
     // The quarter-hour indicates a preference. Vacant seats go to ordinary
@@ -126,21 +133,34 @@ struct FluentParliament: ParliamentaryClerk, ParliamentaryReader, ParliamentaryR
 
     func hasReplay(for day: Int, at time: TimeInterval) async throws -> Bool {
         let current = Sitting(at: time).id
-        guard Sitting.isSession(day), day <= current else { return false }
+        guard Sitting.isSession(day), time >= SittingClock(day).examination else { return false }
         // The clerk sets started only when filing the final speech. All speeches
         // are public by the end of the sitting, so archived links need no dossier.
-        if day < current { return try await hasGallery(for: day, at: time) }
-        return try await broadcast(for: day)?.canReplay(at: time) == true
+        if day < current { return try await hasArchivedBroadcast(for: day, at: time) }
+        return try await broadcastClock(for: day)?.canReplay(at: time) == true
     }
 
-    private func broadcastStart(for day: Int) async throws -> TimeInterval? {
-        try await ParliamentaryRecord.query(on: database)
-            .field(\.$started).filter(\.$id == day)
-            .filter(\.$reserved == ParliamentaryTurn.allCases.count).first()?.started
+    // A pending reservation never authorizes a public read. Filter before decoding
+    // the dossier or speeches, including on direct requests to the minutes.
+    private func completed(_ day: Int) -> QueryBuilder<ParliamentaryRecord> {
+        ParliamentaryRecord.query(on: database)
+            .filter(\.$id == day).filter(\.$reserved == ParliamentaryTurn.allCases.count)
+            .filter(\.$started != nil)
+    }
+
+    private func hasArchivedBroadcast(for day: Int, at time: TimeInterval) async throws -> Bool {
+        guard let started = try await completed(day).field(\.$started).first()?.started else { return false }
+        return started <= time
+    }
+
+    private func broadcastClock(for day: Int) async throws -> BroadcastClock? {
+        guard let row = try await completed(day).field(\.$started).field(\.$lines).first(),
+              let filedAt = row.started, row.lines.count == ParliamentaryTurn.allCases.count else { return nil }
+        return BroadcastClock(day: day, lines: row.lines, filedAt: filedAt)
     }
 
     func broadcast(for day: Int) async throws -> ParliamentaryBroadcast? {
-        guard let row = try await ParliamentaryRecord.find(day, on: database),
+        guard let row = try await completed(day).first(),
               let started = row.started, row.matter.day == day else { return nil }
         return try ParliamentaryBroadcast(matter: row.matter,
                                           debate: .init(cast: row.members, lines: row.lines), started: started)

@@ -14,7 +14,7 @@ Each intervention uses a fresh conversation and one free tool call. The Motion d
 
 The writing target is about 240 characters per speech. A margin of 240 additional characters brings the hard limit to 480 Unicode scalars in both the tool schema and the local validator. Shorter contributions are welcome.
 
-The complete transcript starts a shared playback clock. Each speech gets roughly three words per second plus a one-second pause, with a minimum of six seconds before scaling. The clerk shortens the intervals proportionally when the exchange would exceed 90 seconds or run past the scheduled publication. Visitors arriving after adjournment can read the full record immediately.
+The shared playback clock starts when the full transcript is filed, or at the five-minute examination if filed earlier. Each speech gets roughly three words per second plus a one-second pause, with a minimum of six seconds before scaling. The clerk shortens the intervals proportionally when the exchange would exceed 90 seconds or run past the scheduled publication. Visitors arriving after adjournment can read the full record immediately.
 
 ## Dossier
 
@@ -36,9 +36,9 @@ Each reservation and its parliamentary Treasury entry commit together against th
 
 1. Run the database migrations and set `PUBLIC_CONSULTATION_SCHEDULE=sessions` for the HTTP service and the worker. Daily schedules retain their existing routes. The additive table can remain in place across schedule changes.
 2. Schedule `Scripts/daily-cycle "$MUA_MODEL"` once every five minutes. With a session schedule and OpenRouter discovery, the launcher runs `parliament --openrouter "$MUA_MODEL"` after the official cycle, even if Buffer is disabled. It sends a termination signal after 240 seconds and allows five more seconds before a forced stop. A parliamentary failure leaves the core exit status intact and allows communications to proceed. The next wake checks the saved dossier again.
-3. The closed consultation card links to `/parliament/<sitting-id>` for the active ordinary sitting and recorded exchanges. While visible, the waiting room checks the minutes every 15 seconds. It stops if the sitting ends without a broadcast. The server releases speeches progressively.
+3. For an eligible ordinary case, the consultation card counts down to admission four minutes and 45 seconds into the sitting. Admission is 15 seconds before examination, even if the worker wakes late. At the deadline the card checks access with the server. The record, minutes and 3D routes all enforce the opening time. The **Enter the public gallery** button leads to `/parliament/<sitting-id>`. While visible, the waiting room checks the minutes every 15 seconds. It stops if the sitting ends without a broadcast.
 4. Once the Speaker’s intervention is public, the minutes offer **Watch the debate in 3D**. The same release check protects direct requests to `/parliament/<sitting-id>/gallery`. A visitor can watch the entire performance from the beginning, independently of other visitors. The written record stays available without JavaScript or WebGL.
-5. The homepage links to the recording for the latest published decree when available. A new decree without a recording removes the previous link, even if the two cases share a title.
+5. The consultation card uses its regular one-minute checks to display **Live · Attend the sitting** during the broadcast and **Watch the replay** after adjournment. A short exchange can finish between checks. Without the player, **Read the minutes** leads to the written record instead. The homepage links to the recording for the latest published decree when available. A new decree without a recording removes the previous link, even if the two cases share a title.
 
 The written record and 3D gallery disclose that AI generated the debate. The record shows the posted cost at adjournment. The gallery shows it when playback ends and hides it again on rewind or replay. Playback incurs no charge.
 
@@ -50,7 +50,7 @@ Run the asset build below before starting Vapor locally or building a Docker ima
 
 ## Verification
 
-Run `swift test --filter Parliament` from the package directory. The tests use an in-memory database and simulated model replies. Run `node --test Tests/Frontend/parliament.test.mjs` to check live updates, reconnection and adjournment.
+Run `swift test --filter Parliament` from the package directory. The tests use an in-memory database and simulated model replies. Run `node --test Tests/Frontend/parliament.test.mjs Tests/Frontend/progress.test.mjs` to check admission, live updates, reconnection and adjournment.
 
 ## Chamber study
 

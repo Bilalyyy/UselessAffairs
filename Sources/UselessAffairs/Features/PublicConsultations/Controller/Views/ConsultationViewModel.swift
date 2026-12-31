@@ -21,7 +21,6 @@ struct ConsultationViewModel: Encodable {
     let closedOn: String?
     let deadline: String?
     let proceedings: CaseProgressViewModel?
-    var parliamentLink: String?
     let featured: RegisterCard?
     let seconds: Int?
     let rejected: Int?
@@ -43,7 +42,7 @@ struct ConsultationViewModel: Encodable {
     let sensitivity: String?
 
     init(poll: Consultation?, now: TimeInterval, token: String?, voted: Bool, archive: [ConsultationListing],
-         status: ConsultationCaseStatus? = nil, featured: ConsultationListing? = nil, isIndex: Bool = false) {
+         proceedings: CaseProgressViewModel? = nil, featured: ConsultationListing? = nil, isIndex: Bool = false) {
         day = poll?.day
         self.isIndex = isIndex
         awaitingBallot = isIndex && poll?.isOpen(at: now) != true
@@ -97,11 +96,7 @@ struct ConsultationViewModel: Encodable {
         } else {
             recommendation = nil
         }
-        if let status, let caseDay = report == nil ? featured?.day : day {
-            proceedings = CaseProgressViewModel(status, day: caseDay, now: now)
-        } else {
-            proceedings = nil
-        }
+        self.proceedings = proceedings
         reason = report?.reason
         accepted = report?.accepted
         duplicates = report == nil ? nil : poll?.duplicates

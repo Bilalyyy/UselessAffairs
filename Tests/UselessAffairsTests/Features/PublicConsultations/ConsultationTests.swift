@@ -669,7 +669,7 @@ extension ConsultationTests {
             let client = try app.testing()
             let live = try await client.sendRequest(.GET, "/consultations")
             let index = live.body.string
-            #expect(index.contains(#"href="/assets/consultations/progress.css?v=2""#))
+            #expect(index.contains(#"href="/assets/consultations/progress.css?v=3""#))
             #expect(index.contains(#"src="/assets/consultations/progress.js""#))
             #expect(index.contains(#"data-case-day="21000""#))
             #expect(live.headers.first(name: "Content-Security-Policy")?.contains("connect-src 'self'") == true)

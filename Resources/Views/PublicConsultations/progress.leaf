@@ -9,8 +9,18 @@
             data-at="#(proceedings.timing.at)"#if(proceedings.timing.elapsed): data-elapsed#endif></span>
     #endif
   </p>
-  #if(parliamentLink):
-    <p class="case-gallery"><a href="#(parliamentLink)">Enter the public gallery <span aria-hidden="true">→</span></a></p>
+  #if(proceedings.gallery):
+    <p class="case-gallery" data-gallery="#(proceedings.gallery.state)">
+      #if(proceedings.gallery.opensAt):
+        <span role="timer" data-at="#(proceedings.gallery.opensAt)" data-label="#(proceedings.gallery.label)">Public gallery opens at #(proceedings.gallery.openingUTC) UTC</span>
+      #else:
+        <a href="#(proceedings.gallery.path)">
+          #if(proceedings.gallery.state == "live"):<strong>Live</strong>#endif
+          <span>#(proceedings.gallery.label)</span>
+          <span aria-hidden="true">→</span>
+        </a>
+      #endif
+    </p>
   #endif
   <ol class="case-track" aria-label="Case progress">
     #for(step in proceedings.steps):

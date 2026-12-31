@@ -9,12 +9,21 @@ enum PublicRecordPath {
         "/decrees/\(publicationID)"
     }
 
+    static func parliament(_ day: Int) -> String {
+        "/parliament/\(day)"
+    }
+
     static func parliamentaryReplay(_ day: Int) -> String {
-        "/parliament/\(day)/gallery"
+        "\(parliament(day))/gallery"
     }
 }
 
 extension Date.VerbatimFormatStyle {
+    static let utcClockWithSeconds = Date.VerbatimFormatStyle(
+        format: "\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits):\(second: .twoDigits)",
+        locale: Locale(identifier: "en_US_POSIX"), timeZone: .gmt, calendar: Calendar(identifier: .iso8601)
+    )
+
     static let utcClock = Date.VerbatimFormatStyle(
         format: "\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits)",
         locale: Locale(identifier: "en_US_POSIX"), timeZone: .gmt, calendar: Calendar(identifier: .iso8601)

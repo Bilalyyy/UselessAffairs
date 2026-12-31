@@ -14,8 +14,7 @@
   let delay = interval;
   let fetching = false;
   let timer, tickTimer, noteTimer;
-  let deadline;
-  let clock;
+  let caseClock, galleryClock;
   let noteIndex = 0;
 
   // The server supplies completed milestones, not a stream of transient
@@ -61,8 +60,10 @@
 
     // The decree link is available immediately, even during a catch-up.
     advance();
+    const galleryFocused = document.activeElement?.matches(".case-gallery a");
     card.replaceWith(next);
     card = next;
+    if (galleryFocused) card.querySelector(".case-gallery a")?.focus({ preventScroll: true });
   }
 
   function rotate() {
@@ -84,32 +85,46 @@
 
   function syncClock(serverTime) {
     window.clearTimeout(tickTimer);
-    clock = card.querySelector(".case-clock");
-    const offset = Number(clock?.dataset.at) - Number(serverTime);
-    deadline = Number.isFinite(offset) ? performance.now() + offset * 1000 : undefined;
+    const now = performance.now();
+    function read(selector) {
+      const element = card.querySelector(selector);
+      const offset = Number(element?.dataset.at) - Number(serverTime);
+      if (Number.isFinite(offset)) return { element, deadline: now + offset * 1000 };
+    }
+    caseClock = read(".case-clock");
+    galleryClock = read('.case-gallery [role="timer"]');
     updateClock();
   }
 
-  function updateClock() {
-    if (document.hidden || deadline === undefined) return;
-    const elapsed = clock.hasAttribute("data-elapsed");
+  function renderClock(clock, expired) {
+    if (!clock) return false;
+    const { element, deadline } = clock;
+    const elapsed = element.hasAttribute("data-elapsed");
     const remaining = (deadline - performance.now()) / 1000;
-    clock.hidden = false;
-    // Keep the timer row in place while the register confirms the next step.
+    element.hidden = false;
+    // Only a server response can confirm access, even when the timer reaches zero.
     if (!elapsed && remaining <= 0) {
-      clock.textContent = "Awaiting confirmation";
-      return;
+      element.textContent = expired;
+      return false;
     }
     const seconds = elapsed ? Math.floor(-remaining) : Math.ceil(remaining);
-    clock.textContent = clock.dataset.label + " " + duration(Math.max(0, seconds));
-    tickTimer = window.setTimeout(updateClock, 1000);
+    element.textContent = element.dataset.label + " " + duration(Math.max(0, seconds));
+    return true;
+  }
+
+  function updateClock() {
+    if (document.hidden) return;
+    const countingCase = renderClock(caseClock, "Awaiting confirmation");
+    const countingGallery = renderClock(galleryClock, "Checking gallery access…");
+    if (countingCase || countingGallery) tickTimer = window.setTimeout(updateClock, 1000);
   }
 
   function schedule(wait) {
     window.clearTimeout(timer);
     if (document.hidden || fetching || !card.hasAttribute("data-pending")) return;
-    if (wait > 0 && deadline !== undefined) {
-      const remaining = deadline - performance.now();
+    const now = performance.now();
+    if (wait > 0 && caseClock) {
+      const remaining = caseClock.deadline - now;
       // Check just after the scheduled wake. Allow a short grace period for
       // the worker to commit a sealed decree before returning to normal polling.
       if (remaining > 0) wait = Math.min(wait, remaining + 1000);
@@ -117,6 +132,8 @@
         wait = wait === interval ? 5000 : 15_000;
       }
     }
+    // Opening is a fixed time. Live and replay follow the normal minute checks.
+    if (galleryClock && galleryClock.deadline > now) wait = Math.min(wait, galleryClock.deadline - now);
     timer = window.setTimeout(refresh, wait);
   }
 
@@ -150,6 +167,9 @@
     } catch {
       // Preserve the last confirmed milestone through a cold start or network failure.
       delay = Math.min(delay * 2, 300_000);
+      if (galleryClock && galleryClock.deadline <= performance.now()) {
+        galleryClock.element.textContent = "Gallery access unconfirmed. Retrying shortly.";
+      }
     } finally {
       fetching = false;
     }

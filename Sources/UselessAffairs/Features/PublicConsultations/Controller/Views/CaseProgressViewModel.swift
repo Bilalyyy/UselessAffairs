@@ -42,11 +42,13 @@ struct CaseProgressViewModel: Encodable {
     let notes: [String]
     let timestamp: Int
     let timing: Timing?
+    let gallery: CaseGalleryViewModel?
     let decreeLink: String?
     let decreeReference: String?
 
-    init(_ state: ConsultationCaseStatus, day: Int, now: TimeInterval) {
+    init(_ state: ConsultationCaseStatus, day: Int, now: TimeInterval, gallery: CaseGalleryViewModel? = nil) {
         self.day = day
+        self.gallery = gallery
         timestamp = Int(now)
         let milestone: Milestone
         let late = Sitting.isOverdue(day, at: now)
@@ -76,6 +78,8 @@ struct CaseProgressViewModel: Encodable {
                                       : "Examination adjourned pending the next sitting"
                 timing = delay ?? review.flatMap { time in
                     guard time > now, let at = Int(exactly: time.rounded(.up)) else { return nil }
+                    // Avoid two nearly identical countdowns before visitors can take their seats.
+                    if let opening = gallery?.opensAt, at >= opening, time <= SittingClock(day).examination { return nil }
                     return Timing(label: "Next review in", at: at)
                 }
             }

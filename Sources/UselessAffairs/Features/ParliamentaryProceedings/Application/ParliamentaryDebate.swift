@@ -83,9 +83,20 @@ struct ParliamentaryDebate: Sendable {
 
 enum DebateError: Error { case invalidTranscript, expired }
 
-struct ParliamentaryBroadcast: Sendable {
-    let matter: DebateMatter
-    let debate: ParliamentaryDebate
+extension SittingClock {
+    // Allow visitors to take their seats before the five-minute examination.
+    var galleryOpening: TimeInterval { examination - 15 }
+}
+
+/// The doors open on schedule even if the House has yet to convene.
+enum GalleryAccess: Equatable, Sendable {
+    case scheduled(opensAt: TimeInterval)
+    case open
+    case live
+    case adjourned
+}
+
+struct BroadcastClock: Sendable {
     let started: TimeInterval
     let releases: [TimeInterval]
     let adjournedAt: TimeInterval
@@ -96,18 +107,19 @@ struct ParliamentaryBroadcast: Sendable {
         return finalRelease <= time
     }
 
-    init(matter: DebateMatter, debate: ParliamentaryDebate, started: TimeInterval) {
-        self.matter = matter
-        self.debate = debate
+    init(day: Int, lines: [String], filedAt: TimeInterval) {
+        let sitting = SittingClock(day)
+        // An early filing must not consume any of the broadcast behind closed doors.
+        let started = max(filedAt, sitting.examination)
         self.started = started
 
         // Allow roughly three words per second and a pause for each change of speaker.
         // The administrative deadline can shorten the exchange, never stretch it.
-        let durations = debate.lines.map { line in
+        let durations = lines.map { line in
             max(6, (Double(line.split(whereSeparator: \.isWhitespace).count) / 3).rounded() + 1)
         }
         let total = durations.reduce(0, +)
-        let duration = min(total, 90, max(0, SittingClock(matter.day).publication - started))
+        let duration = min(total, 90, max(0, sitting.publication - started))
         var elapsed: TimeInterval = 0
         releases = durations.map { seconds in
             defer { elapsed += seconds }
@@ -115,6 +127,18 @@ struct ParliamentaryBroadcast: Sendable {
             return started + min(duration, (elapsed * duration / total).rounded())
         }
         adjournedAt = started + duration
+    }
+}
+
+struct ParliamentaryBroadcast: Sendable {
+    let matter: DebateMatter
+    let debate: ParliamentaryDebate
+    let clock: BroadcastClock
+
+    init(matter: DebateMatter, debate: ParliamentaryDebate, started: TimeInterval) {
+        self.matter = matter
+        self.debate = debate
+        clock = BroadcastClock(day: matter.day, lines: debate.lines, filedAt: started)
     }
 }
 

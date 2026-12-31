@@ -30,7 +30,7 @@ struct ParliamentViewController: RouteCollection, Sendable {
             response = try await request.renderPage("ParliamentaryProceedings/gallery", replay,
                                                     allowing: .localRequests, .media)
         case .record, .minutes:
-            if case .broadcasting(let debate) = gallery, time >= debate.adjournedAt {
+            if case .broadcasting(let debate) = gallery, time >= debate.clock.adjournedAt {
                 model.cost = await cost(of: day, logger: request.logger)
             }
             let template = page == .minutes ? "ParliamentaryProceedings/minutes" : "ParliamentaryProceedings/index"
@@ -96,7 +96,8 @@ struct ParliamentViewModel: Encodable, Sendable {
         metadata = PageMetadata("Parliamentary proceedings · \(day)", description: question, path: "/parliament/\(day)")
         guard case .broadcasting(let broadcast) = gallery else { return }
         let turns = ParliamentaryTurn.allCases
-        let released = broadcast.releases.prefix { $0 <= time }
+        let clock = broadcast.clock
+        let released = clock.releases.prefix { $0 <= time }
         interventions = released.indices.map { index in
             let stamp = Date(timeIntervalSince1970: released[index])
             let turn = turns[index]
@@ -105,11 +106,11 @@ struct ParliamentViewModel: Encodable, Sendable {
                 time: stamp.formatted(Date.VerbatimFormatStyle.utcClock), text: broadcast.debate.lines[index]
             )
         }
-        if hasPlayer, broadcast.canReplay(at: time) {
+        if hasPlayer, clock.canReplay(at: time) {
             replay = Replay(number: day, question: question, cast: broadcast.debate.cast,
                             lines: interventions.map(\.text))
         }
-        let next = broadcast.releases.dropFirst(released.count).first ?? broadcast.adjournedAt
+        let next = clock.releases.dropFirst(released.count).first ?? clock.adjournedAt
         refresh = time < next ? Int(ceil(next - time)) : nil
     }
 }

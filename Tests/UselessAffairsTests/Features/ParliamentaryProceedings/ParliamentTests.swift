@@ -121,9 +121,10 @@ struct ParliamentTests {
             let clerk = FluentParliament(database: app.db, draw: { cast })
             let firstWake = ConveneParliament(clerk: clerk, writer: Writer(lines: []), now: { start })
             #expect(try await firstWake.run() == false)
-            #expect(try await clerk.hasGallery(for: slot.id, at: start))
-            #expect(try await !clerk.hasGallery(for: slot.id, at: start + Sitting.seconds))
-            guard case .waiting(let subject) = try await clerk.gallery(for: slot.id, at: start) else {
+            #expect(try await clerk.galleryAccess(for: slot.id, at: start) == .scheduled(opensAt: start + 285))
+            #expect(try await clerk.galleryAccess(for: slot.id, at: start + 285) == .open)
+            #expect(try await clerk.galleryAccess(for: slot.id, at: start + Sitting.seconds) == nil)
+            guard case .waiting(let subject) = try await clerk.gallery(for: slot.id, at: start + 285) else {
                 Issue.record("Expected a waiting room before the briefs arrive")
                 return
             }
@@ -136,7 +137,7 @@ struct ParliamentTests {
             #expect(try await worker.run() == false)
             let saved = try #require(try await clerk.broadcast(for: slot.id))
             #expect(saved.debate.lines == lines)
-            #expect(try await clerk.hasGallery(for: slot.id, at: start + 900))
+            #expect(try await clerk.galleryAccess(for: slot.id, at: start + 900) == .adjourned)
             #expect(try await ResearchBudgetRecord.query(on: app.db).first()?.ledger.modelCallsToday == 6)
             #expect(try await TreasuryEntryRecord.query(on: app.db).filter(\.$phase == .parliament).count() == 5)
         }
@@ -163,8 +164,9 @@ struct ParliamentTests {
             let clerk = FluentParliament(database: app.db)
             let worker = ConveneParliament(clerk: clerk, writer: Writer(lines: []), now: { start + 300 })
             #expect(try await worker.run() == false)
-            #expect(try await !clerk.hasGallery(for: slot.id, at: start))
-            guard case .unavailable = try await clerk.gallery(for: slot.id, at: start) else {
+            #expect(try await clerk.galleryAccess(for: slot.id, at: start) == nil)
+            #expect(try await clerk.galleryAccess(for: slot.id, at: start + 285) == nil)
+            guard case .unavailable = try await clerk.gallery(for: slot.id, at: start + 285) else {
                 Issue.record("An occupied seat must have no waiting room")
                 return
             }
@@ -259,7 +261,8 @@ struct ParliamentTests {
             schedule.suspension = .allowance
             try await schedule.update(on: app.db)
             let clerk = FluentParliament(database: app.db)
-            #expect(try await !clerk.hasGallery(for: day, at: hour))
+            #expect(try await clerk.galleryAccess(for: day, at: hour) == nil)
+            #expect(try await clerk.galleryAccess(for: day, at: hour + 300) == nil)
             #expect(try await clerk.reserve(day: day, at: hour) == nil)
             #expect(try await ParliamentaryRecord.query(on: app.db).count() == 0)
             #expect(try await TreasuryEntryRecord.query(on: app.db).count() == 1)
@@ -308,11 +311,120 @@ struct ParliamentTests {
         }
     }
 
+    @Test func galleryDoorsOpenBeforeExaminationWithoutStartingTheDebate() async throws {
+        try await withApp(configure: prepareWithBriefs) { app in
+            let clerk = FluentParliament(database: app.db)
+            let schedule = try #require(try await ConsultationSchedule.find(day, on: app.db))
+            schedule.nextAttempt = hour + 300
+            try await schedule.update(on: app.db)
+            let opens = hour + 285
+            let record = "/parliament/\(day)"
+            let report = "/consultations/\(day)"
+            // The same case is visible in the index, its report and the live fragment.
+            for (name, time) in [("early", opens - 0.01), ("doors", opens), ("examination", hour + 300),
+                                 ("live", hour + 600), ("replay", hour + 700)] {
+                let routes = app.grouped(PathComponent.constant(name))
+                try routes.register(collection: ConsultationViewController(
+                    reader: FluentConsultations(database: app.db), cases: FluentConsultationCaseReader(database: app.db),
+                    secure: false, hasPlayer: true, galleryAccess: clerk.galleryAccess, now: { time }
+                ))
+                try routes.register(collection: ParliamentViewController(
+                    reader: clerk, treasury: FluentTreasury(database: app.db), hasPlayer: true, now: { time }
+                ))
+            }
+            let client = try app.testing()
+            for path in ["/consultations", report, report + "/progress"] {
+                let html = try await client.sendRequest(.GET, "/early" + path).body.string
+                #expect(html.contains("Public gallery opens at 01:04:45 UTC"))
+                #expect(html.contains("data-label=\"Public gallery opens in\""))
+                #expect(html.contains("data-at=\"\(Int(opens))\""))
+                #expect(!html.contains("Next review in") && !html.contains(record))
+            }
+            for suffix in ["", "/minutes", "/gallery"] {
+                #expect(try await client.sendRequest(.GET, "/early" + record + suffix).status == .notFound)
+            }
+            for name in ["doors", "examination"] {
+                let button = try await client.sendRequest(.GET, "/\(name)" + report + "/progress").body.string
+                #expect(button.contains("Enter the public gallery") && button.contains("href=\"\(record)\""))
+                #expect(!button.contains("Public gallery opens") && !button.contains("<strong>Live</strong>"))
+                let waiting = try await client.sendRequest(.GET, "/\(name)" + record).body.string
+                #expect(waiting.contains("Awaiting the House"))
+            }
+            #expect(try await TreasuryEntryRecord.query(on: app.db).count() == 1)
+            let worker = ConveneParliament(clerk: clerk, writer: Writer(lines: lines), now: { hour + 600 })
+            #expect(try await worker.run())
+            let saved = try #require(try await clerk.broadcast(for: day))
+            let end = saved.clock.adjournedAt
+            #expect(try await clerk.galleryAccess(for: day, at: hour + 599.99) == .open)
+            #expect(try await clerk.galleryAccess(for: day, at: end - 0.01) == .live)
+            #expect(try await clerk.galleryAccess(for: day, at: end) == .adjourned)
+            let live = try await client.sendRequest(.GET, "/live" + report + "/progress").body.string
+            #expect(live.contains("<strong>Live</strong>") && live.contains("Attend the sitting"))
+            #expect(live.contains("href=\"\(record)\"") && !live.contains("Watch the replay"))
+            let replay = try await client.sendRequest(.GET, "/replay" + report + "/progress").body.string
+            #expect(replay.contains("Watch the replay") && replay.contains("href=\"\(record)/gallery\""))
+            #expect(!replay.contains("<strong>Live</strong>"))
+            for card in [live, replay] {
+                #expect(!card.contains("PRIVATE") && !card.contains(lines[0]) && !card.contains(positions.thesis))
+            }
+            #expect(try await TreasuryEntryRecord.query(on: app.db).count() == 6)
+        }
+    }
+
+    @Test func earlyFilingCannotSkipTheWaitingRoom() async throws {
+        try await withApp(configure: prepareWithBriefs) { app in
+            let clerk = FluentParliament(database: app.db)
+            let worker = ConveneParliament(clerk: clerk, writer: Writer(lines: lines), now: { hour })
+            #expect(try await worker.run())
+            let doors = hour + 285
+            #expect(try await clerk.gallery(for: day, at: doors - 0.01) == nil)
+            #expect(try await clerk.galleryAccess(for: day, at: doors - 0.01) == .scheduled(opensAt: doors))
+            for time in [doors, hour + 299.99] {
+                #expect(try await clerk.galleryAccess(for: day, at: time) == .open)
+                #expect(try await !clerk.hasReplay(for: day, at: time))
+                guard case .waiting = try await clerk.gallery(for: day, at: time) else {
+                    Issue.record("An early filing must wait for the examination")
+                    return
+                }
+            }
+            #expect(try await clerk.galleryAccess(for: day, at: hour + 300) == .live)
+            guard case .broadcasting(let broadcast) = try await clerk.gallery(for: day, at: hour + 300) else {
+                Issue.record("The filed broadcast should start at examination")
+                return
+            }
+            #expect(broadcast.clock.releases.first == hour + 300)
+        }
+    }
+
+    @Test func incompleteReservationCannotBypassTheCardThroughADirectLink() async throws {
+        try await withApp(configure: prepareWithBriefs) { app in
+            let clerk = FluentParliament(database: app.db)
+            let worker = ConveneParliament(clerk: clerk, writer: Writer(lines: lines), now: { hour + 300 })
+            #expect(try await worker.run())
+            // Simulate an inconsistent record with a filing time but no final reservation.
+            let row = try #require(try await ParliamentaryRecord.find(day, on: app.db))
+            row.reserved -= 1
+            try await row.update(on: app.db)
+            let time = hour + 600
+            #expect(try await clerk.galleryAccess(for: day, at: time) == .open)
+            #expect(try await !clerk.hasReplay(for: day, at: time))
+            try app.register(collection: ParliamentViewController(
+                reader: clerk, treasury: FluentTreasury(database: app.db), hasPlayer: true, now: { time }
+            ))
+            let client = try app.testing()
+            for suffix in ["", "/minutes"] {
+                let body = try await client.sendRequest(.GET, "/parliament/\(day)" + suffix).body.string
+                #expect(body.contains("Awaiting the House") && !body.contains(lines[0]))
+            }
+            #expect(try await client.sendRequest(.GET, "/parliament/\(day)/gallery").status == .notFound)
+        }
+    }
+
     @Test func visitorsShareTheSameClockAndCannotReadAheadOrSpendCredits() async throws {
         try await withApp(configure: prepare) { app in
             let clerk = FluentParliament(database: app.db)
             try app.register(collection: ParliamentViewController(
-                reader: clerk, treasury: FluentTreasury(database: app.db), hasPlayer: true, now: { hour + 300 }))
+                reader: clerk, treasury: FluentTreasury(database: app.db), hasPlayer: true, now: { hour + 306 }))
             let client = try app.testing()
             let path = "/parliament/\(day)"
             for url in [path, path + "/minutes"] {
@@ -328,7 +440,7 @@ struct ParliamentTests {
             #expect(try await TreasuryEntryRecord.query(on: app.db).count() == 1)
             try await addEvidence(to: app)
             #expect(try await ParliamentaryRecord.query(on: app.db).count() == 0)
-            let worker = ConveneParliament(clerk: clerk, writer: Writer(lines: lines), now: { hour + 294 })
+            let worker = ConveneParliament(clerk: clerk, writer: Writer(lines: lines), now: { hour + 300 })
             #expect(try await worker.run())
             for url in [path, path + "/minutes"] {
                 let response = try await client.sendRequest(.GET, url)
@@ -380,15 +492,16 @@ struct ParliamentTests {
         }) { app in
             let client = try app.testing()
             let path = "/consultations/\(day)"
-            let link = "href=\"/parliament/\(day)\""
+            let recordLink = "href=\"/parliament/\(day)\""
+            let replayLink = "href=\"/parliament/\(day)/gallery\""
             let before = try await client.sendRequest(.GET, path)
-            #expect(before.status == .ok && !before.body.string.contains(link))
+            #expect(before.status == .ok && !before.body.string.contains("href=\"/parliament/"))
             let clerk = FluentParliament(database: app.db, draw: { cast })
             let worker = ConveneParliament(clerk: clerk, writer: Writer(lines: lines), now: { hour })
             #expect(try await worker.run())
             for page in [path, path + "/progress", "/consultations"] {
                 let html = try await client.sendRequest(.GET, page).body.string
-                #expect(html.contains(link))
+                #expect(html.contains(recordLink) != html.contains(replayLink))
                 #expect(!html.contains("player.js") && !html.contains(lines[0]))
             }
             let record = try await client.sendRequest(.GET, "/parliament/\(day)")
@@ -458,6 +571,11 @@ struct ParliamentTests {
             let html = home.body.string
             #expect(home.status == .ok && html.contains("Latest case"))
             #expect(html.contains("href=\"\(path)\">\(label)</a>") == installed)
+            let card = try await client.sendRequest(.GET, "/consultations/\(day)").body.string
+            #expect(card.contains("Watch the replay") == installed)
+            #expect(card.contains("href=\"\(path)\"") == installed)
+            #expect(card.contains("Read the minutes") == !installed)
+            #expect(card.contains("href=\"/parliament/\(day)\"") == !installed)
             #expect(!html.contains(lines[0]) && !html.contains("player.js"))
             #expect(try await client.sendRequest(.GET, path).status == (installed ? .ok : .notFound))
             let record = try await client.sendRequest(.GET, "/parliament/\(day)")
@@ -482,7 +600,7 @@ struct ParliamentTests {
             let worker = ConveneParliament(clerk: clerk, writer: Writer(lines: lines), now: { hour })
             #expect(try await worker.run())
             let saved = try #require(try await clerk.broadcast(for: day))
-            let release = try #require(saved.releases.last)
+            let release = try #require(saved.clock.releases.last)
             #expect(try await clerk.hasReplay(for: day, at: release - 0.01) == false)
             #expect(try await clerk.hasReplay(for: day, at: release))
             let early = ParliamentViewModel(.broadcasting(saved), day: day, at: release - 0.01, hasPlayer: installed)
@@ -525,27 +643,27 @@ struct ParliamentTests {
         let matter = DebateMatter(day: day, question: question, positions: positions, acceptedVotes: 0,
                                   winningVotes: 0, selectionReason: "No votes", fictionalExhibit: nil,
                                   excerpts: [], precedent: nil)
-        func playback(words: [Int], start: TimeInterval) throws -> ParliamentaryBroadcast {
+        func playback(words: [Int], start: TimeInterval) -> BroadcastClock {
             let speeches = words.enumerated().map { index, count in
                 String(repeating: "word ", count: count - 1) + "turn\(index)"
             }
-            let debate = try ParliamentaryDebate(cast: cast, lines: speeches)
-            return ParliamentaryBroadcast(matter: matter, debate: debate, started: start)
+            return BroadcastClock(day: day, lines: speeches, filedAt: start)
         }
 
-        let normal = try playback(words: [48, 57, 46, 61, 37], start: hour)
-        #expect(normal.releases.map { $0 - hour } == [0, 17, 37, 53, 74])
-        #expect(normal.adjournedAt == hour + 87)
-        let capped = try playback(words: Array(repeating: 90, count: 5), start: hour)
-        #expect(capped.adjournedAt == hour + 90)
-        let late = try playback(words: Array(repeating: 90, count: 5), start: hour + 840)
+        let normal = playback(words: [48, 57, 46, 61, 37], start: hour)
+        #expect(normal.releases.map { $0 - hour } == [300, 317, 337, 353, 374])
+        #expect(normal.adjournedAt == hour + 387)
+        let capped = playback(words: Array(repeating: 90, count: 5), start: hour)
+        #expect(capped.adjournedAt == hour + 390)
+        let late = playback(words: Array(repeating: 90, count: 5), start: hour + 840)
         #expect(late.releases.map { $0 - hour } == [840, 852, 864, 876, 888])
         #expect(late.adjournedAt == hour + 900)
-        let lastSecond = try playback(words: [48, 57, 46, 61, 37], start: hour + 899.2)
+        let lastSecond = playback(words: [48, 57, 46, 61, 37], start: hour + 899.2)
         #expect(lastSecond.adjournedAt == hour + 900)
         #expect(lastSecond.canReplay(at: lastSecond.adjournedAt))
         #expect(lastSecond.releases.allSatisfy { $0 <= lastSecond.adjournedAt })
-        let archived = ParliamentViewModel(.broadcasting(normal), day: day, at: hour + 87)
+        let broadcast = try ParliamentaryBroadcast(matter: matter, debate: .init(cast: cast, lines: lines), started: hour)
+        let archived = ParliamentViewModel(.broadcasting(broadcast), day: day, at: broadcast.clock.adjournedAt)
         #expect(archived.refresh == nil && archived.interventions.count == 5)
     }
 

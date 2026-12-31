@@ -41,12 +41,18 @@ function openCard(initial, ...replies) {
       dataset: { at, label }, hidden: true,
       hasAttribute: name => name === "data-elapsed" && elapsed,
     };
+    const { opensAt, gallery } = options;
+    const galleryClock = opensAt === undefined ? null : {
+      dataset: { at: opensAt, label: "Public gallery opens in" },
+      hasAttribute: () => false,
+    };
     const notes = Array.from({ length: options.notes ?? 0 }, () => ({
       setAttribute(name, value) { this[name] = value; },
     }));
     return {
       dataset: { caseDay: day, caseNow: serverTime },
-      innerHTML: JSON.stringify({ day, published, suspended, sealed, elapsed, at, current }),
+      innerHTML: JSON.stringify({ day, published, suspended, sealed, elapsed, at, current, opensAt, gallery }),
+      galleryClock, gallery,
       published: !!published, suspended: !!suspended, notes, clock, steps, message,
       hasAttribute(name) {
         if (name === "data-suspended") return suspended;
@@ -63,6 +69,7 @@ function openCard(initial, ...replies) {
       querySelector(selector) {
         if (selector === ".case-status a") return published;
         if (selector === ".case-clock") return clock;
+        if (selector === '.case-gallery [role="timer"]') return galleryClock;
         if (selector === '.case-status [role="status"]') return message;
         if (selector === '.case-track li[aria-current="step"]') return steps.find(step => step["aria-current"]);
       },
@@ -133,6 +140,67 @@ test("a visible card updates the selected case without reloading the ballot, the
   page.hide(true);
   page.hide(false);
   assert.equal(page.wait, undefined);
+});
+
+test("doors require server confirmation, then the card follows the usual minute checks", async () => {
+  const page = openCard({ opensAt: 385, reduce: true }, { opensAt: 385, serverTime: 380 },
+    { gallery: "open", serverTime: 385 }, { gallery: "live", serverTime: 445 },
+    { gallery: "replay", serverTime: 505 }, "42");
+  assert.equal(page.wait, 60_000);
+  assert.equal(page.card.galleryClock.textContent, "Public gallery opens in 04:45");
+  page.advance(1000);
+  await page.tick("updateClock");
+  assert.equal(page.card.galleryClock.textContent, "Public gallery opens in 04:44");
+  assert.equal(page.calls.length, 0);
+  page.hide(true);
+  assert.equal(page.timers.size, 0);
+  page.advance(279_000);
+  page.hide(false);
+  await page.tick();
+  assert.equal(page.card.galleryClock.textContent, "Public gallery opens in 00:05");
+  assert.equal(page.wait, 5000);
+  page.advance(5000);
+  await page.tick("updateClock");
+  assert.equal(page.card.galleryClock.textContent, "Checking gallery access…");
+  assert.equal(page.card.gallery, undefined);
+  for (const state of ["open", "live", "replay"]) {
+    await page.tick();
+    assert.equal(page.card.gallery, state);
+    assert.equal(page.card.galleryClock, null);
+    assert.equal(page.wait, 60_000);
+    page.advance(60_000);
+  }
+  await page.tick();
+  assert.equal(page.published, true);
+  assert.equal(page.timers.size, 0);
+});
+
+test("the gallery and case clocks share one tick and keep separate deadlines", async () => {
+  const page = openCard({ at: 140, opensAt: 110 }, { at: 140, gallery: "open", serverTime: 110 });
+  assert.equal(page.wait, 10_000);
+  assert.equal(page.timers.size, 2);
+  page.advance(9000);
+  await page.tick("updateClock");
+  assert.equal(page.card.galleryClock.textContent, "Public gallery opens in 00:01");
+  assert.equal(page.card.clock.textContent, "Next review in 00:31");
+  page.advance(1000);
+  await page.tick();
+  assert.equal(page.card.clock.textContent, "Next review in 00:30");
+  assert.equal(page.wait, 31_000);
+});
+
+test("a failed opening check never enables a link locally or loops on the deadline", async () => {
+  const page = openCard({ opensAt: 105 }, null, "suspended");
+  page.advance(5000);
+  await page.tick("updateClock");
+  await page.tick();
+  assert.equal(page.card.gallery, undefined);
+  assert.equal(page.card.galleryClock.textContent, "Gallery access unconfirmed. Retrying shortly.");
+  assert.equal(page.wait, 120_000);
+  page.reconnect();
+  await page.tick();
+  assert.equal(page.suspended, true);
+  assert.equal(page.timers.size, 0);
 });
 
 test("failures and other cases leave the card intact and back off until recovery", async () => {
