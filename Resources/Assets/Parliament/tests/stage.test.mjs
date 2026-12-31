@@ -149,3 +149,17 @@ test('camera cuts stop outstanding transitions and reset manual framing', (t) =>
   assert.ok(director.camera.position.distanceTo(new Vector3(...shots[0].eye)) < 1e-9);
   assert.equal(director.camera.fov, shots[0].fov);
 });
+
+test('a broadcast takes over a moving camera and reproduces a shot after seeking', (t) => {
+  const { director, camera, advance, pending } = cameraFixture(t);
+  director.moveTo(shots[1], true);
+  advance(200);
+  director.present(shots[3], 0.98);
+  assert.equal(pending(), false);
+  const facing = camera.quaternion.clone();
+  director.present(shots[0], 1);
+  director.present(shots[3], 0.98);
+  assert.ok(camera.quaternion.angleTo(facing) < 1e-6);
+  assert.deepEqual(camera.position.toArray(), shots[3].eye);
+  assert.equal(camera.fov, shots[3].fov * 0.98);
+});

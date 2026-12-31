@@ -28,7 +28,7 @@ await build({
   format: 'iife',
   legalComments: 'inline',
 });
-for (const file of ['index.html', 'gallery.css']) {
+for (const file of ['index.html', 'gallery.css', 'broadcast.css']) {
   await copyFile('preview/' + file, outdir + '/' + file);
 }
 await copyFile('node_modules/three/LICENSE', outdir + '/three-LICENSE.txt');

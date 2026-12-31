@@ -1,4 +1,6 @@
 import { ACESFilmicToneMapping, PCFShadowMap, WebGLRenderer } from 'three';
+import { toast } from '../debate/toast';
+import { broadcast } from './broadcast';
 import { seatMembers } from './cast';
 import { CameraDirector } from '../direction/camera';
 import { shots } from '../direction/views';
@@ -29,16 +31,19 @@ async function open() {
   const controls = document.querySelector<HTMLFieldSetElement>('#performance')!;
   const reaction = document.querySelector<HTMLButtonElement>('#react')!;
   const speech = document.querySelector<HTMLButtonElement>('#speak')!;
+  const watch = document.querySelector<HTMLButtonElement>('#watch')!;
+  const leave = document.querySelector<HTMLButtonElement>('#leave')!;
+  const show = broadcast(toast, cast, director, playback);
   const frameDelay = 1000 / 24;
   let timer: number | undefined;
   let last = 0;
   let lost = false;
 
   function scheduleFrame() {
-    if (!member) return;
-    const busy = member.busy();
+    const busy = member?.busy() ?? false;
     controls.toggleAttribute('disabled', busy);
-    if (!lost && !document.hidden && (member.listen.isRunning() || busy)) {
+    const running = show.active ? show.running : member?.listen.isRunning() || busy;
+    if (!lost && !document.hidden && running) {
       timer = window.setTimeout(tick, frameDelay);
     }
   }
@@ -46,20 +51,29 @@ async function open() {
   function playback() {
     clearTimeout(timer);
     controls.hidden = nav.hidden || !member;
+    watch.hidden = nav.hidden;
+    last = performance.now();
+    if (show.active) {
+      if (!lost && !document.hidden) show.draw(reducedMotion.matches);
+      scheduleFrame();
+      return;
+    }
     if (!member) return;
     speech.setAttribute('aria-label', 'Test speech for ' + member.name);
     reaction.setAttribute('aria-label', 'Indignation of ' + member.name);
     if (reducedMotion.matches) member.listen.stop();
     else member.listen.play();
-    last = performance.now();
     scheduleFrame();
   }
   function tick() {
-    if (!member) return;
     const now = performance.now();
-    member.mixer.update((now - last) / 1000);
+    const elapsed = (now - last) / 1000;
     last = now;
-    if (!director.moving) renderer.render(scene, director.camera);
+    if (show.active) show.advance(elapsed, reducedMotion.matches);
+    else if (member) {
+      member.mixer.update(elapsed);
+      if (!director.moving) renderer.render(scene, director.camera);
+    }
     scheduleFrame();
   }
   speech.onclick = () => {
@@ -72,8 +86,9 @@ async function open() {
   };
   document.addEventListener('visibilitychange', playback);
   reducedMotion.addEventListener('change', () => {
+    if (show.active) show.stopActors();
     playback();
-    renderer.render(scene, director.camera);
+    if (!show.active) renderer.render(scene, director.camera);
   });
   function choose(index: number) {
     if (current !== index) {
@@ -94,16 +109,40 @@ async function open() {
     return btn;
   });
 
-  window.addEventListener('hashchange', () => choose(linkedView()));
+  const galleryDescription = canvas.getAttribute('aria-label')!;
+  function route() {
+    if (location.hash === '#debate') {
+      nav.hidden = true;
+      canvas.setAttribute('aria-label', 'Re-enactment in the debating chamber');
+      show.open();
+      resize();
+      playback();
+    } else {
+      const returning = show.active;
+      if (returning) show.close();
+      canvas.setAttribute('aria-label', galleryDescription);
+      nav.hidden = false;
+      resize();
+      choose(linkedView());
+      if (returning) watch.focus({ preventScroll: true });
+    }
+  }
+  watch.onclick = () => {
+    location.hash = 'debate';
+  };
+  leave.onclick = () => {
+    location.hash = shots[current].office ?? 'gallery';
+  };
+  window.addEventListener('hashchange', route);
 
   let drag: { id: number; x: number; y: number } | undefined;
   canvas.addEventListener('pointerdown', (event) => {
-    if (!event.isPrimary || event.button !== 0) return;
+    if (show.active || !event.isPrimary || event.button !== 0) return;
     canvas.setPointerCapture(event.pointerId);
     drag = { id: event.pointerId, x: event.clientX, y: event.clientY };
   });
   canvas.addEventListener('pointermove', (event) => {
-    if (!drag || event.pointerId !== drag.id) return;
+    if (show.active || !drag || event.pointerId !== drag.id) return;
     const radians = (director.camera.fov * Math.PI) / (180 * canvas.clientHeight);
     director.adjust((event.clientX - drag.x) * radians, (event.clientY - drag.y) * radians);
     drag.x = event.clientX;
@@ -115,15 +154,25 @@ async function open() {
   canvas.addEventListener(
     'wheel',
     (event) => {
-      if (event.ctrlKey) return;
+      if (show.active || event.ctrlKey) return;
       event.preventDefault();
       director.adjust(0, 0, Math.exp(event.deltaY * 0.001));
     },
     { passive: false },
   );
-  canvas.addEventListener('dblclick', () => choose(current));
+  canvas.addEventListener('dblclick', () => {
+    if (!show.active) choose(current);
+  });
   window.addEventListener('keydown', (event) => {
     if (event.altKey || event.metaKey || event.ctrlKey) return;
+    if (show.active) {
+      if (event.key === 'Escape') leave.click();
+      else if (event.code === 'Space' && !(event.target instanceof HTMLButtonElement)) {
+        event.preventDefault();
+        if (!event.repeat) show.togglePlayback();
+      }
+      return;
+    }
     switch (event.key) {
       case 'ArrowLeft':
         director.adjust(0.08, 0);
@@ -153,6 +202,7 @@ async function open() {
       case 'h':
         nav.hidden = !nav.hidden;
         controls.hidden = nav.hidden || !member;
+        watch.hidden = nav.hidden;
         break;
       default:
         if (!/^[1-5]$/.test(event.key)) return;
@@ -168,7 +218,8 @@ async function open() {
     renderer.setSize(width, height, false);
     director.resize(width / height);
   }
-  window.addEventListener('resize', resize);
+  // Captions can also change the space left for the chamber at high text zoom.
+  new ResizeObserver(resize).observe(canvas);
   canvas.addEventListener('webglcontextlost', () => {
     lost = true;
     clearTimeout(timer);
@@ -182,10 +233,13 @@ async function open() {
     resize();
     notice.hidden = true;
   });
-  resize();
   notice.hidden = true;
-  nav.hidden = false;
-  playback();
+  if (location.hash === '#debate') route();
+  else {
+    resize();
+    nav.hidden = false;
+    playback();
+  }
 }
 
 open().catch((error) => {

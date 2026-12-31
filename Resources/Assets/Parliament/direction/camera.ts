@@ -37,7 +37,23 @@ export class CameraDirector {
     this.draw();
   }
 
+  // Broadcast cuts and slow pushes follow the replay clock. They must not
+  // leave a separate camera transition running when the viewer pauses.
+  present(shot: Shot, scale: number) {
+    if (this.frame !== undefined) cancelAnimationFrame(this.frame);
+    this.frame = undefined;
+    this.offset.set(0, 0, 0);
+    this.zoom = 1;
+    this.transitionZoom = scale;
+    this.baseFov = shot.fov;
+    this.camera.position.set(...shot.eye);
+    this.camera.lookAt(...shot.focus);
+    this.facing.copy(this.camera.quaternion);
+    this.draw();
+  }
+
   moveTo(shot: Shot, animate: boolean) {
+    if (!animate) return this.present(shot, 1);
     if (this.frame !== undefined) cancelAnimationFrame(this.frame);
     const camera = this.camera;
     const from = camera.position.clone();
@@ -53,7 +69,7 @@ export class CameraDirector {
     const target = camera.quaternion.clone();
     const start = performance.now();
     const update = (now: number) => {
-      const t = animate ? clamp((now - start) / 900, 0, 1) : 1;
+      const t = clamp((now - start) / 900, 0, 1);
       const eased = t * t * (3 - 2 * t);
       camera.position.lerpVectors(from, to, eased);
       // Clear the lectern when crossing the central aisle.

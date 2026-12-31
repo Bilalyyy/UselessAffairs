@@ -68,6 +68,17 @@ Only the active close-up plays a listening loop. **Test speech** triggers a sile
 
 The build writes all three models to `runtime/parliament-3d/` and embeds them in the offline preview. Each file includes the resolved clips and its own skeleton instance. The protractor and pencil follow hand joints. The plate, desk shadows and extra fabric detail belong to the preview.
 
+### Automatic replay
+
+Choose **Watch debate** or open `index.html#debate` to start the five interventions from sitting 57. The five-second opening shot presents the question. The speeches take 87 seconds. Use the timeline to seek, pause or replay the sitting. Escape or the close button returns to the manual gallery. Switching tabs suspends playback. Reduced motion keeps the subtitles and switches between still portraits.
+
+The preview restages the recorded debate about the landing angle of buttered toast. Margaret Holloway takes Beatrice Ashford’s seat. The two references to her surname were adapted accordingly. The replay is silent. Mouth movements follow the duration of a speech.
+
+- `debate/toast.ts` supplies the local transcript. Substitute another complete `Debate` at the gallery entry point to change the sitting. Opening the preview never requests new speeches.
+- `debate/player.ts` computes the floor, subtitle and reaction from a single time in seconds. The 90-second ceiling applies to the speeches. Turn boundaries use the same cumulative rounding as the parliamentary record. The opening shot is separate. `debate/captions.ts` chooses breaks across each complete speech and weights reading time by words and characters.
+- `direction/animation.ts` samples the exported clips at the current time. The same pose can be restored after a seek. The camera can show a listener while the subtitle continues to identify the member holding the floor.
+- `preview/broadcast.ts` connects the player, cast, controls and captions. It shares the gallery’s rendering timer and releases the actors when the viewer exits.
+
 ### Animation profiles
 
 Assign a profile alongside the mesh factory in `tools/export.mjs` and rebuild. The same profile can serve several members regardless of their office. Omitting a profile or an individual gesture selects the neutral version.

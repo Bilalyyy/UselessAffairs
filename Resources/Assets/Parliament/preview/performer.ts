@@ -1,5 +1,6 @@
 import { AnimationMixer, LoopOnce, Mesh, MeshStandardMaterial } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { AnimationDirector } from '../direction/animation';
 import type { Station } from '../stage';
 
 // The preview plays the exported asset, so an external viewer receives the
@@ -34,7 +35,8 @@ export async function performer(bytes: Uint8Array<ArrayBuffer>, station: Station
   function play(gesture: keyof typeof gestures) {
     if (!busy()) gestures[gesture].reset().play();
   }
-  return { scene, mixer, listen, busy, play };
+  const animation = new AnimationDirector(mixer, { listening: listen, ...gestures });
+  return { scene, mixer, listen, busy, play, animation };
 }
 
 // Use bind-pose coordinates so fine fibres stay attached during deformation.
