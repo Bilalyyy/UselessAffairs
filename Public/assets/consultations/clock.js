@@ -11,9 +11,9 @@ if (clock) {
     if (!remaining) {
       clock.textContent = "Consultation closed";
       document.querySelector("form button")?.setAttribute("disabled", "");
-      // Only the index follows the next ballot. Numbered pages stay on their report.
-      if (clock.dataset.index === "true") window.location.reload();
-      else window.location.replace("/consultations/" + encodeURIComponent(clock.dataset.day));
+      // Preserve the archive page and fragment. The index follows the next ballot,
+      // while the same numbered URL now serves its electoral report.
+      window.location.reload();
       return;
     }
     const fields = [Math.floor(remaining / 3600), Math.floor(remaining / 60) % 60, remaining % 60];

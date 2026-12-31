@@ -20,29 +20,6 @@
   .register-search { grid-template-columns: 1fr; }
 }
 
-.register-heading, .pagination {
-  align-items: center;
-  font: .95rem/1.5 system-ui, sans-serif;
-}
-.register-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem; }
-.register-heading h2 { margin: 0; }
-.pagination {
-  margin-top: 1rem;
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  gap: .5rem;
-  border-block: 1px solid #cbc6b7;
-  background: #f5f2e9;
-  padding: .2rem clamp(.5rem, 2vw, 1rem);
-}
-.pagination a { display: flex; align-items: center; gap: .35rem; min-height: 44px; }
-.pagination [rel="prev"] { justify-self: start; }
-.pagination [aria-current] { grid-column: 2; font-variant-numeric: tabular-nums; }
-.pagination [rel="next"] { justify-self: end; }
-@media (max-width: 22rem) {
-  .pagination [aria-hidden] { display: none; }
-}
-
 .back-link, .report, .record { font: .95rem/1.5 system-ui, sans-serif; }
 .back-link, .report { display: inline-block; padding-block: .65rem; }
 .decree-tools, .share-actions, .share-links {

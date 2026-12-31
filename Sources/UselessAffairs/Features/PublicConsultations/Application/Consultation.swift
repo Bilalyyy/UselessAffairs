@@ -180,7 +180,6 @@ protocol LatestBallotReader: Sendable {
 protocol ConsultationReader: Sendable {
     func read(day: Int?) async throws -> ConsultationSnapshot?
     func participated(_ marker: String) async throws -> Bool
-    func archive(excluding day: Int, at time: TimeInterval) async throws -> [ConsultationListing]
 }
 
 protocol BallotWriter: Sendable {

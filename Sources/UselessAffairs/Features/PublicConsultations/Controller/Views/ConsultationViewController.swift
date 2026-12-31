@@ -1,7 +1,7 @@
 import Vapor
 
 struct ConsultationViewController: RouteCollection, Sendable {
-    let reader: any ConsultationReader & LatestBallotReader
+    let reader: any ConsultationRegisterReader
     let cases: any ConsultationCaseReader
     let secure: Bool
     let hasPlayer: Bool
@@ -61,12 +61,41 @@ struct ConsultationViewController: RouteCollection, Sendable {
         return response
     }
 
+    private func readArchive(
+        _ query: RegisterQuery, scope: ConsultationArchive?, at time: TimeInterval
+    ) async throws -> ConsultationPage {
+        guard let scope else {
+            guard query.page == 1, query.through == nil else { throw Abort(.notFound) }
+            return .empty
+        }
+        guard let page = try await reader.archive(scope, page: query.page, through: query.through, at: time)
+        else { throw Abort(.notFound) }
+        return page
+    }
+
     private func page(_ request: Request) async throws -> Response {
+        let query = try RegisterQuery(request)
         let day = request.parameters.get("day", as: Int.self)
         if request.parameters.get("day") != nil && day == nil { throw Abort(.notFound) }
         let snapshot = try await reader.read(day: day)
         if day != nil && snapshot == nil { throw Abort(.notFound) }
         let now = self.now()
+        var progress: CaseProgressViewModel?
+        var featured: ConsultationListing?
+        if let poll = snapshot?.poll, now >= poll.closes {
+            progress = try await proceedings(for: poll.day, at: now, logger: request.logger)
+        } else if day == nil, let poll = snapshot?.poll, poll.isOpen(at: now),
+                  let previous = try await reader.previous(before: poll.day, at: now), previous.closes <= now,
+                  let previousProgress = try await proceedings(for: previous.day, at: now, logger: request.logger) {
+            // Browsing an older page must never change the case tracked above the ballot.
+            featured = previous
+            progress = previousProgress
+        }
+        let scope = snapshot.map { item -> ConsultationArchive in
+            day == nil ? .before(featured?.day ?? item.poll.day) : .excluding(item.poll.day)
+        }
+        let archive = try await readArchive(query, scope: scope, at: now)
+
         var identity: BallotIdentity?
         var voted = false
         if let snapshot, snapshot.poll.isOpen(at: now) {
@@ -74,24 +103,6 @@ struct ConsultationViewController: RouteCollection, Sendable {
             let voter = BallotIdentity(snapshot: snapshot, secure: secure, value: request.cookies[name]?.string)
             voted = try await reader.participated(voter.marker)
             identity = voter
-        }
-        let archive: [ConsultationListing]
-        if let day = snapshot?.poll.day {
-            archive = try await reader.archive(excluding: day, at: now)
-        } else {
-            archive = []
-        }
-        var progress: CaseProgressViewModel?
-        var featured: ConsultationListing?
-        if let poll = snapshot?.poll, now >= poll.closes {
-            progress = try await proceedings(for: poll.day, at: now, logger: request.logger)
-        } else if day == nil, let poll = snapshot?.poll, poll.isOpen(at: now),
-                  let previous = archive.first, previous.closes <= now,
-                  let previousProgress = try await proceedings(for: previous.day, at: now, logger: request.logger) {
-            // The index follows the last selection while voting continues on the next matter.
-            // Use the public listing, never the earlier ballot's signing key.
-            featured = previous
-            progress = previousProgress
         }
         let model = ConsultationViewModel(
             poll: snapshot?.poll, now: now, token: identity?.token, voted: voted, archive: archive,

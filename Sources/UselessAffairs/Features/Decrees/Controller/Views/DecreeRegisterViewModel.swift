@@ -20,25 +20,7 @@ struct DecreeRegisterViewModel: Encodable, Sendable {
     let total: Int
     let isEmpty: Bool
     let isArchive: Bool
-    let pagination: Pagination?
-
-    struct Pagination: Encodable, Sendable {
-        let number: Int
-        let pageCount: Int
-        let newer: String?
-        let older: String?
-
-        init?(_ page: DecreePage, search: String?) {
-            guard page.pageCount > 1, let bound = page.through else { return nil }
-            func link(_ number: Int) -> String {
-                SiteSection.register(page: number, through: bound, search: search)
-            }
-            number = page.number
-            pageCount = page.pageCount
-            newer = number > 1 ? link(number - 1) : nil
-            older = number < pageCount ? link(number + 1) : nil
-        }
-    }
+    let pagination: RegisterPagination?
 
     init(_ page: DecreePage, search: DecreeSearch?) {
         self.search = search?.text
@@ -51,7 +33,11 @@ struct DecreeRegisterViewModel: Encodable, Sendable {
             path: SiteSection.register(page: search == nil && page.number > 1 ? page.number : nil)
         )
         isArchive = page.number > 1 || page.hasNewerPublications
-        pagination = Pagination(page, search: self.search)
+        pagination = RegisterPagination(
+            label: "Decree pages", number: page.number, pageCount: page.pageCount, through: page.through
+        ) { number, bound in
+            SiteSection.register(page: number, through: bound, search: search?.text)
+        }
         entries = page.entries.map { entry in
             let outcome = entry.content?.disposition ?? "Archive entry"
             let cost = entry.expenditure.map { " · " + ministerialAmount($0.total) } ?? ""

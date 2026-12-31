@@ -1,5 +1,5 @@
 #if(pagination):
-  <nav class="pagination" aria-label="Decree pages">
+  <nav class="pagination" aria-label="#(pagination.label)">
     #if(pagination.newer):
       <a rel="prev" href="#(pagination.newer)"><span aria-hidden="true">←</span> Newer</a>
     #endif

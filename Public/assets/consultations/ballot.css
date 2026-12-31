@@ -17,6 +17,7 @@
 section { padding: .3rem 1.5rem; border-left: 4px solid #987337; background: #f2efe6; }
 section h2 { margin-top: 1rem; }
 h2, main nav { margin-top: 2.5rem; }
+#consultation-register { margin-top: 2.5rem; scroll-margin-top: 1rem; }
 fieldset { min-width: 0; border: 0; margin: 2rem 0 1rem; padding: 0; }
 legend, .matter, caption { font: bold 1.45rem/1.35 Georgia, serif; margin: .5rem 0 1.5rem; text-align: left; }
 label, .entry { display: flex; align-items: baseline; gap: 1rem; padding: 1.25rem; border: 1px solid #a6afb5; margin-bottom: .75rem; }

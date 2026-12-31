@@ -21,45 +21,26 @@ struct FluentPublishedDecreeReader: PublishedDecreeReader, DecreePageReader {
         // Fluent computes its range by multiplying the requested page and size.
         guard (1...(Int.max / DecreePage.size)).contains(number) else { return nil }
 
-        // The register is append-only. Pin the highest ID before counting so
-        // a concurrent publication cannot shift either this page or its links.
-        let bound: Int
-        let hasNewerPublications: Bool
-        if let through {
-            // IDs can have gaps. Check the exact publication and look one ID
-            // ahead for the link back to the current register in the same read.
-            let anchors = try await PublishedDecreeRecord.query(on: database)
-                .field(\.$id).filter(\.$id >= through)
-                .sort(\.$id, .ascending).limit(2).all()
-            guard anchors.first?.id == through else { return nil }
-            bound = through
-            hasNewerPublications = anchors.count > 1
-        } else {
-            let latest: Int? = try await PublishedDecreeRecord.query(on: database).max(\.$id)
-            guard let latest else {
-                guard number == 1 else { return nil }
-                return DecreePage(number: 1, pageCount: 1, total: 0, through: nil, hasNewerPublications: false, entries: [])
-            }
-            bound = latest
-            hasNewerPublications = false
-        }
-
         let query = PublishedDecreeRecord.query(on: database)
+        guard let bound = try await query.registerBound(through: through) else {
+            guard number == 1, through == nil else { return nil }
+            return DecreePage(number: 1, pageCount: 1, total: 0, through: nil, hasNewerPublications: false, entries: [])
+        }
         if let search {
             // FTS rowids are publication IDs. Bound and order the index itself so SQLite
             // can walk matches newest first without sorting or collecting every ID.
             query.join(DecreeSearchHit.self, on: \PublishedDecreeRecord.$id == \DecreeSearchHit.$id)
                 .filter(DecreeSearchHit.matching(search))
-                .filter(DecreeSearchHit.self, \.$id <= bound)
+                .filter(DecreeSearchHit.self, \.$id <= bound.id)
                 .sort(DecreeSearchHit.self, \.$id, .descending)
         } else {
-            query.filter(\.$id <= bound).sort(\.$id, .descending)
+            query.filter(\.$id <= bound.id).sort(\.$id, .descending)
         }
         let result = try await query.page(withIndex: number, size: DecreePage.size)
         guard number == 1 || !result.items.isEmpty else { return nil }
         var page = DecreePage(
-            number: number, pageCount: result.metadata.pageCount, total: result.metadata.total, through: bound,
-            hasNewerPublications: hasNewerPublications, entries: try result.items.map(PublishedDecree.init)
+            number: number, pageCount: result.metadata.pageCount, total: result.metadata.total, through: bound.id,
+            hasNewerPublications: bound.hasNewer, entries: try result.items.map(PublishedDecree.init)
         )
         // Batch by page, including pending citizen business. A review is public
         // only after an order has actually entered the register.

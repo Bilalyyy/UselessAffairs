@@ -3,10 +3,10 @@
     #if(awaitingBallot):
       <script defer src="/assets/consultations/availability.js"></script>
     #elseif(seconds):
-      <script defer src="/assets/consultations/clock.js?v=2"></script>
+      <script defer src="/assets/consultations/clock.js?v=3"></script>
     #endif
-    <link rel="stylesheet" href="/assets/shared/register.css">
-    <link rel="stylesheet" href="/assets/consultations/ballot.css?v=2">
+    <link rel="stylesheet" href="/assets/shared/register.css?v=2">
+    <link rel="stylesheet" href="/assets/consultations/ballot.css?v=3">
     #if(proceedings):
       <link rel="stylesheet" href="/assets/consultations/progress.css?v=3">
       #if(proceedings.pending):
@@ -92,7 +92,7 @@
       #else:
         <h1>Public consultation</h1>
         <p class="dates"><span>Closing time · <time datetime="#(deadline)">#(closedOn)</time> (UTC)</span>
-          <span class="timer" data-seconds="#(seconds)" data-day="#(day)"#if(isIndex): data-index="true"#endif></span>
+          <span class="timer" data-seconds="#(seconds)"></span>
         </p>
         #if(voted):
           <section role="status"><h2>Ballot recorded</h2><p>Your participation is on record. Results will be released upon closure.</p></section>
@@ -122,14 +122,21 @@
       <p>No consultation has yet been entered in the register.</p>
     #endif
     #if(count(archive) > 0):
-      <nav aria-label="Other consultations">
-        <h2>Consultation register</h2>
+      <div id="consultation-register" role="region" aria-label="Other consultations">
+        <div class="register-heading">
+          <h2>Consultation register</h2>
+          #if(latestArchive):
+            <a href="#(latestArchive)">Latest consultations</a>
+          #endif
+        </div>
+        #extend("Shared/pagination")
         <ul class="register-list">
           #for(card in archive):
             <li>#extend("Shared/register-card")</li>
           #endfor
         </ul>
-      </nav>
+        #extend("Shared/pagination")
+      </div>
     #endif
   #endexport
 #endextend

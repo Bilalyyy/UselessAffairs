@@ -241,11 +241,11 @@ The worker writes an immutable public snapshot and removes the schedule entry in
 
 The register serves five decrees per page. Fluent bounds both the count and the ordered page query by the highest publication ID observed at the start of browsing. The `through` parameter carries this bound across links so new entries cannot shift earlier pages. Cards, the Ministry homepage and electoral reports link directly to `/decrees/<publication-id>`. The detail query reads only the published record with that identifier. Treasury reads cover only the displayed cases.
 
-The consultation register links to up to 30 other ballots. Closed cards show the selected question and valid ballot count or indicate direct selection. Open cards omit live counts and prior rankings. The archive query skips signing keys.
+The consultation register serves five cards per page, newest first. On the index, the current ballot and the preceding featured case remain above the register regardless of the archive page. A numbered report excludes only its own ballot. Fluent applies these exclusions before counting and paging, without loading signing keys. The `through` parameter pins the newest eligible card while the live ballot and case can still change. Closed cards show the selected question and valid ballot count or indicate direct selection. Open cards omit live counts and prior rankings.
 
-Canonical links omit the browsing bound and identify each consultation by its day, including the latest one. When `PUBLIC_SITE_ORIGIN` is configured, the sitemap lists public pages and the latest 20,000 identifiers from each register. It never reads draft editions, ballot contents or request host headers.
+Canonical links omit the browsing bound. Numbered reports keep their consultation URL, as does the latest consultation on the first page of the index. Older index pages use `/consultations?page=N`. When `PUBLIC_SITE_ORIGIN` is configured, the sitemap lists public pages and the latest 20,000 identifiers from each register. It never reads draft editions, ballot contents or request host headers.
 
-Both `page` and `through` accept positive integers. Malformed values return HTTP 400. Missing pages and unknown publication IDs return HTTP 404, including gaps in the publication sequence.
+Both `page` and `through` accept positive integers. Malformed values return HTTP 400. Missing pages and unknown or excluded register IDs return HTTP 404, including gaps in either sequence.
 
 ### Register search
 

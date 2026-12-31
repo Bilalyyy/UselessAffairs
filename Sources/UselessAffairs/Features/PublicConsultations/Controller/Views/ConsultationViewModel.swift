@@ -27,6 +27,8 @@ struct ConsultationViewModel: Encodable {
     let token: String?
     let voted: Bool
     let archive: [RegisterCard]
+    let pagination: RegisterPagination?
+    let latestArchive: String?
     let options: [Option]
     let appeals: Int
     let recalls: Int
@@ -41,7 +43,7 @@ struct ConsultationViewModel: Encodable {
     let margin: Int?
     let sensitivity: String?
 
-    init(poll: Consultation?, now: TimeInterval, token: String?, voted: Bool, archive: [ConsultationListing],
+    init(poll: Consultation?, now: TimeInterval, token: String?, voted: Bool, archive: ConsultationPage,
          proceedings: CaseProgressViewModel? = nil, featured: ConsultationListing? = nil, isIndex: Bool = false) {
         day = poll?.day
         self.isIndex = isIndex
@@ -49,7 +51,16 @@ struct ConsultationViewModel: Encodable {
         self.token = token
         self.voted = voted
         self.featured = featured.map(RegisterCard.init)
-        self.archive = archive.filter { $0.day != featured?.day }.map(RegisterCard.init)
+        self.archive = archive.entries.map(RegisterCard.init)
+        let index = SiteSection.consultations.rawValue
+        let path = isIndex ? index : poll.map { PublicRecordPath.consultation($0.day) } ?? index
+        let anchor = "#consultation-register"
+        pagination = RegisterPagination(
+            label: "Consultation pages", number: archive.number, pageCount: archive.pageCount, through: archive.through
+        ) { number, bound in
+            SiteSection.register(at: path, page: number, through: bound) + anchor
+        }
+        latestArchive = archive.number > 1 || archive.hasNewer ? path + anchor : nil
         let start = poll.map { Date(timeIntervalSince1970: $0.opens) }
         let end = poll.map { Date(timeIntervalSince1970: $0.closes) }
         opening = start?.ISO8601Format()
@@ -58,7 +69,13 @@ struct ConsultationViewModel: Encodable {
         closedOn = end?.formatted(Date.VerbatimFormatStyle.utcMinute)
         seconds = poll.map { Int(max(0, $0.closes - now).rounded(.up)) }
         let report = poll?.report(at: now)
-        if let poll, let closedOn {
+        if isIndex, archive.number > 1 {
+            metadata = PageMetadata(
+                "Consultation register · Page \(archive.number)",
+                description: "Browse previous consultations, selected matters and electoral integrity reports.",
+                path: SiteSection.register(at: index, page: archive.number)
+            )
+        } else if let poll, let closedOn {
             let number = "Consultation No. \(poll.day)"
             metadata = PageMetadata(
                 report.map { "\($0.winner.question) · \(number)" } ?? number,

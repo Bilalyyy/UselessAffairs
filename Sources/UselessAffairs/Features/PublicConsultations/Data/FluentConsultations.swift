@@ -45,7 +45,7 @@ struct CreateConsultations: AsyncMigration {
     }
 }
 
-struct FluentConsultations: ConsultationReader, BallotWriter, DailyBallots {
+struct FluentConsultations: ConsultationRegisterReader, BallotWriter, DailyBallots {
     let database: any Database
     var now: @Sendable () -> TimeInterval = { Date().timeIntervalSince1970 }
 
@@ -135,11 +135,34 @@ struct FluentConsultations: ConsultationReader, BallotWriter, DailyBallots {
         try await ParticipationRecord.find(marker, on: database) != nil
     }
 
-    func archive(excluding day: Int, at time: TimeInterval) async throws -> [ConsultationListing] {
-        // A single bounded read of the ballots, without their signing keys.
+    func previous(before day: Int, at time: TimeInterval) async throws -> ConsultationListing? {
         try await ConsultationRecord.query(on: database).field(\.$poll)
-            .filter(\.$id != day).sort(\.$id, .descending).limit(30).all()
+            .filter(\.$id < day).sort(\.$id, .descending).first()
             .map { ConsultationListing($0.poll, at: time) }
+    }
+
+    func archive(
+        _ scope: ConsultationArchive, page number: Int, through: Int?, at time: TimeInterval
+    ) async throws -> ConsultationPage? {
+        // Fluent multiplies the page number by the page size to compute the range.
+        guard (1...(Int.max / ConsultationPage.size)).contains(number) else { return nil }
+        let query = ConsultationRecord.query(on: database)
+        switch scope {
+        case .before(let day): query.filter(\.$id < day)
+        case .excluding(let day): query.filter(\.$id != day)
+        }
+
+        guard let bound = try await query.registerBound(through: through) else {
+            return number == 1 && through == nil ? .empty : nil
+        }
+        // Project only the ballot. Signing keys never enter the register.
+        let result = try await query.field(\.$poll).filter(\.$id <= bound.id).sort(\.$id, .descending)
+            .page(withIndex: number, size: ConsultationPage.size)
+        guard !result.items.isEmpty else { return nil }
+        return ConsultationPage(
+            number: number, pageCount: result.metadata.pageCount, through: bound.id, hasNewer: bound.hasNewer,
+            entries: result.items.map { ConsultationListing($0.poll, at: time) }
+        )
     }
 
     func vote(day: Int, candidate: Int, marker: String) async throws -> VoteOutcome {

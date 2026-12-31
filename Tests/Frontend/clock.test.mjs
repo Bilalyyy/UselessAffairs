@@ -6,18 +6,18 @@ import { Script } from "node:vm";
 const source = new URL("../../Public/assets/consultations/clock.js", import.meta.url);
 const script = new Script(readFileSync(source, "utf8"), { filename: source.pathname });
 
-function openBallot(seconds, { voted = false, index = false } = {}) {
+function openBallot(seconds, { voted = false, href = "/consultations/42" } = {}) {
   let now = 0;
   let tick;
   const row = {
     classList: { toggle(name, enabled) { row[name] = enabled; } },
   };
   const clock = {
-    dataset: { seconds: String(seconds), day: "42", index: index ? "true" : undefined },
+    dataset: { seconds: String(seconds) },
     closest: selector => selector === ".dates" ? row : null,
   };
   const button = voted ? null : { setAttribute(name) { this[name] = true; } };
-  const location = { replace(url) { this.href = url; }, reload() { this.reloaded = true; } };
+  const location = { href, reload() { this.reloaded = this.href; } };
   const elements = { "[data-seconds]": clock, "form button": button };
   script.runInNewContext({
     document: { querySelector: selector => elements[selector] ?? null },
@@ -48,23 +48,25 @@ test("a late visitor sees the warning until the poll closes", () => {
   assert.equal(ballot.row["closing-soon"], false);
   assert.equal(ballot.clock.textContent, "Consultation closed");
   assert.equal(ballot.button.disabled, true);
-  assert.equal(ballot.location.href, "/consultations/42");
+  assert.equal(ballot.location.reloaded, "/consultations/42");
 });
 
 test("a voter without a form still reaches the report after a delayed tick", () => {
   const ballot = openBallot(10_801, { voted: true });
   ballot.advance(10_805);
   assert.equal(ballot.row["closing-soon"], false);
-  assert.equal(ballot.location.href, "/consultations/42");
+  assert.equal(ballot.location.reloaded, "/consultations/42");
 });
 
-test("the index follows the next ballot after closure, including after voting", () => {
-  for (const voted of [false, true]) {
-    const ballot = openBallot(60, { index: true, voted });
-    ballot.advance(59);
-    assert.equal(ballot.location.reloaded, undefined);
-    ballot.advance(1);
-    assert.equal(ballot.location.reloaded, true);
-    assert.equal(ballot.location.href, undefined);
+test("closure preserves the current ballot route, archive page and scroll target", () => {
+  for (const path of ["/consultations", "/consultations/42"]) {
+    for (const voted of [false, true]) {
+      const href = path + "?page=2&through=40#consultation-register";
+      const ballot = openBallot(60, { href, voted });
+      ballot.advance(59);
+      assert.equal(ballot.location.reloaded, undefined);
+      ballot.advance(1);
+      assert.equal(ballot.location.reloaded, href);
+    }
   }
 });

@@ -64,19 +64,19 @@ struct ConsultationTests {
 
     @Test func recommendationsOnlyExplainADifferentOutcomeAndDatesUseUTC() throws {
         var poll = try Consultation(day: 1, options: options, now: 86_370, duration: 60)
-        let live = ConsultationViewModel(poll: poll, now: 86_380, token: nil, voted: false, archive: [])
+        let live = ConsultationViewModel(poll: poll, now: 86_380, token: nil, voted: false, archive: .empty)
         #expect(live.openedOn == "1970-01-01 23:59")
         #expect(live.closedOn == "1970-01-02 00:00")
         #expect(live.deadline == "1970-01-02T00:00:30Z")
         #expect(live.seconds == 50)
         #expect(live.recommendation == nil)
-        let abstention = ConsultationViewModel(poll: poll, now: poll.closes, token: nil, voted: false, archive: [])
+        let abstention = ConsultationViewModel(poll: poll, now: poll.closes, token: nil, voted: false, archive: .empty)
         #expect(abstention.recommendation == nil)
         _ = try poll.cast(2, duplicate: false, at: 86_390)
-        let other = ConsultationViewModel(poll: poll, now: poll.closes, token: nil, voted: false, archive: [])
+        let other = ConsultationViewModel(poll: poll, now: poll.closes, token: nil, voted: false, archive: .empty)
         #expect(other.recommendation == options.first?.question)
         _ = try poll.cast(7, duplicate: false, at: 86_395)
-        let tied = ConsultationViewModel(poll: poll, now: poll.closes, token: nil, voted: false, archive: [])
+        let tied = ConsultationViewModel(poll: poll, now: poll.closes, token: nil, voted: false, archive: .empty)
         #expect(tied.recommendation == nil)
     }
 
@@ -114,8 +114,8 @@ struct ConsultationTests {
             await #expect(throws: ConsultationError.closed) { try await after.vote(day: 21000, candidate: 1, marker: "late") }
             let next = try await after.open(day: 21001, policy: policy)
             #expect(next.closes == 160 + 86400)
-            let other = try await after.archive(excluding: 21001, at: 160)
-            #expect(other.map(\.day) == [21000])
+            let other = try await after.archive(.excluding(21001), page: 1, through: nil, at: 160)
+            #expect(other?.entries.map(\.day) == [21000])
             let period = BudgetPeriod(Date(timeIntervalSince1970: 160))
             let statement = try await FluentTreasury(database: app.db).expenditure(in: period)
             #expect(statement.openings == ServiceTotal(units: 2, amount: 1_000))
@@ -237,7 +237,7 @@ struct ConsultationTests {
             let live = try await client.sendRequest(.GET, "/consultations")
             #expect(!live.body.string.contains("availability.js"))
             #expect(!live.body.string.contains("data-awaiting-ballot"))
-            #expect(live.body.string.contains(#"data-index="true""#))
+            #expect(live.body.string.contains(#"src="/assets/consultations/clock.js?v=3""#))
             #expect(live.body.string.contains(#"name="returnTo" value="index""#))
             #expect(live.body.string.contains("Cast ballot"))
             #expect(live.headers.first(name: "Set-Cookie") != nil)
@@ -245,7 +245,7 @@ struct ConsultationTests {
                 let detail = try await client.sendRequest(.GET, "/consultations/\(day)")
                 #expect(!detail.body.string.contains("data-awaiting-ballot"))
                 #expect(!detail.body.string.contains("availability.js"))
-                #expect(!detail.body.string.contains("data-index="))
+                #expect(detail.body.string.contains("data-seconds=") == (day == 21001))
                 #expect(!detail.body.string.contains("returnTo"))
             }
         }
@@ -285,7 +285,7 @@ struct ConsultationTests {
             #expect(html[formEnd.upperBound...].contains("id=\"cookie-notice\""))
             let header = try #require(response.headers.first(name: "Set-Cookie"))
             #expect(header.lowercased().contains("samesite=lax"))
-            #expect(html.contains("data-day=\"21000\""))
+            #expect(html.contains("action=\"/consultations/21000/vote\""))
             let cookie = try #require(header.split(separator: ";").first)
             let token = try #require(html.components(separatedBy: "name=\"token\" value=\"").last?.split(separator: "\"").first)
             let path = "/consultations/21000/vote"

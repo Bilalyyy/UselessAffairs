@@ -8,15 +8,17 @@ enum SiteSection: String, CaseIterable, Sendable {
     case decrees = "/decrees"
     case treasury = "/treasury"
 
-    static func register(page: Int? = nil, through: Int? = nil, search: String? = nil) -> String {
+    static func register(
+        at path: String = SiteSection.decrees.rawValue, page: Int? = nil, through: Int? = nil, search: String? = nil
+    ) -> String {
         var parameters = [page.map { "page=\($0)" }, through.map { "through=\($0)" }].compactMap { $0 }
         // Escape form delimiters, including literal plus signs decoded as spaces by Vapor.
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
         if let value = search?.addingPercentEncoding(withAllowedCharacters: allowed) {
             parameters.append("q=" + value)
         }
-        guard !parameters.isEmpty else { return decrees.rawValue }
-        return decrees.rawValue + "?" + parameters.joined(separator: "&")
+        guard !parameters.isEmpty else { return path }
+        return path + "?" + parameters.joined(separator: "&")
     }
 
     struct Link: Encodable, Sendable {

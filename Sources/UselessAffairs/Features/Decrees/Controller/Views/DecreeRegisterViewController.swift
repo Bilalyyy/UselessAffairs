@@ -24,12 +24,6 @@ struct DecreeRegisterViewController: RouteCollection, Sendable {
         return try await request.renderPage("Decrees/show", model)
     }
 
-    private struct Query: Decodable {
-        let page: Int?
-        let through: Int?
-        let q: String?
-    }
-
     private func index(_ request: Request) async throws -> Response {
         do {
             return try await renderRegister(request)
@@ -41,20 +35,15 @@ struct DecreeRegisterViewController: RouteCollection, Sendable {
     }
 
     private func renderRegister(_ request: Request) async throws -> Response {
-        guard (request.url.query?.utf8.count ?? 0) <= 1024,
-              let query = try? request.query.decode(Query.self) else { throw Abort(.badRequest) }
-        let number = query.page ?? 1
-        guard number > 0 else { throw Abort(.badRequest) }
-        if let through = query.through, through <= 0 { throw Abort(.badRequest) }
-
+        let query = try RegisterQuery(request)
         let search: DecreeSearch?
         do {
-            search = try DecreeSearch(query.q)
+            search = try DecreeSearch(query.search)
         } catch {
             throw Abort(.badRequest)
         }
         if search != nil, !(await searchThrottle.allow(nil)) { throw Abort(.tooManyRequests) }
-        guard let page = try await readRegister(page: number, through: query.through, search: search) else {
+        guard let page = try await readRegister(page: query.page, through: query.through, search: search) else {
             throw Abort(.notFound)
         }
         let model = DecreeRegisterViewModel(page, search: search)
