@@ -5,6 +5,7 @@ struct DecreeRegisterViewController: RouteCollection, Sendable {
     let citizens: any CitizenProceedingReader
     let reviews: any ReviewReader
     let accepting: Bool
+    let replays: ReplayLinks
     private let searchThrottle = SubmissionThrottle()
 
     func boot(routes: any RoutesBuilder) throws {
@@ -17,7 +18,10 @@ struct DecreeRegisterViewController: RouteCollection, Sendable {
               let decree = try await readRegister.publication(id: id) else { throw Abort(.notFound) }
         let records = decree.content == nil ? [] : try await citizens.proceedings(for: id)
         let orders = decree.content == nil ? [] : try await reviews.reviews(for: id)
-        let model = DecreeViewModel(decree, records: records, reviews: orders, accepting: accepting)
+        let now = Date()
+        let link = await replays.link(for: decree.content?.day, at: now.timeIntervalSince1970, logger: request.logger)
+        let model = DecreeViewModel(decree, records: records, reviews: orders, accepting: accepting,
+                                    now: now, replayLink: link)
         if model.proceedings.contains(where: { $0.action != nil || $0.refresh != nil }) {
             return try await request.renderPage("Decrees/show", model, allowing: .forms)
         }
@@ -46,7 +50,9 @@ struct DecreeRegisterViewController: RouteCollection, Sendable {
         guard let page = try await readRegister(page: query.page, through: query.through, search: search) else {
             throw Abort(.notFound)
         }
-        let model = DecreeRegisterViewModel(page, search: search)
+        let days = page.entries.compactMap { $0.content?.day }
+        let links = await replays.links(for: days, at: Date().timeIntervalSince1970, logger: request.logger)
+        let model = DecreeRegisterViewModel(page, search: search, replayLinks: links)
         let response = try await request.renderPage("Decrees/index", model, allowing: .forms)
         if search != nil {
             response.headers.replaceOrAdd(name: "X-Robots-Tag", value: "noindex")

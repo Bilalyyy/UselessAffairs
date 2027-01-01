@@ -4,7 +4,7 @@ struct ConsultationViewController: RouteCollection, Sendable {
     let reader: any ConsultationRegisterReader
     let cases: any ConsultationCaseReader
     let secure: Bool
-    let hasPlayer: Bool
+    let replays: ReplayLinks
     var galleryAccess: (@Sendable (Int, TimeInterval) async throws -> GalleryAccess?)?
     var now: @Sendable () -> TimeInterval = { Date().timeIntervalSince1970 }
 
@@ -40,7 +40,7 @@ struct ConsultationViewController: RouteCollection, Sendable {
         if let galleryAccess, Sitting.isSession(day) {
             do {
                 if let access = try await galleryAccess(day, time) {
-                    gallery = CaseGalleryViewModel(access, day: day, hasPlayer: hasPlayer)
+                    gallery = CaseGalleryViewModel(access, day: day, hasPlayer: replays.hasPlayer)
                 }
             } catch {
                 logger.warning("Parliamentary archive unavailable for sitting \(day)")
@@ -95,6 +95,8 @@ struct ConsultationViewController: RouteCollection, Sendable {
             day == nil ? .before(featured?.day ?? item.poll.day) : .excluding(item.poll.day)
         }
         let archive = try await readArchive(query, scope: scope, at: now)
+        let closed = archive.entries.filter { $0.closes <= now }.map(\.day)
+        let links = await replays.links(for: closed, at: now, logger: request.logger)
 
         var identity: BallotIdentity?
         var voted = false
@@ -106,7 +108,7 @@ struct ConsultationViewController: RouteCollection, Sendable {
         }
         let model = ConsultationViewModel(
             poll: snapshot?.poll, now: now, token: identity?.token, voted: voted, archive: archive,
-            proceedings: progress, featured: featured, isIndex: day == nil
+            replayLinks: links, proceedings: progress, featured: featured, isIndex: day == nil
         )
         let response: Response
         if model.awaitingBallot || model.proceedings?.pending == true {

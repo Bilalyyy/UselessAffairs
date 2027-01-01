@@ -90,6 +90,23 @@
 .decree h2 { font-weight: 650; margin: 1.75rem 0 .35rem; }
 .decree p, .decree ol { margin: 0; max-width: 72ch; }
 .decree ol { padding-left: 1.5rem; }
+.decree-replay {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: 100%;
+  min-height: 44px;
+  margin-top: 1.25rem;
+  padding: .65rem 1rem;
+  background: #172e45;
+  color: white;
+  font: 600 .95rem/1.5 system-ui, sans-serif;
+  text-decoration: none;
+}
+.decree-replay:is(:hover, :focus-visible) { background: #234965; text-decoration: underline; }
+@media print { .decree-replay { display: none; } }
 .submissions {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -160,13 +177,3 @@
 .review-citation { margin: 1rem 0 0; padding-left: 1rem; border-left: 2px solid #987337; }
 .review-citation a { font: 600 .925rem/1.5 system-ui, sans-serif; }
 .review-citation p { font-size: 1rem; }
-
-.register-orders {
-  display: flex;
-  flex-wrap: wrap;
-  gap: .35rem 1.35rem;
-  padding: .55rem clamp(1rem, 3vw, 1.6rem);
-  border-left: 4px solid #987337;
-  background: #f2efe6;
-  font: 600 .9rem/1.6 system-ui, sans-serif;
-}

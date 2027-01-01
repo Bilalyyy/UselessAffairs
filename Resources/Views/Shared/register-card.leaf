@@ -11,3 +11,16 @@
     <span class="card-action">#(card.action) <span aria-hidden="true">→</span></span>
   </span>
 </a>
+#if(card.replayLink || count(card.related) > 0):
+  <div class="register-links">
+    #if(card.replayLink):
+      <a href="#(card.replayLink)" aria-label="Watch the debate · #(card.reference)">
+        <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><path d="M1 0v12l10-6z"/></svg>
+        Watch the debate
+      </a>
+    #endif
+    #for(link in card.related):
+      <a href="#(link.path)">#(link.label) <span aria-hidden="true">→</span></a>
+    #endfor
+  </div>
+#endif

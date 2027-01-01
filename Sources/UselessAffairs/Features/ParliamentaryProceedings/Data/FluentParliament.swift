@@ -1,4 +1,5 @@
 import Fluent
+import FluentSQLiteDriver
 import Foundation
 
 final class ParliamentaryRecord: Model, @unchecked Sendable {
@@ -10,6 +11,12 @@ final class ParliamentaryRecord: Model, @unchecked Sendable {
     @Field(key: "lines") var lines: [String]
     @OptionalField(key: "started") var started: Double?
     init() {}
+
+    fileprivate var broadcastClock: BroadcastClock? {
+        guard let day = id, let started, let lines = $lines.value,
+              lines.count == ParliamentaryTurn.allCases.count else { return nil }
+        return BroadcastClock(day: day, lines: lines, filedAt: started)
+    }
 }
 
 struct CreateParliamentaryBroadcasts: AsyncMigration {
@@ -110,12 +117,14 @@ struct FluentParliament: ParliamentaryClerk, ParliamentaryReader, ParliamentaryR
         let sitting = Sitting(at: time)
         guard Sitting.isSession(day), day <= sitting.id else { return nil }
         if day < sitting.id {
-            return try await hasArchivedBroadcast(for: day, at: time) ? .adjourned : nil
+            return try await hasReplay(for: day, at: time) ? .adjourned : nil
         }
         let clock = SittingClock(day)
         // Only the current sitting needs speech lengths to calculate adjournment.
         // Exclude unfinished transcripts and never load the private dossier here.
-        if time >= clock.examination, let broadcast = try await broadcastClock(for: day), time >= broadcast.started {
+        if time >= clock.examination,
+           let broadcast = try await timings(for: [day], current: day).first()?.broadcastClock,
+           time >= broadcast.started {
             return time < broadcast.adjournedAt ? .live : .adjourned
         }
         guard try await Self.hasActiveCase(in: sitting, on: database) else { return nil }
@@ -131,36 +140,44 @@ struct FluentParliament: ParliamentaryClerk, ParliamentaryReader, ParliamentaryR
             .filter(\.$calledIn == sitting.id).first() == nil
     }
 
-    func hasReplay(for day: Int, at time: TimeInterval) async throws -> Bool {
+    func replayableDays(among days: Set<Int>, at time: TimeInterval) async throws -> Set<Int> {
         let current = Sitting(at: time).id
-        guard Sitting.isSession(day), time >= SittingClock(day).examination else { return false }
-        // The clerk sets started only when filing the final speech. All speeches
-        // are public by the end of the sitting, so archived links need no dossier.
-        if day < current { return try await hasArchivedBroadcast(for: day, at: time) }
-        return try await broadcastClock(for: day)?.canReplay(at: time) == true
+        let eligible = days.filter { Sitting.isSession($0) && time >= SittingClock($0).examination }
+        guard !eligible.isEmpty else { return [] }
+
+        var available = Set<Int>()
+        for row in try await timings(for: eligible, current: current).all() {
+            guard let day = row.id, let started = row.started, started <= time else { continue }
+            if day == current, row.broadcastClock?.canReplay(at: time) != true { continue }
+            available.insert(day)
+        }
+        return available
     }
 
-    // A pending reservation never authorizes a public read. Filter before decoding
-    // the dossier or speeches, including on direct requests to the minutes.
-    private func completed(_ day: Int) -> QueryBuilder<ParliamentaryRecord> {
-        ParliamentaryRecord.query(on: database)
-            .filter(\.$id == day).filter(\.$reserved == ParliamentaryTurn.allCases.count)
+    // Only a page containing the current sitting needs speech lengths for the release clock.
+    private func timings(for days: Set<Int>, current: Int) -> QueryBuilder<ParliamentaryRecord> {
+        let query = completed().filter(\.$id ~~ Array(days)).field(\.$id).field(\.$started)
+        if days.contains(current) { query.field(\.$lines) }
+        return query
+    }
+
+    private func completed() -> QueryBuilder<ParliamentaryRecord> {
+        // Fluent cannot check a JSON array's length or a nested sitting ID without
+        // fetching the transcript and private dossier. Reject inconsistent rows in
+        // SQLite for both the register links and direct requests to the gallery.
+        let matchesSitting: SQLQueryString = """
+            CASE WHEN json_valid(lines) AND json_valid(matter)
+                 THEN json_array_length(lines) = reserved AND json_extract(matter, '$.day') = day
+                 ELSE 0 END
+            """
+        return ParliamentaryRecord.query(on: database)
+            .filter(\.$reserved == ParliamentaryTurn.allCases.count)
             .filter(\.$started != nil)
-    }
-
-    private func hasArchivedBroadcast(for day: Int, at time: TimeInterval) async throws -> Bool {
-        guard let started = try await completed(day).field(\.$started).first()?.started else { return false }
-        return started <= time
-    }
-
-    private func broadcastClock(for day: Int) async throws -> BroadcastClock? {
-        guard let row = try await completed(day).field(\.$started).field(\.$lines).first(),
-              let filedAt = row.started, row.lines.count == ParliamentaryTurn.allCases.count else { return nil }
-        return BroadcastClock(day: day, lines: row.lines, filedAt: filedAt)
+            .filter(.custom(matchesSitting))
     }
 
     func broadcast(for day: Int) async throws -> ParliamentaryBroadcast? {
-        guard let row = try await completed(day).first(),
+        guard let row = try await completed().filter(\.$id == day).first(),
               let started = row.started, row.matter.day == day else { return nil }
         return try ParliamentaryBroadcast(matter: row.matter,
                                           debate: .init(cast: row.members, lines: row.lines), started: started)

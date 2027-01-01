@@ -20,11 +20,11 @@ struct MinistryViewModel: Encodable, Sendable {
     let figures: [Figure]
     let expenditureNote: String?
 
-    init(_ latest: MinistryCase?, hasReplay: Bool = false) {
+    init(_ latest: MinistryCase?, replayLink: String? = nil) {
         reference = latest?.reference
         // A saved link must still reach this decree after it leaves the first page.
         decreeLink = latest.map { PublicRecordPath.decree($0.publicationID) }
-        replayLink = hasReplay ? latest.map { PublicRecordPath.parliamentaryReplay($0.day) } : nil
+        self.replayLink = replayLink
         question = latest?.question
         reportLink = latest.flatMap { $0.ballot == nil ? nil : PublicRecordPath.consultation($0.day) }
         expenditureNote = latest?.commitments.flatMap(Self.additionalChargesNote)

@@ -34,6 +34,16 @@
   background: #f5f2e9;
 }
 .register-card:is(:hover, :focus-visible) .card-action { text-decoration: underline; text-underline-offset: .18em; }
+.register-links {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 1.35rem;
+  padding-inline: clamp(1rem, 3vw, 1.6rem);
+  border-left: 4px solid #987337;
+  background: #f2efe6;
+  font: 600 .9rem/1.6 system-ui, sans-serif;
+}
+.register-links a { display: inline-flex; align-items: center; gap: .4rem; min-height: 44px; }
 @media (prefers-reduced-motion: no-preference) {
   .register-card { transition: background-color .16s, border-color .16s; }
   .card-action span { transition: transform .16s; }

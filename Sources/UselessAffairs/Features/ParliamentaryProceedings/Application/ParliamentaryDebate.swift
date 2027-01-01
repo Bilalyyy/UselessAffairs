@@ -153,5 +153,11 @@ protocol ParliamentaryReader: Sendable {
 }
 
 protocol ParliamentaryReplayReader: Sendable {
-    func hasReplay(for day: Int, at time: TimeInterval) async throws -> Bool
+    func replayableDays(among days: Set<Int>, at time: TimeInterval) async throws -> Set<Int>
+}
+
+extension ParliamentaryReplayReader {
+    func hasReplay(for day: Int, at time: TimeInterval) async throws -> Bool {
+        try await replayableDays(among: [day], at: time).contains(day)
+    }
 }

@@ -7,11 +7,13 @@ struct DecreeViewModel: Encodable, Sendable {
     let title: String
     let content: Content?
     let statement: Statement?
+    let replayLink: String?
 
     let proceedings: [ProceedingViewModel]
 
     init(_ entry: PublishedDecree, records: [CitizenProceeding] = [], reviews: [RecordedReview] = [],
-         accepting: Bool = false, now: Date = Date()) {
+         accepting: Bool = false, now: Date = Date(), replayLink: String? = nil) {
+        self.replayLink = replayLink
         proceedings = entry.content == nil ? [] : ProceedingViewModel.register(
             records, reviews: reviews, publicationID: entry.publicationID, accepting: accepting, now: now
         )

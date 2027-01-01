@@ -44,14 +44,15 @@ struct ConsultationViewModel: Encodable {
     let sensitivity: String?
 
     init(poll: Consultation?, now: TimeInterval, token: String?, voted: Bool, archive: ConsultationPage,
-         proceedings: CaseProgressViewModel? = nil, featured: ConsultationListing? = nil, isIndex: Bool = false) {
+         replayLinks: [Int: String] = [:], proceedings: CaseProgressViewModel? = nil,
+         featured: ConsultationListing? = nil, isIndex: Bool = false) {
         day = poll?.day
         self.isIndex = isIndex
         awaitingBallot = isIndex && poll?.isOpen(at: now) != true
         self.token = token
         self.voted = voted
-        self.featured = featured.map(RegisterCard.init)
-        self.archive = archive.entries.map(RegisterCard.init)
+        self.featured = featured.map { RegisterCard($0) }
+        self.archive = archive.entries.map { RegisterCard($0, replayLink: replayLinks[$0.day]) }
         let index = SiteSection.consultations.rawValue
         let path = isIndex ? index : poll.map { PublicRecordPath.consultation($0.day) } ?? index
         let anchor = "#consultation-register"
@@ -129,7 +130,7 @@ struct ConsultationViewModel: Encodable {
 }
 
 private extension RegisterCard {
-    init(_ listing: ConsultationListing) {
+    init(_ listing: ConsultationListing, replayLink: String? = nil) {
         let title: String
         let status: String
         let dateLabel: String
@@ -154,7 +155,7 @@ private extension RegisterCard {
         self.init(
             reference: "Consultation No. \(listing.day)", title: title,
             path: PublicRecordPath.consultation(listing.day), action: action, status: status,
-            dateLabel: dateLabel, date: Date(timeIntervalSince1970: listing.closes)
+            dateLabel: dateLabel, date: Date(timeIntervalSince1970: listing.closes), replayLink: replayLink
         )
     }
 }

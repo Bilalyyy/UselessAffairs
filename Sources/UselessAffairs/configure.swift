@@ -19,19 +19,19 @@ func configure(_ app: Application, policy: ConsultationPolicy) async throws {
     app.middleware.use(FileMiddleware(publicDirectory: app.directory.publicDirectory, cachePolicy: .noCache))
 
     let sessions = policy.schedule == .sessions
-    let replays = sessions ? try registerParliament(app) : nil
-    try registerConsultations(app, policy: policy, hasPlayer: replays != nil)
+    let replays = ReplayLinks(reader: sessions ? try registerParliament(app) : nil)
+    try registerConsultations(app, policy: policy, replays: replays)
     try registerPublicRecords(app, sessions: sessions, replays: replays)
 }
 
-private func registerConsultations(_ app: Application, policy: ConsultationPolicy, hasPlayer: Bool) throws {
+private func registerConsultations(_ app: Application, policy: ConsultationPolicy, replays: ReplayLinks) throws {
     let communications = CommunicationSettings()
     let consultations = FluentConsultations(database: app.db)
     registerDailyCommands(app, ballots: consultations, policy: policy, communications: communications)
     let secure = app.environment != .development && app.environment != .testing
     app.asyncCommands.use(OpenConsultationCommand(policy: policy, open: consultations.open), as: "consult")
     let cases = FluentConsultationCaseReader(database: app.db)
-    var views = ConsultationViewController(reader: consultations, cases: cases, secure: secure, hasPlayer: hasPlayer)
+    var views = ConsultationViewController(reader: consultations, cases: cases, secure: secure, replays: replays)
     if policy.schedule == .sessions {
         views.galleryAccess = FluentParliament(database: app.db).galleryAccess
     }
@@ -39,7 +39,7 @@ private func registerConsultations(_ app: Application, policy: ConsultationPolic
     try app.register(collection: VoteActionController(reader: consultations, writer: consultations, secure: secure))
 }
 
-private func registerPublicRecords(_ app: Application, sessions: Bool, replays: (any ParliamentaryReplayReader)?) throws {
+private func registerPublicRecords(_ app: Application, sessions: Bool, replays: ReplayLinks) throws {
     if let origin = PublicOrigin.configured {
         let index = FluentPublicRecordIndex(database: app.db)
         try app.register(collection: SiteMapViewController(origin: origin, records: index))
@@ -56,7 +56,8 @@ private func registerPublicRecords(_ app: Application, sessions: Bool, replays: 
     let register = ReadDecreeRegister(reader: reader, treasury: treasury)
     let citizens = FluentCitizenRegister(database: app.db)
     try app.register(collection: DecreeRegisterViewController(
-        readRegister: register, citizens: citizens, reviews: FluentReviewDocket(database: app.db), accepting: sessions
+        readRegister: register, citizens: citizens, reviews: FluentReviewDocket(database: app.db),
+        accepting: sessions, replays: replays
     ))
     if sessions {
         app.storage[SessionLayout.self] = true

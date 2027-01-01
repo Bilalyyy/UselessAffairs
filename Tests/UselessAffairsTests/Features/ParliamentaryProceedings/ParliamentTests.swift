@@ -26,13 +26,18 @@ struct ParliamentTests {
     private func prepare(_ app: Application) async throws {
         // Install the reader explicitly in clock-controlled tests.
         try await configure(app, policy: ConsultationPolicy())
-        try await seedBallot(app)
+        try await app.autoMigrate()
+        try await seedBallot(app, at: hour)
     }
 
-    private func seedBallot(_ app: Application, at start: TimeInterval? = nil) async throws {
-        let closes = start ?? hour
-        let day = Sitting(at: closes).id
+    private func prepareSession(_ app: Application, at start: TimeInterval? = nil) async throws {
+        try await configure(app, policy: ConsultationPolicy(schedule: .sessions))
         try await app.autoMigrate()
+        try await seedBallot(app, at: start ?? hour)
+    }
+
+    private func seedBallot(_ app: Application, at closes: TimeInterval) async throws {
+        let day = Sitting(at: closes).id
         let row = ConsultationRecord()
         row.id = day
         let options = [question, "Must a teaspoon stir?", "Can a clock be early?"]
@@ -67,8 +72,7 @@ struct ParliamentTests {
 
     @Test func missingParliamentaryArchiveDoesNotInterruptOfficialPages() async throws {
         try await withApp(configure: { app in
-            try await configure(app, policy: ConsultationPolicy(schedule: .sessions))
-            try await seedBallot(app)
+            try await prepareSession(app)
             // Simulate an unavailable archive on this test's in-memory database.
             try await CreateParliamentaryBroadcasts().revert(on: app.db)
         }) { app in
@@ -115,8 +119,7 @@ struct ParliamentTests {
         let slot = Sitting(at: start)
         #expect(slot.procedure != .ordinary)
         try await withApp(configure: { app in
-            try await configure(app, policy: ConsultationPolicy(schedule: .sessions))
-            try await seedBallot(app, at: start)
+            try await prepareSession(app, at: start)
         }) { app in
             let clerk = FluentParliament(database: app.db, draw: { cast })
             let firstWake = ConveneParliament(clerk: clerk, writer: Writer(lines: []), now: { start })
@@ -148,8 +151,7 @@ struct ParliamentTests {
         let start = hour + Double(quarter) * Sitting.seconds
         let slot = Sitting(at: start)
         try await withApp(configure: { app in
-            try await configure(app, policy: ConsultationPolicy(schedule: .sessions))
-            try await seedBallot(app, at: start)
+            try await prepareSession(app, at: start)
             try await addEvidence(to: app, at: start, receipts: false)
         }) { app in
             let hearing = AppointmentRecord()
@@ -326,7 +328,7 @@ struct ParliamentTests {
                 let routes = app.grouped(PathComponent.constant(name))
                 try routes.register(collection: ConsultationViewController(
                     reader: FluentConsultations(database: app.db), cases: FluentConsultationCaseReader(database: app.db),
-                    secure: false, hasPlayer: true, galleryAccess: clerk.galleryAccess, now: { time }
+                    secure: false, replays: ReplayLinks(reader: clerk), galleryAccess: clerk.galleryAccess, now: { time }
                 ))
                 try routes.register(collection: ParliamentViewController(
                     reader: clerk, treasury: FluentTreasury(database: app.db), hasPlayer: true, now: { time }
@@ -486,8 +488,7 @@ struct ParliamentTests {
 
     @Test func sessionStartupLinksOnlyAnExistingArchiveFromTheClosedCase() async throws {
         try await withApp(configure: { app in
-            try await configure(app, policy: ConsultationPolicy(schedule: .sessions))
-            try await seedBallot(app)
+            try await prepareSession(app)
             try await addEvidence(to: app, receipts: false)
         }) { app in
             let client = try app.testing()
@@ -519,14 +520,12 @@ struct ParliamentTests {
 
     enum GalleryBuild: CaseIterable { case complete, missingMember, emptyScript }
 
-    @Test(arguments: GalleryBuild.allCases)
-    func homeLinksOnlyToTheLatestPlayableDebate(_ build: GalleryBuild) async throws {
+    private func withGallery(_ build: GalleryBuild, test: (Application) async throws -> Void) async throws {
         // Exercise route registration independently of a local or CI asset build.
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let assets = root.appendingPathComponent("assets/parliament/3d")
         try FileManager.default.createDirectory(at: assets, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
-        let installed = build == .complete
         // Use the public asset names from the 3D roster, independently of Swift display names.
         let files = [
             "player.js", "player.css", "minister.glb", "cymbalist.glb",
@@ -541,23 +540,30 @@ struct ParliamentTests {
         }
         try await withApp(configure: { app in
             app.directory.publicDirectory = root.path + "/"
-            try await configure(app, policy: ConsultationPolicy(schedule: .sessions))
-            try await seedBallot(app)
+            try await prepareSession(app)
             try await addEvidence(to: app, receipts: false)
-        }) { app in
-            func publish(_ sitting: Int) async throws {
-                let decree = PublishedDecreeRecord()
-                decree.reference = PublishedDecree.reference(for: sitting)
-                decree.title = question
-                let issued = Date(timeIntervalSince1970: SittingClock(sitting).publication)
-                let json = """
-                {"day":\(sitting),"issuedAt":\(issued.timeIntervalSinceReferenceDate),
-                 "outcome":"ruling","decision":"One person suffices.",
-                 "reason":"The first place is occupied.","sources":[]}
-                """
-                decree.content = try JSONDecoder().decode(Decree.self, from: Data(json.utf8))
-                try await decree.create(on: app.db)
-            }
+        }, test)
+    }
+
+    private func publish(_ sitting: Int, on db: any Database) async throws {
+        let decree = PublishedDecreeRecord()
+        decree.reference = PublishedDecree.reference(for: sitting)
+        decree.title = question
+        let issued = Date(timeIntervalSince1970: SittingClock(sitting).publication)
+        let json = """
+        {"day":\(sitting),"issuedAt":\(issued.timeIntervalSinceReferenceDate),
+         "outcome":"ruling","decision":"One person suffices.",
+         "reason":"The first place is occupied.","sources":[],
+         "debate":{"thesis":"A queue starts at one.","antithesis":"Two are required."}}
+        """
+        decree.content = try JSONDecoder().decode(Decree.self, from: Data(json.utf8))
+        try await decree.create(on: db)
+    }
+
+    @Test(arguments: GalleryBuild.allCases)
+    func homeLinksOnlyToTheLatestPlayableDebate(_ build: GalleryBuild) async throws {
+        let installed = build == .complete
+        try await withGallery(build) { app in
             let clerk = FluentParliament(database: app.db)
             let worker = ConveneParliament(clerk: clerk, writer: Writer(lines: lines), now: { hour })
             #expect(try await worker.run())
@@ -566,7 +572,7 @@ struct ParliamentTests {
             let label = "Watch the parliamentary debate"
             let unpublished = try await client.sendRequest(.GET, "/")
             #expect(!unpublished.body.string.contains(label))
-            try await publish(day)
+            try await publish(day, on: app.db)
             let home = try await client.sendRequest(.GET, "/")
             let html = home.body.string
             #expect(home.status == .ok && html.contains("Latest case"))
@@ -583,13 +589,127 @@ struct ParliamentTests {
             #expect(record.body.string.contains("house-replay") == installed)
 
             // An identical title in a later case must never inherit this sitting's recording.
-            try await publish(day + 4)
+            try await publish(day + 4, on: app.db)
             let newer = try await client.sendRequest(.GET, "/")
             #expect(newer.status == .ok && !newer.body.string.contains(label))
             try await CreateParliamentaryBroadcasts().revert(on: app.db)
             let unavailable = try await client.sendRequest(.GET, "/")
             #expect(unavailable.status == .ok && !unavailable.body.string.contains(label))
             #expect(try await TreasuryEntryRecord.query(on: app.db).count() == 6)
+        }
+    }
+
+    @Test(arguments: GalleryBuild.allCases)
+    func registersAndDecreeLinkOnlyToTheirOwnPlayableSitting(_ build: GalleryBuild) async throws {
+        try await withGallery(build) { app in
+            let worker = ConveneParliament(clerk: FluentParliament(database: app.db), writer: Writer(lines: lines),
+                                          now: { hour })
+            #expect(try await worker.run())
+            try await publish(day, on: app.db)
+            // The newer decree has the same question and written arguments, but no recording.
+            try await seedBallot(app, at: hour + 3600)
+            try await publish(day + 4, on: app.db)
+            let citizens = FluentCitizenRegister(database: app.db, now: { hour + 3600 })
+            _ = try await citizens.file(.appeal, publicationID: 1)
+            let client = try app.testing()
+            let installed = build == .complete
+            let link = "href=\"/parliament/\(day)/gallery\""
+            let pages = ["/decrees", "/decrees?q=queue", "/consultations", "/consultations/\(day + 4)"]
+            for page in pages {
+                let response = try await client.sendRequest(.GET, page)
+                let html = response.body.string
+                #expect(response.status == .ok)
+                #expect(html.components(separatedBy: link).count == (installed ? 2 : 1))
+                #expect(html.contains("Watch the debate") == installed)
+                #expect(!html.contains("href=\"/parliament/\(day + 4)/"))
+                #expect(!html.contains(lines[0]) && !html.contains("player.js"))
+                let isDecree = page.hasPrefix("/decrees")
+                let primary = isDecree ? "/decrees/1" : "/consultations/\(day)"
+                let card = try #require(html.components(separatedBy: "class=\"register-card\" href=\"\(primary)\"")
+                    .dropFirst().first?.components(separatedBy: "</li>").first)
+                #expect(card.contains(link) == installed)
+                let end = try #require(card.range(of: "</a>"))
+                let actions = card[end.upperBound...]
+                #expect(actions.contains(link) == installed)
+                #expect(actions.contains("href=\"/decrees/1#appeal\"") == isDecree)
+            }
+            let detail = try await client.sendRequest(.GET, "/decrees/1").body.string
+            #expect(detail.contains("Watch the parliamentary debate") == installed)
+            #expect(detail.components(separatedBy: "<h2>Motion</h2>").first?.contains(link) == installed)
+            let other = try await client.sendRequest(.GET, "/decrees/2").body.string
+            #expect(other.contains("<h2>Motion</h2>") && !other.contains("href=\"/parliament/"))
+            try await CreateParliamentaryBroadcasts().revert(on: app.db)
+            for page in ["/decrees", "/decrees/1", "/consultations"] {
+                let response = try await client.sendRequest(.GET, page)
+                #expect(response.status == .ok && !response.body.string.contains("href=\"/parliament/"))
+            }
+        }
+    }
+
+    @Test func anInconsistentArchiveEntryCannotAdvertiseAReplayOrHideOtherDebates() async throws {
+        try await withGallery(.complete) { app in
+            let clerk = FluentParliament(database: app.db, draw: { cast })
+            let worker = ConveneParliament(clerk: clerk, writer: Writer(lines: lines), now: { hour })
+            #expect(try await worker.run())
+            try await publish(day, on: app.db)
+            let saved = try #require(try await clerk.broadcast(for: day))
+            for offset in 1...2 {
+                let sitting = day + offset
+                try await publish(sitting, on: app.db)
+                let row = ParliamentaryRecord()
+                row.id = sitting
+                row.members = cast
+                row.reserved = lines.count
+                row.started = SittingClock(sitting).examination
+                // Both records claim completion. One transcript is truncated, the other
+                // belongs to a different sitting despite the identical public question.
+                row.matter = offset == 1 ? DebateMatter(
+                    day: sitting, question: question, positions: positions, acceptedVotes: 0, winningVotes: 0,
+                    selectionReason: "No ballots", fictionalExhibit: nil, excerpts: [], precedent: nil
+                ) : saved.matter
+                row.lines = offset == 1 ? Array(lines.dropLast()) : lines
+                try await row.create(on: app.db)
+            }
+            let client = try app.testing()
+            let html = try await client.sendRequest(.GET, "/decrees").body.string
+            #expect(html.contains("href=\"/parliament/\(day)/gallery\""))
+            for sitting in [day + 1, day + 2] {
+                let path = "/parliament/\(sitting)/gallery"
+                #expect(!html.contains(path))
+                #expect(try await client.sendRequest(.GET, path).status == .notFound)
+            }
+        }
+    }
+
+    @Test func paginatedRegistersKeepArchivedReplaysSeparateFromTheCurrentSitting() async throws {
+        try await withGallery(.complete) { app in
+            let clerk = FluentParliament(database: app.db)
+            let writer = Writer(lines: lines)
+            #expect(try await ConveneParliament(clerk: clerk, writer: writer, now: { hour }).run())
+            try await publish(day, on: app.db)
+            // Push the first debate onto page two of both registers.
+            for offset in 1...6 {
+                try await seedBallot(app, at: hour + Double(offset) * Sitting.seconds)
+                try await publish(day + offset, on: app.db)
+            }
+            let start = hour + 6 * Sitting.seconds
+            try await addEvidence(to: app, at: start, receipts: false)
+            #expect(try await ConveneParliament(clerk: clerk, writer: writer, now: { start + 300 }).run())
+            let current = try #require(try await clerk.broadcast(for: day + 6))
+            let release = try #require(current.clock.releases.last)
+            let days: Set<Int> = [day, day + 1, day + 6, day + 7]
+            #expect(try await clerk.replayableDays(among: days, at: release - 0.01) == [day])
+            #expect(try await clerk.replayableDays(among: days, at: release) == [day, day + 6])
+
+            let client = try app.testing()
+            let link = "href=\"/parliament/\(day)/gallery\""
+            for path in ["/consultations", "/decrees", "/decrees?q=queue"] {
+                let first = try await client.sendRequest(.GET, path)
+                #expect(first.status == .ok && !first.body.string.contains(link))
+                let next = path + (path.contains("?") ? "&" : "?") + "page=2"
+                let second = try await client.sendRequest(.GET, next)
+                #expect(second.status == .ok && second.body.string.contains(link))
+            }
         }
     }
 

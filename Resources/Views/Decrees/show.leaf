@@ -1,6 +1,6 @@
 #extend("Shared/layout"):
   #export("head"):
-    <link rel="stylesheet" href="/assets/decrees/register.css?v=7">
+    <link rel="stylesheet" href="/assets/decrees/register.css?v=9">
     <script defer src="/assets/decrees/share.js"></script>
   #endexport
   #export("content"):
@@ -46,6 +46,12 @@
             <strong>Fictional filing · Bureau of Imaginary Grievances</strong>
             #(content.fictionalExhibit)
           </aside>
+        #endif
+        #if(replayLink):
+          <a class="decree-replay" href="#(replayLink)">
+            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 12 12" fill="currentColor"><path d="M1 0v12l10-6z"/></svg>
+            Watch the parliamentary debate
+          </a>
         #endif
         #if(content.debate):
           <div class="submissions">

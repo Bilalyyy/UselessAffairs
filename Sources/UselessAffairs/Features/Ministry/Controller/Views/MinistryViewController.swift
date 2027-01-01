@@ -2,7 +2,7 @@ import Vapor
 
 struct MinistryViewController: RouteCollection, Sendable {
     let ministry: ReadMinistry
-    let replays: (any ParliamentaryReplayReader)?
+    let replays: ReplayLinks
 
     func boot(routes: any RoutesBuilder) throws {
         routes.get(use: index)
@@ -22,19 +22,8 @@ struct MinistryViewController: RouteCollection, Sendable {
         }
         let date = Date()
         let latest = try await ministry.latestCase(at: date)
-        let hasReplay = await hasReplay(for: latest, at: date, logger: request.logger)
-        let model = MinistryViewModel(latest, hasReplay: hasReplay)
+        let link = await replays.link(for: latest?.day, at: date.timeIntervalSince1970, logger: request.logger)
+        let model = MinistryViewModel(latest, replayLink: link)
         return try await request.renderPage("Ministry/index", model, allowing: .images)
-    }
-
-    private func hasReplay(for latest: MinistryCase?, at date: Date, logger: Logger) async -> Bool {
-        guard let latest, let replays else { return false }
-        do {
-            return try await replays.hasReplay(for: latest.day, at: date.timeIntervalSince1970)
-        } catch {
-            // An optional archive must never prevent access to the published decree.
-            logger.warning("Parliamentary archive unavailable for sitting \(latest.day)")
-            return false
-        }
     }
 }
