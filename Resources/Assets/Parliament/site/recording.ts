@@ -4,6 +4,7 @@ interface RecordingUpdate {
   recording?: string;
   frames?: string;
   cost?: string;
+  repairNotice?: string;
 }
 
 // One outstanding read per gallery. Hidden tabs resume on return. A local

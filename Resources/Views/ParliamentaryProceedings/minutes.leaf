@@ -18,6 +18,7 @@
   #endif
   #if(replay):
     <a class="house-replay" href="/parliament/#(day)/gallery">Watch the debate in 3D <span aria-hidden="true">→</span></a>
+    #if(replay.audio.repairNotice):<p class="house-remit house-audio" role="status">#(replay.audio.repairNotice)</p>#endif
     #if(replay.audio.pending):<p class="house-remit house-audio" role="status">The Clerk is awaiting the recording. If delayed, the gallery will open with captions after 90 seconds.</p>#endif
   #endif
   <ol class="house-minutes" aria-live="polite" aria-relevant="additions">

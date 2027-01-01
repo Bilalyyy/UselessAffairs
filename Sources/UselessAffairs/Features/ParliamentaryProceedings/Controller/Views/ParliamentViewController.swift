@@ -86,7 +86,7 @@ struct ParliamentViewController: RouteCollection, Sendable {
             let source: Request.PageCapability = switch status {
             case .pending(let origin): .recording(origin: origin)
             case .ready(let track): .recording(origin: track.origin)
-            case nil: .localRequests
+            case .awaitingRepair, nil: .localRequests
             }
             return try await request.renderPage("ParliamentaryProceedings/gallery", model, allowing: .media, source)
         }
@@ -123,6 +123,7 @@ struct ParliamentViewController: RouteCollection, Sendable {
 struct RecordingUpdate: Content {
     let number: Int
     let pending: Bool
+    var repairNotice: String?
     var recording: String?
     var frames: String?
     var cost: String?
@@ -131,6 +132,9 @@ struct RecordingUpdate: Content {
         self.number = number
         switch status {
         case .pending: pending = true
+        case .awaitingRepair:
+            pending = false
+            repairNotice = "Subtitles only. The Department of Parliamentary Acoustics has temporarily misplaced the voices of its members."
         case .ready(let track):
             pending = false
             recording = track.url

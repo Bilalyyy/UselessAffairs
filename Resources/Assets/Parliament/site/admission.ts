@@ -25,6 +25,8 @@ export function prepareAdmission(
 ) {
   const enter = root.querySelector<HTMLButtonElement>('#enter')!;
   const status = root.querySelector<HTMLElement>('#voice-status')!;
+  // Preserve the Clerk's notice for a queued repair. Replays never wait for archive work.
+  const captionNotice = status.textContent?.trim() || 'The recording is unavailable. The House will proceed with captions.';
   const waiting = root.querySelector<HTMLElement>('#voice-wait')!;
   const notice = waiting.querySelector('p')!;
   let suspended = false;
@@ -41,7 +43,7 @@ export function prepareAdmission(
     status.textContent = {
       waiting: 'Awaiting the official recording',
       delayed: 'The recording is delayed. The House may now proceed with captions.',
-      captioned: 'The recording is unavailable. The House will proceed with captions.',
+      captioned: recording?.repairNotice || captionNotice,
       ready: 'The House is ready to be heard.',
     }[state];
   }

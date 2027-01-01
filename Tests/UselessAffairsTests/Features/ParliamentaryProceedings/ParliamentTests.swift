@@ -191,11 +191,12 @@ struct ParliamentTests {
 
     @Test func anActiveLeaseOutlivesTheFinalRecordingWindow() {
         let last = hour + 1590
-        #expect(RecordParliament.canStillDeliver(day: day, at: last, attempts: 0, claimedAt: nil))
-        #expect(!RecordParliament.canStillDeliver(day: day, at: last + 1, attempts: 0, claimedAt: nil))
-        #expect(RecordParliament.canStillDeliver(day: day, at: last + 1, attempts: 2, claimedAt: last))
-        #expect(!RecordParliament.canStillDeliver(day: day, at: last + VoiceJob.lease, attempts: 2, claimedAt: last))
-        #expect(!RecordParliament.canStillDeliver(day: day, at: hour + 1200, attempts: 2, claimedAt: hour + 900))
+        #expect(RecordingSchedule.canStillDeliver(day: day, at: last, attempts: 0, claimedAt: nil))
+        #expect(!RecordingSchedule.canStillDeliver(day: day, at: last + 1, attempts: 0, claimedAt: nil))
+        #expect(RecordingSchedule.canStillDeliver(day: day, at: last + 1, attempts: 2, claimedAt: last))
+        #expect(RecordingSchedule.canStillDeliver(day: day, at: last + VoiceJob.lease - 1, attempts: 2, claimedAt: last))
+        #expect(!RecordingSchedule.canStillDeliver(day: day, at: last + VoiceJob.lease, attempts: 2, claimedAt: last))
+        #expect(!RecordingSchedule.canStillDeliver(day: day, at: hour + 1200, attempts: 2, claimedAt: hour + 900))
         #expect(TigrisArchive.origin(bucket: "voices.example.com") == nil)
     }
 
@@ -253,7 +254,10 @@ struct ParliamentTests {
             #expect(try await first.run() == false)
             let second = RecordParliament(office: office, renderer: SampleRenderer(), archive: storage, now: { hour + 900 })
             await #expect(throws: ConnectorError.gatewayStatus(403)) { try await second.run() }
-            #expect(try await office.claim(day: day, at: hour + 1200) == nil)
+            let journal = try await RecordingAttemptRecord.query(on: app.db).sort(\.$id).all()
+            #expect(journal.map(\.outcome) == ["synthesis.invalidReceipt", "upload.http_403"])
+            let next = try #require(RecordingSchedule(at: hour + 1200))
+            #expect(try await office.claim(next) == nil)
             #expect(try await office.recording(day: day, at: hour + 1200) == nil)
             #expect(try await FluentParliament(database: app.db).hasReplay(for: day, at: hour + 1200))
             #expect(try await CivicChargeRecord.query(on: app.db).count() == 0)

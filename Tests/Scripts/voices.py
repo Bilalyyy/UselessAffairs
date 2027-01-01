@@ -25,6 +25,24 @@ class GuardTests(unittest.TestCase):
             self.assertEqual(" ".join(parts).split(), speech.split())
             self.assertTrue(all(part and (len(part) <= 110 or " " not in part) for part in parts))
 
+    def test_supervisor_reports_only_fixed_failure_codes(self):
+        run = helper["recording_exit"]
+        for error, code in [(MemoryError(), 20), (helper["SwapPressure"](), 21),
+                            (helper["SiteUnavailable"](), 22), (TimeoutError(), 23),
+                            (BlockingIOError(), 24), (RuntimeError("private input"), 25), (None, 0)]:
+            with self.subTest(code=code), patch.dict(run.__globals__, supervise=Mock(side_effect=error)):
+                self.assertEqual(run("unused.mp3"), code)
+
+    def test_child_allocation_failure_is_distinct_from_generic_synthesis_failure(self):
+        run = helper["recording_exit"]
+        for status, expected in [(20, 20), (1, 25), (-9, 25)]:
+            with self.subTest(status=status), tempfile.TemporaryFile() as lock, patch(
+                "subprocess.Popen"
+            ) as launch, patch.dict(run.__globals__, LINUX=False, open=Mock(return_value=lock)):
+                worker = launch.return_value.__enter__.return_value
+                worker.poll.return_value = worker.wait.return_value = status
+                self.assertEqual(run("unused.mp3"), expected)
+
     def test_stop_on_memory_pressure(self):
         guard = MemoryGuard(0)
         self.assertTrue(guard.check(160 * MIB, 1500 * MIB, 0))

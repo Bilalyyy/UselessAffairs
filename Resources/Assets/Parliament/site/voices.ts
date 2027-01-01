@@ -128,6 +128,7 @@ export function prepareVoices(day: number, url?: string, frames?: string, pendin
 
   const request = new AbortController();
   let ready: Voices | undefined;
+  let repairNotice: string | undefined;
   function cancel() {
     if (request.signal.aborted) return;
     request.abort();
@@ -152,6 +153,7 @@ export function prepareVoices(day: number, url?: string, frames?: string, pendin
 
   async function settle() {
     const update = pending ? await followRecording(day, request.signal) : undefined;
+    if (typeof update?.repairNotice === 'string') repairNotice = update.repairNotice;
     const source = update?.recording ?? url;
     const timing = update?.frames ?? frames;
     if (!request.signal.aborted && typeof source === 'string' && typeof timing === 'string') {
@@ -164,6 +166,7 @@ export function prepareVoices(day: number, url?: string, frames?: string, pendin
   const settled = settle();
   return {
     settled,
+    get repairNotice() { return repairNotice; },
     unlock() {
       if (!request.signal.aborted) void context.resume().catch(cancel);
     },

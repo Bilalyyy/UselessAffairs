@@ -93,9 +93,10 @@
         list.before(replay);
       }
       const audio = house.querySelector(".house-audio");
-      const pending = next.querySelector(".house-audio");
-      if (pending && !audio && lines.length === 5) list.before(pending);
-      if (!pending) audio?.remove();
+      const nextAudio = next.querySelector(".house-audio");
+      if (!nextAudio) audio?.remove();
+      else if (!audio && lines.length === 5) list.before(nextAudio);
+      else if (audio && audio.textContent !== nextAudio.textContent) audio.textContent = nextAudio.textContent;
       list.append(...Array.from(lines).slice(list.children.length));
       if (!next.dataset.refresh || next.dataset.adjourned) {
         const cost = next.querySelector(".house-cost");

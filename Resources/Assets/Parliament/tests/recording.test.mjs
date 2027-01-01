@@ -117,3 +117,15 @@ test('expiry, cancellation and the local deadline stop polling', async t => {
   assert.equal(page.requests.length, 1);
   assert.equal(page.timers.size, 0);
 });
+
+test('a failed final attempt releases the gallery with the repair notice', async t => {
+  const page = gallery(t);
+  page.reply = { number, pending: false, repairNotice: 'Subtitles only.' };
+  const track = prepareVoices(number, undefined, undefined, true);
+  await page.tick();
+  await track.settled;
+  assert.equal(track.take(), undefined);
+  assert.equal(track.repairNotice, page.reply.repairNotice);
+  assert.equal(page.timers.size, 0);
+  assert.equal(page.requests.length, 1);
+});

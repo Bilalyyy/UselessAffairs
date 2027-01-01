@@ -192,13 +192,13 @@ struct FluentParliament: ParliamentaryClerk, ParliamentaryReader, ParliamentaryR
         return query
     }
 
-    private func completed() -> QueryBuilder<ParliamentaryRecord> {
+    func completed() -> QueryBuilder<ParliamentaryRecord> {
         // Fluent cannot check a JSON array's length or a nested sitting ID without
         // fetching the transcript and private dossier. Reject inconsistent rows in
         // SQLite for both the register links and direct requests to the gallery.
         let matchesSitting: SQLQueryString = """
             CASE WHEN json_valid(lines) AND json_valid(matter)
-                 THEN json_array_length(lines) = reserved AND json_extract(matter, '$.day') = day
+                 THEN json_array_length(lines) = reserved AND json_extract(matter, '$.day') = parliamentary_broadcasts.day
                  ELSE 0 END
             """
         return ParliamentaryRecord.query(on: database)

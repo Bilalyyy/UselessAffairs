@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { prepareAdmission } from '../site/admission';
 
-function gallery(t, { loadingTime = 0, enabled = true } = {}) {
+function gallery(t, { loadingTime = 0, enabled = true, captionNotice = '' } = {}) {
   const timers = new Map();
   const enter = { hidden: true };
-  const status = {};
+  const status = { textContent: captionNotice };
   const note = {};
   const waiting = { querySelector: () => note };
   const root = {
@@ -62,6 +62,17 @@ test('failed or unconfigured narration allows immediate captioned admission', as
   await page.settle(false);
   assert.equal(page.enter.hidden, false);
   assert.equal(page.enter.textContent, 'Begin captioned proceedings');
+  assert.equal(page.waiting.hidden, true);
+  assert.equal(page.timers.size, 0);
+});
+
+test('archive repairs preserve the notice and allow captions without a timer', t => {
+  const captionNotice = 'Subtitles only. The Clerk is looking for the missing voices.';
+  const page = gallery(t, { enabled: false, captionNotice });
+  page.controls.suspend(true);
+  page.controls.suspend(false);
+  assert.equal(page.enter.hidden, false);
+  assert.equal(page.status.textContent, captionNotice);
   assert.equal(page.waiting.hidden, true);
   assert.equal(page.timers.size, 0);
 });

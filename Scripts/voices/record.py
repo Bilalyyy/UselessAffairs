@@ -18,11 +18,20 @@ TIMEOUT = 165
 LINUX = sys.platform.startswith("linux")
 PROBE_TIMEOUT = 0.4
 MIB_IN_KIB = 1024
+MEMORY_EXIT = 20
 
 
 def counters(path):
     return {fields[0].rstrip(":"): int(fields[1]) for line in Path(path).read_text().splitlines()
             if len(fields := line.split()) > 1 and fields[1].isdigit()}
+
+
+class SwapPressure(MemoryError):
+    pass
+
+
+class SiteUnavailable(RuntimeError):
+    pass
 
 
 class MemoryGuard:
@@ -42,7 +51,7 @@ class MemoryGuard:
         heavy = delta >= 8 * MIB_IN_KIB
         if (delta < 0 or delta >= 48 * MIB_IN_KIB or (heavy and self.heavy)
                 or swap_out_kib - self.initial >= 96 * MIB_IN_KIB):
-            raise MemoryError("swap pressure")
+            raise SwapPressure("swap pressure")
         self.previous = swap_out_kib
         self.heavy = heavy
         return delta > 0 or available_kib < 256 * MIB_IN_KIB
@@ -87,7 +96,7 @@ def run_worker(output, lock_fd):
         memory = MemoryGuard(baseline)
         memory.check(counters("/proc/meminfo")["MemAvailable"], 0, baseline)
         if not responsive():
-            raise RuntimeError("site unavailable")
+            raise SiteUnavailable("site unavailable")
     # The child inherits the lock even if the supervising process is terminated.
     with subprocess.Popen(command, env=environment, pass_fds=(lock_fd,)) as child:
         try:
@@ -102,13 +111,16 @@ def run_worker(output, lock_fd):
                         break
                     probe_now = memory.check(counters("/proc/meminfo")["MemAvailable"], rss, swap_out_kib())
                     if (probe_now or tick % 2 == 1) and not responsive():
-                        raise RuntimeError("site unavailable")
+                        raise SiteUnavailable("site unavailable")
                 tick += 1
                 try:
                     child.wait(timeout=1)
                 except subprocess.TimeoutExpired:
                     pass
-            if child.wait() != 0:
+            status = child.wait()
+            if status == MEMORY_EXIT:
+                raise MemoryError("inference allocation failed")
+            if status != 0:
                 raise RuntimeError("incomplete recording")
         finally:
             if child.poll() is None:
@@ -222,9 +234,33 @@ def render(output):
                           cpuMilliseconds=math.ceil((usage.ru_utime + usage.ru_stime) * 1000))))
 
 
+def recording_exit(output):
+    # KokoroRenderer accepts this fixed set of codes. Never relay helper
+    # tracebacks or input text to the CLI or the stored failure journal.
+    try:
+        supervise(output)
+        return 0
+    except SwapPressure:
+        return 21
+    except MemoryError:
+        return MEMORY_EXIT
+    except SiteUnavailable:
+        return 22
+    except TimeoutError:
+        return 23
+    except BlockingIOError:
+        return 24
+    except RuntimeError:
+        return 25
+
+
 if __name__ == "__main__":
     os.umask(0o077)
     if sys.argv[1] == "--child":
-        render(Path(sys.argv[2]))
+        # The child can hit its allocation limit before the next sample.
+        try:
+            render(Path(sys.argv[2]))
+        except MemoryError:
+            sys.exit(MEMORY_EXIT)
     else:
-        supervise(Path(sys.argv[1]))
+        sys.exit(recording_exit(Path(sys.argv[1])))

@@ -7,6 +7,19 @@ struct KokoroRenderer: SpeechRenderer {
     let root: URL
     let pool: NIOThreadPool
 
+    // Only accept classifications from the supervisor in Scripts/voices/record.py.
+    static func failure(for status: Int32) -> RecordingError {
+        switch status {
+        case 20: .memoryPressure
+        case 21: .swapPressure
+        case 22: .siteUnresponsive
+        case 23: .timedOut
+        case 24: .engineBusy
+        case 25: .synthesisFailed
+        default: .unavailable
+        }
+    }
+
     func render(_ job: VoiceJob) async throws -> RenderedSpeech {
         try await pool.runIfActive {
             let directory = root.appendingPathComponent("runtime/recordings")
@@ -35,8 +48,11 @@ struct KokoroRenderer: SpeechRenderer {
             process.standardError = FileHandle.nullDevice
             try process.run()
             process.waitUntilExit()
-            guard process.terminationStatus == 0,
-                  let data = try output.fileHandleForReading.read(upToCount: 1024) else {
+            guard process.terminationReason == .exit else { throw RecordingError.unavailable }
+            if process.terminationStatus != 0 {
+                throw Self.failure(for: process.terminationStatus)
+            }
+            guard let data = try output.fileHandleForReading.read(upToCount: 1024) else {
                 throw RecordingError.unavailable
             }
             let receipt = try JSONDecoder().decode(VoiceReceipt.self, from: data)

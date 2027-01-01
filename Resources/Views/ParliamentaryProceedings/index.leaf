@@ -2,7 +2,7 @@
   #export("head"):
     <link rel="stylesheet" href="/assets/parliament/chamber.css?v=4">
     #if(refresh || replay.audio.pending):
-      <script defer src="/assets/parliament/minutes.js?v=5"></script>
+      <script defer src="/assets/parliament/minutes.js?v=6"></script>
     #endif
   #endexport
   #export("content"):

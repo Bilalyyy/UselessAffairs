@@ -217,3 +217,16 @@ test("adjourned minutes replace the provisional cost once narration has been del
   assert.equal(page.house.list.children.length, 5);
   assert.equal(page.timer, undefined);
 });
+
+test("a repair notice replaces the pending message and stops the wait", async () => {
+  const page = openGallery();
+  const lines = ["Motion", "Opposition", "Reply", "Rebuttal", "Speaker"];
+  const waiting = minutes(lines, "15");
+  waiting.audio = { isAudio: true, textContent: "Awaiting recording" };
+  await page.tick(waiting);
+  const archive = minutes(lines);
+  archive.audio = { isAudio: true, textContent: "Subtitles only" };
+  await page.tick(archive);
+  assert.equal(page.house.audio.textContent, "Subtitles only");
+  assert.equal(page.timer, undefined);
+});
