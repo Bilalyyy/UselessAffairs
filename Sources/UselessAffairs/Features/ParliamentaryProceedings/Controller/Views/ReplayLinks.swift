@@ -16,7 +16,7 @@ struct ReplayLinks: Sendable {
         guard let reader, !days.isEmpty else { return [:] }
         do {
             let available = try await reader.replayableDays(among: Set(days), at: time)
-            return Dictionary(uniqueKeysWithValues: available.map { ($0, PublicRecordPath.parliamentaryReplay($0)) })
+            return Dictionary(uniqueKeysWithValues: available.map { ($0, PublicRecordPath.parliamentaryGallery($0)) })
         } catch {
             logger.warning("Parliamentary archive unavailable for sittings \(days)")
             return [:]

@@ -60,15 +60,20 @@ struct ParliamentViewController: RouteCollection, Sendable {
             model.replay?.audio = RecordingUpdate(number: day, status: status)
         }
         if page == .gallery {
-            guard var replay = model.replay else { throw Abort(.notFound) }
+            if model.replay == nil {
+                // A card can still link here after the Clerk has cancelled a sitting.
+                // Show the closure notice, but never advertise a missing archive.
+                if case .unavailable = gallery { throw Abort(.notFound) }
+                return try await request.renderPage("ParliamentaryProceedings/gallery", model, allowing: .localRequests)
+            }
             // The recording and its charge commit together. Read the ledger second.
-            replay.cost = await cost(of: day, logger: request.logger)
+            model.cost = await cost(of: day, logger: request.logger)
             let source: Request.PageCapability = switch status {
             case .pending(let origin): .recording(origin: origin)
             case .ready(let track): .recording(origin: track.origin)
             case nil: .localRequests
             }
-            return try await request.renderPage("ParliamentaryProceedings/gallery", replay, allowing: .media, source)
+            return try await request.renderPage("ParliamentaryProceedings/gallery", model, allowing: .media, source)
         }
         if case .broadcasting(let debate) = gallery, time >= debate.clock.adjournedAt {
             model.cost = await cost(of: day, logger: request.logger)
@@ -118,14 +123,11 @@ struct ParliamentViewModel: Encodable, Sendable {
         let text: String
     }
 
-    // This is the entire public player contract. Never encode a dossier or the private clerk record.
+    // Only a released replay carries the cast and the five speeches.
     struct Replay: Encodable, Sendable {
-        let number: Int
-        let question: String
         let cast: ParliamentaryCast
         let lines: [String]
         var audio: RecordingUpdate?
-        var cost: String?
     }
 
     var cost: String?
@@ -168,8 +170,7 @@ struct ParliamentViewModel: Encodable, Sendable {
             )
         }
         if hasPlayer, clock.canReplay(at: time) {
-            replay = Replay(number: day, question: question, cast: broadcast.debate.cast,
-                            lines: interventions.map(\.text))
+            replay = Replay(cast: broadcast.debate.cast, lines: interventions.map(\.text))
         }
         let next = clock.releases.dropFirst(released.count).first ?? clock.adjournedAt
         refresh = time < next ? Int(ceil(next - time)) : nil

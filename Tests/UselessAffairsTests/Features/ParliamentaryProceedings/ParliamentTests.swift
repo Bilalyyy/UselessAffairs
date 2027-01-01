@@ -140,6 +140,7 @@ struct ParliamentTests {
             #expect(!waiting.body.string.contains("recording") && !waiting.body.string.contains("PRIVATE"))
             let screen = try await client.sendRequest(.GET, "/public" + path + "/gallery")
             #expect(screen.body.string.contains("data-audio-pending"))
+            #expect(!screen.body.string.contains("data-gallery-wait") && screen.body.string.contains("player.js"))
             #expect(screen.body.string.contains(#"id="enter" hidden"#))
             #expect(screen.body.string.contains(#"id="voice-wait" hidden"#))
             #expect(screen.body.string.contains("Read the written record"))
@@ -453,6 +454,10 @@ struct ParliamentTests {
             #expect(card.contains(GalleryClosure.funds.notice) && !card.contains("href=\"/parliament/"))
             let minutes = try await client.sendRequest(.GET, "/test/parliament/\(slot.id)/minutes").body.string
             #expect(minutes.contains(GalleryClosure.funds.notice) && !minutes.contains("data-refresh"))
+            let gallery = try await client.sendRequest(.GET, "/test/parliament/\(slot.id)/gallery")
+            #expect(gallery.status == .ok && gallery.body.string.contains(GalleryClosure.funds.notice))
+            #expect(!gallery.body.string.contains("<script") && !gallery.body.string.contains("sound-wave"))
+            #expect(!gallery.body.string.contains("data-refresh") && !gallery.body.string.contains("id=\"enter\""))
             #expect(try await ParliamentaryRecord.query(on: app.db).count() == 0)
             #expect(try await TreasuryEntryRecord.query(on: app.db).count() == 1)
         }
@@ -613,6 +618,14 @@ struct ParliamentTests {
         }
     }
 
+    @Test func admissionFallsBackToTheRecordWithoutThePlayer() {
+        for access in [GalleryAccess.open, .live, .adjourned] {
+            let card = CaseGalleryViewModel(access, day: day, hasPlayer: false)
+            #expect(card.path == PublicRecordPath.parliament(day))
+            #expect(card.label.contains("written record") || card.label == "Read the minutes")
+        }
+    }
+
     @Test func galleryDoorsOpenBeforeExaminationWithoutStartingTheDebate() async throws {
         try await withApp(configure: prepareWithBriefs) { app in
             let clerk = FluentParliament(database: app.db)
@@ -647,10 +660,13 @@ struct ParliamentTests {
             }
             for name in ["doors", "examination"] {
                 let button = try await client.sendRequest(.GET, "/\(name)" + report + "/progress").body.string
-                #expect(button.contains("Enter the public gallery") && button.contains("href=\"\(record)\""))
+                #expect(button.contains("Enter the public gallery") && button.contains("href=\"\(record)/gallery\""))
                 #expect(!button.contains("Public gallery opens") && !button.contains("<strong>Live</strong>"))
                 let waiting = try await client.sendRequest(.GET, "/\(name)" + record).body.string
                 #expect(waiting.contains("Awaiting the House"))
+                let lobby = try await client.sendRequest(.GET, "/\(name)" + record + "/gallery")
+                #expect(lobby.status == .ok && lobby.body.string.contains("data-gallery-wait"))
+                #expect(lobby.body.string.contains("The House is convening."))
             }
             #expect(try await TreasuryEntryRecord.query(on: app.db).count() == 1)
             let worker = ConveneParliament(clerk: clerk, writer: Writer(lines: lines), now: { hour + 600 })
@@ -662,7 +678,7 @@ struct ParliamentTests {
             #expect(try await clerk.galleryAccess(for: day, at: end) == .adjourned)
             let live = try await client.sendRequest(.GET, "/live" + report + "/progress").body.string
             #expect(live.contains("<strong>Live</strong>") && live.contains("Attend the sitting"))
-            #expect(live.contains("href=\"\(record)\"") && !live.contains("Watch the replay"))
+            #expect(live.contains("href=\"\(record)/gallery\"") && !live.contains("Watch the replay"))
             let replay = try await client.sendRequest(.GET, "/replay" + report + "/progress").body.string
             #expect(replay.contains("Watch the replay") && replay.contains("href=\"\(record)/gallery\""))
             #expect(!replay.contains("<strong>Live</strong>"))
@@ -718,7 +734,9 @@ struct ParliamentTests {
                 let body = try await client.sendRequest(.GET, "/parliament/\(day)" + suffix).body.string
                 #expect(body.contains("Awaiting the House") && !body.contains(lines[0]))
             }
-            #expect(try await client.sendRequest(.GET, "/parliament/\(day)/gallery").status == .notFound)
+            let lobby = try await client.sendRequest(.GET, "/parliament/\(day)/gallery")
+            #expect(lobby.status == .ok && lobby.body.string.contains("data-gallery-wait"))
+            #expect(!lobby.body.string.contains(lines[0]) && !lobby.body.string.contains("player.js"))
         }
     }
 
@@ -736,7 +754,11 @@ struct ParliamentTests {
                 #expect(html.contains("Awaiting the House") && html.contains("data-refresh=\"15\""))
                 #expect(!html.contains("house-live") && !html.contains(lines[0]))
             }
-            #expect(try await client.sendRequest(.GET, path + "/gallery").status == .notFound)
+            let waiting = try await client.sendRequest(.GET, path + "/gallery")
+            #expect(waiting.status == .ok && waiting.body.string.contains("data-gallery-wait"))
+            #expect(waiting.body.string.contains("data-refresh=\"15\""))
+            #expect(waiting.body.string.contains("Read the written record"))
+            #expect(!waiting.body.string.contains("player.js") && !waiting.body.string.contains("data-motion"))
             #expect(try await client.sendRequest(.GET, "/parliament/\(day + 1)").status == .notFound)
             #expect(try await client.sendRequest(.POST, path).status == .notFound)
             #expect(try await TreasuryEntryRecord.query(on: app.db).count() == 1)
@@ -756,7 +778,17 @@ struct ParliamentTests {
                 #expect(!body.contains(positions.thesis) && !body.contains(positions.antithesis))
                 #expect(!body.contains("PRIVATE") && !body.contains("Awaiting the House"))
             }
-            #expect(try await client.sendRequest(.GET, path + "/gallery").status == .notFound)
+            let live = try await client.sendRequest(.GET, path + "/gallery")
+            let lobby = live.body.string
+            #expect(live.status == .ok && lobby.contains("The House is in session."))
+            #expect(lobby.contains("data-refresh=\"6\"") && lobby.contains("minutes.js"))
+            #expect(lobby.contains(#"data-gallery-wait="2""#))
+            #expect(lobby.contains("sound-wave") && !lobby.contains("player.js"))
+            #expect(!lobby.contains("data-audio-pending") && !lobby.contains("data-recording"))
+            #expect(!lobby.contains("PRIVATE") && !lobby.contains(positions.thesis))
+            #expect(!lines.contains { lobby.contains($0) })
+            #expect(live.headers.first(name: .cacheControl) == "no-store")
+            #expect(live.headers.first(name: "X-Robots-Tag") == "noindex")
             #expect(try await ResearchBudgetRecord.query(on: app.db).first()?.ledger.modelCallsToday == 6)
         }
     }

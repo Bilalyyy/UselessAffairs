@@ -43,14 +43,21 @@ function minutes(lines = [], refresh, day = "42") {
   return record;
 }
 
-function openGallery() {
+function openGallery(admission = false) {
   const house = minutes([], "15");
+  if (admission) {
+    house.dataset.galleryWait = "0";
+    house.waiting = { hidden: false, note: {} };
+    house.querySelector = selector => ({
+      "#voice-status": house.status, "#voice-wait": house.waiting, "#voice-wait p": house.waiting.note,
+    })[selector];
+  }
   const events = {};
   const addEventListener = (name, callback) => { events[name] = callback; };
   const document = { hidden: false, querySelector: () => house, addEventListener };
-  const page = { house, document, events };
+  const page = { house, document, events, reloads: 0 };
   script.runInNewContext({
-    document, window: { addEventListener }, AbortController,
+    document, window: { addEventListener, location: { reload() { page.reloads++; } } }, AbortController,
     setTimeout(callback, wait) {
       page.timer = { callback, wait };
       return page.timer;
@@ -61,7 +68,8 @@ function openGallery() {
     },
     async fetch(path, options) {
       page.request = [path, options.credentials, options.cache, options.mode, options.redirect];
-      return { status: page.reply ? 200 : 503, text: async () => page.reply };
+      const status = typeof page.reply === "number" ? page.reply : page.reply ? 200 : 503;
+      return { status, text: async () => page.reply };
     },
   });
   page.tick = reply => {
@@ -72,6 +80,53 @@ function openGallery() {
   };
   return page;
 }
+
+test("3D admission waits for the matching public release and opens the player once", async () => {
+  const page = openGallery(true);
+  const fragment = (count, day = "42", target = day) => {
+    const next = minutes(Array(count).fill("Speech"), "6", day);
+    next.replay = { getAttribute: () => "/parliament/" + target + "/gallery" };
+    return next;
+  };
+  await page.tick(fragment(1));
+  assert.match(page.house.waiting.note.textContent, /taken the floor/);
+  await page.tick(fragment(4));
+  assert.match(page.house.waiting.note.textContent, /last word/);
+  await page.tick(fragment(2));
+  assert.match(page.house.waiting.note.textContent, /last word/);
+  assert.equal(page.timer.wait, 6000);
+  assert.match(page.house.status.textContent, /in session/);
+  assert.equal(page.house.list.children.length, 0);
+  await page.tick(fragment(5, "43"));
+  await page.tick(fragment(5, "42", "43"));
+  assert.equal(page.reloads, 0);
+  await page.tick(fragment(5));
+  assert.equal(page.reloads, 1);
+  page.events.online();
+  assert.equal(page.timer, undefined);
+});
+
+test("3D admission stops waiting when the sitting is cancelled", async () => {
+  const page = openGallery(true);
+  await page.tick(null);
+  assert.equal(page.timer.wait, 30000);
+  await page.tick(minutes());
+  assert.equal(page.house.status.textContent, "No sitting");
+  assert.equal(page.house.waiting.hidden, true);
+  assert.equal(page.timer, undefined);
+  assert.equal(page.reloads, 0);
+});
+
+test("a withdrawn sitting stops admission checks, including after reconnecting", async () => {
+  for (const status of [404, 410]) {
+    const page = openGallery(true);
+    await page.tick(status);
+    page.events.online();
+    assert.equal(page.timer, undefined);
+    assert.equal(page.house.waiting.hidden, true);
+    assert.match(page.house.status.textContent, /no longer available/);
+  }
+});
 
 test("the gallery appends only new speeches from its sitting and stops after adjournment", async () => {
   const page = openGallery();

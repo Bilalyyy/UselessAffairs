@@ -13,7 +13,7 @@ enum PublicRecordPath {
         "/parliament/\(day)"
     }
 
-    static func parliamentaryReplay(_ day: Int) -> String {
+    static func parliamentaryGallery(_ day: Int) -> String {
         "\(parliament(day))/gallery"
     }
 }
