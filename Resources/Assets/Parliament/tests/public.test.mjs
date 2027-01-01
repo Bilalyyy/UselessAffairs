@@ -92,3 +92,55 @@ test('the closing statement follows playback through adjournment, seeking and re
     else globalThis.document = saved;
   }
 });
+
+test('music shares the broadcast controls and only Replay requests a new score', t => {
+  const player = new DebatePlayer(readSitting(record()));
+  const mute = { hidden: true };
+  const seek = { style: { setProperty() {} }, setAttribute() {} };
+  const panel = {
+    querySelector(selector) {
+      return { '#mute-voices': mute, '#toggle': { focus() {} }, input: seek }[selector] ?? {};
+    },
+  };
+  const saved = globalThis.document;
+  globalThis.document = { querySelector: () => panel };
+  t.after(() => {
+    if (saved === undefined) delete globalThis.document;
+    else globalThis.document = saved;
+  });
+  const music = {
+    unavailable: false, select: t.mock.fn(), stop: t.mock.fn(),
+    sync: t.mock.fn((clock, suspended, narrated) => [clock.ended, suspended, narrated]),
+  };
+  const voice = {
+    unavailable: false, sync() {}, stop() {}, jaw() {},
+    get time() {
+      this.unavailable = true;
+      return undefined;
+    },
+  };
+  const show = broadcast(player, {}, { present() {} }, () => show.syncAudio(false), voice, music);
+  show.open(true);
+  show.syncAudio(false);
+  show.draw(true);
+  assert.deepEqual(music.sync.mock.calls.at(-1).result, [false, false, true]);
+  assert.ok(voice.muted && music.muted);
+  mute.onclick();
+  assert.equal(voice.muted, false);
+  assert.equal(music.muted, false);
+  show.advance(0.1, true);
+  assert.deepEqual(music.sync.mock.calls.at(-1).result, [false, false, false]);
+  show.advance(0.1, true);
+  assert.equal(music.sync.mock.callCount(), 2);
+  assert.equal(mute.hidden, false);
+  show.togglePlayback();
+  show.togglePlayback();
+  show.advance(player.duration, true);
+  assert.deepEqual(music.sync.mock.calls.at(-1).result, [true, false, false]);
+  assert.equal(music.select.mock.callCount(), 0);
+  show.togglePlayback();
+  assert.equal(music.select.mock.callCount(), 1);
+  assert.deepEqual(music.sync.mock.calls.at(-1).result, [false, false, false]);
+  show.close();
+  assert.equal(music.stop.mock.callCount(), 1);
+});

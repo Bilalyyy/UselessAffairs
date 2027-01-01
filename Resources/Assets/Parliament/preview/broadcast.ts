@@ -25,6 +25,13 @@ export function broadcast(
     sync(time: number, running: boolean): void;
     stop(): void;
   },
+  music?: {
+    readonly unavailable: boolean;
+    muted: boolean;
+    select(): Promise<void>;
+    sync(player: DebatePlayer, suspended: boolean, narrated: boolean): void;
+    stop(): void;
+  },
 ) {
   const panel = document.querySelector<HTMLElement>('#broadcast')!;
   const heading = panel.querySelector<HTMLElement>('#floor')!;
@@ -35,8 +42,8 @@ export function broadcast(
   const toggle = panel.querySelector<HTMLButtonElement>('#toggle')!;
   const mute = panel.querySelector<HTMLButtonElement>('#mute-voices')!;
   function setMute(value: boolean) {
-    if (!voice) return;
-    voice.muted = value;
+    if (voice) voice.muted = value;
+    if (music) music.muted = value;
     mute.textContent = value ? 'Unmute' : 'Mute';
     mute.onclick = () => setMute(!value);
   }
@@ -53,10 +60,9 @@ export function broadcast(
 
   function draw(reduced: boolean) {
     const moment = player.moment;
-    if (voice) {
-      moment.jaw = voice.jaw(player.time);
-      mute.hidden = voice.unavailable;
-    }
+    if (voice) moment.jaw = voice.jaw(player.time);
+    const silent = (!voice || voice.unavailable) && (!music || music.unavailable);
+    if (mute.hidden !== silent) mute.hidden = silent;
     const floor = moment.floor;
     const subject = reduced ? floor : (moment.reaction?.seat ?? floor);
     const shot = portraits.get(subject)!;
@@ -93,6 +99,7 @@ export function broadcast(
   }
 
   function togglePlayback() {
+    if (player.ended) void music?.select();
     player.toggle();
     refresh();
   }
@@ -118,9 +125,11 @@ export function broadcast(
     },
     syncAudio(suspended: boolean) {
       voice?.sync(player.time, !suspended && !player.paused && !panel.hidden);
+      music?.sync(player, suspended || panel.hidden, !!voice && !voice.unavailable);
     },
     close() {
       voice?.stop();
+      music?.stop();
       stopActors();
       panel.hidden = true;
     },
@@ -128,10 +137,16 @@ export function broadcast(
     togglePlayback,
     draw,
     advance(seconds: number, reduced: boolean) {
+      const narrated = voice && !voice.unavailable;
       const position = voice?.time;
       if (position !== undefined && !player.paused) player.seek(position);
       else player.advance(seconds);
       if (player.ended) voice?.stop();
+      // Reading the narration clock can detect a stalled device. Restore
+      // the captioned mix once, at the point the local clock takes over.
+      if (player.ended || (narrated && voice.unavailable)) {
+        music?.sync(player, panel.hidden, false);
+      }
       draw(reduced);
     },
   };

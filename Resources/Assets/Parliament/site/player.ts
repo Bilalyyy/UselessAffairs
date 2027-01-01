@@ -1,5 +1,6 @@
 import { DebatePlayer } from '../debate/player';
-import { prepareVoices, type Voices } from './voices';
+import { prepareVoices } from './voices';
+import { prepareMusic } from './music';
 import { CameraDirector } from '../direction/camera';
 import { shots } from '../direction/views';
 import { broadcast } from '../preview/broadcast';
@@ -50,13 +51,13 @@ async function prepare() {
   if (closing) main.querySelector('#broadcast .minutes')!.append(closing);
   const camera = new CameraDirector(shots[0], render);
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-  let voice: Voices | undefined;
+  let music: ReturnType<typeof prepareMusic>;
   let show: ReturnType<typeof broadcast> | undefined;
   const opening = openingAddress(minister, camera, reduced, () => {
     opening.close();
-    voice = recording?.take();
+    const voice = recording?.take();
     const player = voice ? new DebatePlayer(sitting, voice.lengths) : stage.player;
-    show = broadcast(player, cast, camera, refresh, voice);
+    show = broadcast(player, cast, camera, refresh, voice, music);
     show.open(opening.muted);
     fit(camera);
     refresh();
@@ -128,11 +129,12 @@ async function prepare() {
   resize();
   enter.onclick = () => {
     recording?.unlock();
+    music = prepareMusic();
     admission.hidden = true;
     opening.open();
   };
   enter.textContent = recording ? 'Begin proceedings' : 'Begin captioned proceedings';
-  window.addEventListener('pagehide', () => voice?.stop());
+  window.addEventListener('pagehide', () => show?.syncAudio(true));
   updateAdmission();
 }
 

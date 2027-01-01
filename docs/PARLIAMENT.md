@@ -71,6 +71,18 @@ A valid receipt and its civic charge commit together. Treasury records one M$ pe
 
 The browser loads the MP3 alongside the models and checks it against the SHA-256 digest in the object key before decoding. If decoding has not finished by the end of the opening, that performance keeps the caption clock throughout. Each voiced replay uses a single mono MP3 with five measured 24 kHz frame counts including pauses. The Web Audio clock drives speech changes, camera reactions and timed captions. Jaw motion follows local signal energy. Subtitle pages are estimates within each intervention. Seeking or resuming starts a new source at the matching offset. Mute carries over from the opening. If a recording is unavailable, the visitor can still watch the captioned performance. A blocked or interrupted audio context releases the clock to the silent player.
 
+### Music in the public gallery
+
+At admission and on each **Replay**, the browser draws one of three original scores with equal probability. It loads only the chosen loop and finale from `Public/assets/parliament/music/`. Consecutive draws of the same score reuse the decoded pair. The choice stays local to that viewing and creates no ledger entry. The three scores were generated with OpenAI Sound and edited offline.
+
+| File prefix | Score |
+| --- | --- |
+| Royal | The Royal Commission |
+| Formalities | The Department of Excessive Formalities |
+| Importance | An Affair of National Importance |
+
+The address keeps its own soundtrack. The loop begins with the chamber shot, drops in level for recorded speeches and fades before adjournment. The matching finale plays once over the closing statement. Mute controls both music and speech. Pause, seeking and tab suspension retain the selection. If either music file fails, the debate continues with the available narration and captions.
+
 ## Verification
 
 Run `sh Tests/Scripts/daily-cycle.sh` to check both the recording supervisor and the launcher. The supervisor tests use only the Python 3 standard library. Run `swift test --filter Parliament` from the package directory. The tests use an in-memory database, simulated model replies and a mock Tigris transport. Run `npm test` under `Resources/Assets/Parliament` for audio timing, seeking and fallback tests. Run `node --test Tests/Frontend/parliament.test.mjs Tests/Frontend/progress.test.mjs` to check admission, live updates, reconnection and adjournment.
