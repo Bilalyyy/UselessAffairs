@@ -17,7 +17,7 @@ struct BriefingTests {
     }
 
     @Test(arguments: [false, true])
-    func homepageLinksToTheBriefingWithoutEmbeddingTheFilm(sessions: Bool) async throws {
+    func homepageAndBriefingLinkToEachOther(sessions: Bool) async throws {
         try await withApp(configure: { app in
             let policy = try ConsultationPolicy(schedule: sessions ? .sessions : .duration)
             try await configure(app, policy: policy)
@@ -36,6 +36,10 @@ struct BriefingTests {
             #expect(page.headers.first(name: "Set-Cookie") == nil)
             let html = page.body.string
             #expect(html.contains("<h1>Official ministerial briefing</h1>"))
+            let caption = sessions ? "See the Ministry at work" : "Meet the Ministry"
+            #expect(html.contains(#"class="briefing-tour" href="/""#))
+            #expect(html.contains("Start the tour"))
+            #expect(html.contains(#"class="tour-caption">\#(caption)</span>"#))
             #expect(html.contains("Read the transcript"))
             #expect(html.contains(#"href="https://ministry-of-useless-affairs-canya.sprites.app/decrees/142""#))
             #expect(html.contains(#"href="/consultations""#))
