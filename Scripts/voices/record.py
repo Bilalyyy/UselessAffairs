@@ -5,14 +5,19 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import resource
 import subprocess
 import sys
 import time
 
 RATE = 24_000
+MAX_SPEECH_FRAMES = 59 * RATE
+MAX_TRACK_FRAMES = 210 * RATE
 TIMEOUT = 165
 LINUX = sys.platform.startswith("linux")
+PROBE_TIMEOUT = 0.4
+MIB_IN_KIB = 1024
 
 
 def counters(path):
@@ -20,18 +25,42 @@ def counters(path):
             if len(fields := line.split()) > 1 and fields[1].isdigit()}
 
 
-def memory_safe(available_kib, rss_kib, swapped_kib):
-    return available_kib >= 160 * 1024 and rss_kib <= 1500 * 1024 and swapped_kib <= 16 * 1024
+class MemoryGuard:
+    """Track VM-wide swap activity across one-second samples for one recording."""
+
+    def __init__(self, swap_out_kib):
+        self.initial = self.previous = swap_out_kib
+        self.heavy = False
+
+    def check(self, available_kib, rss_kib, swap_out_kib):
+        """Raise on unsafe readings, otherwise return whether to probe the site now."""
+        if available_kib < 160 * MIB_IN_KIB or rss_kib > 1500 * MIB_IN_KIB:
+            raise MemoryError("memory headroom exhausted")
+        # A single reclaim burst can include unrelated pages. Probe immediately
+        # on any activity, but stop on large, sustained or repeated bursts.
+        delta = swap_out_kib - self.previous
+        heavy = delta >= 8 * MIB_IN_KIB
+        if (delta < 0 or delta >= 48 * MIB_IN_KIB or (heavy and self.heavy)
+                or swap_out_kib - self.initial >= 96 * MIB_IN_KIB):
+            raise MemoryError("swap pressure")
+        self.previous = swap_out_kib
+        self.heavy = heavy
+        return delta > 0 or available_kib < 256 * MIB_IN_KIB
+
+
+def swap_out_kib():
+    return counters("/proc/vmstat")["pswpout"] * os.sysconf("SC_PAGE_SIZE") // 1024
 
 
 def responsive():
     # The scheduled Linux worker shares the machine with the public site.
-    connection = http.client.HTTPConnection("127.0.0.1", 8080, timeout=0.4)
+    start = time.monotonic()
+    connection = http.client.HTTPConnection("127.0.0.1", 8080, timeout=PROBE_TIMEOUT)
     try:
         connection.request("GET", "/", headers={"Connection": "close"})
         response = connection.getresponse()
         response.read()
-        return response.status == 200
+        return response.status == 200 and time.monotonic() - start <= PROBE_TIMEOUT
     except (OSError, http.client.HTTPException):
         return False
     finally:
@@ -39,18 +68,28 @@ def responsive():
 
 
 def supervise(output):
-    lock = open("record.lock", "a")
-    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    with open("record.lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        run_worker(output, lock.fileno())
+
+
+def run_worker(output, lock_fd):
     command = [sys.executable, "-I", "-B", __file__, "--child", str(output)]
+    environment = os.environ.copy()
     parent = os.getppid()
     deadline = time.monotonic() + TIMEOUT
     if LINUX:
         command = ["ionice", "-c", "3", *command]
-        initial = counters("/proc/vmstat")["pswpout"]
+        # Keep large, short-lived inference buffers out of the glibc heap so
+        # freeing a passage can return its pages before the next allocation.
+        environment["MALLOC_MMAP_THRESHOLD_"] = str(128 * 1024)
+        baseline = swap_out_kib()
+        memory = MemoryGuard(baseline)
+        memory.check(counters("/proc/meminfo")["MemAvailable"], 0, baseline)
         if not responsive():
             raise RuntimeError("site unavailable")
     # The child inherits the lock even if the supervising process is terminated.
-    with subprocess.Popen(command, pass_fds=(lock.fileno(),)) as child:
+    with subprocess.Popen(command, env=environment, pass_fds=(lock_fd,)) as child:
         try:
             tick = 0
             while child.poll() is None:
@@ -61,10 +100,8 @@ def supervise(output):
                         rss = counters(f"/proc/{child.pid}/status").get("VmRSS", 0)
                     except FileNotFoundError:
                         break
-                    swapped = (counters("/proc/vmstat")["pswpout"] - initial) * os.sysconf("SC_PAGE_SIZE") // 1024
-                    if not memory_safe(counters("/proc/meminfo")["MemAvailable"], rss, swapped):
-                        raise MemoryError()
-                    if tick % 4 == 3 and not responsive():
+                    probe_now = memory.check(counters("/proc/meminfo")["MemAvailable"], rss, swap_out_kib())
+                    if (probe_now or tick % 2 == 1) and not responsive():
                         raise RuntimeError("site unavailable")
                 tick += 1
                 try:
@@ -76,7 +113,6 @@ def supervise(output):
         finally:
             if child.poll() is None:
                 child.kill()
-            lock.close()
 
 
 def voice_language(voice, available):
@@ -88,6 +124,62 @@ def voice_language(voice, available):
     if voice.startswith(("bm_", "bf_")):
         return "en-gb"
     raise ValueError("unsupported voice")
+
+
+def speech_chunks(text, limit=110):
+    # Bound each inference without changing the five turns on the playback clock.
+    # Prefer sentence endings, then clauses. Never split a word for the target.
+    def rank(i):
+        # Prefer a substantial passage to a very short opening phrase.
+        ending = text[:i].rstrip("\"'”’)]")
+        sentence = ending.endswith((".", "?", "!"))
+        clause = ending.endswith((",", ":", ";", "—"))
+        return (i >= limit // 3, sentence, clause, i)
+
+    text = text.strip()
+    while len(text) > limit:
+        breaks = (m.start() for m in re.finditer(r"\s+", text[:limit + 1]))
+        cut = max(breaks, key=rank, default=None)
+        if cut is None:
+            boundary = re.search(r"\s+", text)
+            if not boundary:
+                break
+            cut = boundary.start()
+        yield text[:cut]
+        text = text[cut:].lstrip()
+    if text:
+        yield text
+
+
+def render_speech(engine, speech, language, frame_limit):
+    import numpy as np
+
+    parts = []
+    for chunk in speech_chunks(speech["text"]):
+        if frame_limit <= 0:
+            raise ValueError("invalid speech duration")
+        samples, rate = engine.create(chunk, voice=speech["voice"], speed=speech["speed"], lang=language)
+        samples = samples.ravel()
+        if rate != RATE or not 0 < len(samples) <= MAX_SPEECH_FRAMES or not np.isfinite(samples).all():
+            raise ValueError("invalid samples")
+        active = np.flatnonzero(np.abs(samples) > 0.0025)
+        if not len(active):
+            raise ValueError("silent passage")
+        # Keep natural pauses and stop before synthesising another passage if the turn no longer fits.
+        part = samples[max(0, active[0] - RATE // 16):active[-1] + RATE // 7]
+        frame_limit -= len(part)
+        if frame_limit < 0:
+            raise ValueError("invalid speech duration")
+        parts.append(part)
+    if not parts:
+        raise ValueError("empty speech")
+    # Normalise once per intervention so the volume stays consistent across passages.
+    audio = np.concatenate(parts)
+    peak = np.max(np.abs(audio))
+    if peak < 0.025:
+        raise ValueError("silent speech")
+    audio *= min(0.88 / peak, 0.09 / np.sqrt(np.mean(audio ** 2)))
+    return audio
 
 
 def render(output):
@@ -119,21 +211,10 @@ def render(output):
     with sf.SoundFile(output, mode="x", samplerate=RATE, channels=1, format="MP3",
                       compression_level=0.6, bitrate_mode="CONSTANT") as track:
         for i, speech in enumerate(speeches):
-            audio, rate = engine.create(speech["text"], voice=speech["voice"],
-                                        speed=speech["speed"], lang=languages[i])
-            audio = audio.flatten()
-            if rate != RATE or not 0 < len(audio) <= 59 * RATE or not np.isfinite(audio).all():
-                raise ValueError("invalid samples")
-            peak = np.max(np.abs(audio))
-            if peak < 0.025:
-                raise ValueError("silent speech")
-            active = np.flatnonzero(np.abs(audio) > 0.0025)
-            audio = audio[max(0, active[0] - RATE // 16):active[-1] + RATE // 7]
-            audio *= min(0.88 / peak, 0.09 / np.sqrt(np.mean(audio ** 2)))
             pause = int(RATE * (0.7 if i == 3 else 0.45))
+            remaining = MAX_TRACK_FRAMES - sum(frames) - pause
+            audio = render_speech(engine, speech, languages[i], min(MAX_SPEECH_FRAMES, remaining))
             frames.append(len(audio) + pause)
-            if sum(frames) > 210 * RATE:
-                raise ValueError("recording too long")
             track.write(audio)
             track.write(np.zeros(pause, dtype=np.float32))
     usage = resource.getrusage(resource.RUSAGE_SELF)
