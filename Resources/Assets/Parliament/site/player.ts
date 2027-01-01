@@ -50,8 +50,9 @@ async function prepare() {
   main.prepend(canvas);
   // Only the static, bundled controls go through the HTML parser.
   main.insertAdjacentHTML('beforeend', playback);
+  // The public gallery has its own persistent exit, including during admission.
+  main.querySelector('#leave')?.remove();
   const closing = main.querySelector<HTMLElement>('#adjournment')!;
-  const decision = closing.querySelector<HTMLAnchorElement>('.house-decision')!;
   main.querySelector('#broadcast .minutes')!.append(closing);
   const camera = new CameraDirector(shots[0], render);
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
@@ -86,11 +87,7 @@ async function prepare() {
     void music?.select();
     begin(muted);
   }
-  const leave = document.querySelector<HTMLButtonElement>('#leave')!;
   const panels = main.querySelectorAll<HTMLElement>('#opening, #broadcast');
-  leave.title = 'Close gallery and follow the case (Esc)';
-  leave.setAttribute('aria-label', leave.title);
-  leave.onclick = () => decision.click();
 
   let timer: number | undefined;
   let last = 0;
@@ -122,7 +119,6 @@ async function prepare() {
     refresh();
   });
   window.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') leave.click();
     if (event.code !== 'Space' || event.target instanceof HTMLButtonElement || !admission.hidden) return;
     event.preventDefault();
     if (event.repeat) return;

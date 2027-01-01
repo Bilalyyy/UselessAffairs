@@ -6,6 +6,27 @@ import { Script } from "node:vm";
 const source = new URL("../../Public/assets/parliament/minutes.js", import.meta.url);
 const script = new Script(readFileSync(source, "utf8"), { filename: source.pathname });
 
+test("Escape activates the visible gallery exit once, independently of the 3D player", () => {
+  const url = new URL("gallery-exit.js", source);
+  const exit = {
+    clicks: 0,
+    click() { this.clicks++; },
+    setAttribute(name, value) { this[name] = value; },
+  };
+  const events = {};
+  new Script(readFileSync(url, "utf8"), { filename: url.pathname }).runInNewContext({
+    document: { getElementById: id => id === "gallery-exit" ? exit : null },
+    window: { addEventListener(name, handler) { events[name] = handler; } },
+  });
+  assert.equal(exit["aria-keyshortcuts"], "Escape");
+  events.keydown({ key: " " });
+  events.keydown({ key: "Escape", defaultPrevented: true });
+  assert.equal(exit.clicks, 0);
+  events.keydown({ key: "Escape" });
+  events.keydown({ key: "Escape", repeat: true });
+  assert.equal(exit.clicks, 1);
+});
+
 function minutes(lines = [], refresh, day = "42") {
   const record = {
     dataset: { house: day, refresh },

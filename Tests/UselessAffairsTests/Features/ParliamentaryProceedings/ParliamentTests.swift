@@ -671,6 +671,8 @@ struct ParliamentTests {
                 let lobby = try await client.sendRequest(.GET, "/\(name)" + record + "/gallery")
                 #expect(lobby.status == .ok && lobby.body.string.contains("data-gallery-wait"))
                 #expect(lobby.body.string.contains("The House is convening."))
+                #expect(lobby.body.string.contains("id=\"gallery-exit\" href=\"\(record)/decision\""))
+                #expect(lobby.body.string.contains("Exit gallery") && lobby.body.string.contains("gallery-exit.js"))
             }
             #expect(try await TreasuryEntryRecord.query(on: app.db).count() == 1)
             let worker = ConveneParliament(clerk: clerk, writer: Writer(lines: lines), now: { hour + 600 })
@@ -906,7 +908,8 @@ struct ParliamentTests {
             let html = response.body.string
             #expect(response.status == .ok)
             #expect(html.contains(question) && html.contains("No parliamentary exchange"))
-            #expect(html.contains("href=\"\(path)/decision\"") && html.contains("Follow the case"))
+            #expect(html.contains("id=\"gallery-exit\" href=\"\(path)/decision\""))
+            #expect(html.contains("href=\"\(path)/decision\">Follow the case"))
             #expect(!html.contains("<script") && !html.contains("data-refresh") && !html.contains("id=\"enter\""))
             #expect(!html.contains("Read the written record") && !html.contains("PRIVATE"))
             #expect(try await client.sendRequest(.GET, "/parliament/\(day - 4)/gallery").status == .notFound)
@@ -932,7 +935,9 @@ struct ParliamentTests {
             try await publish(day + 4, on: app.db)
             for url in [path, path + "/gallery"] {
                 let html = try await client.sendRequest(.GET, url).body.string
-                #expect(html.contains("href=\"\(decision)\"") && html.contains("Check for the decree"))
+                #expect(html.contains("class=\"house-decision\" href=\"\(decision)\">Check for the decree"))
+                #expect(html.contains("id=\"gallery-exit\" href=\"\(decision)\"") == url.hasSuffix("/gallery"))
+                #expect(html.contains("gallery-exit.js") == url.hasSuffix("/gallery"))
                 #expect(!html.contains("/decrees/1#ruling"))
             }
             let before = try await client.sendRequest(.GET, decision)
@@ -948,7 +953,8 @@ struct ParliamentTests {
             #expect(try await client.sendRequest(.POST, decision).status == .notFound)
             for url in [path, path + "/gallery"] {
                 let html = try await client.sendRequest(.GET, url).body.string
-                #expect(html.contains("href=\"/decrees/2#ruling\"") && html.contains("Read the decree"))
+                #expect(html.contains(#"class="house-decision" href="/decrees/2#ruling">Read the decree"#))
+                #expect(html.contains(#"id="gallery-exit" href="/decrees/2#ruling""#) == url.hasSuffix("/gallery"))
                 #expect(!html.contains("Check for the decree"))
             }
             let detail = try await client.sendRequest(.GET, "/decrees/2").body.string

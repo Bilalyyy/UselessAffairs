@@ -66,8 +66,9 @@ struct ParliamentViewController: RouteCollection, Sendable {
     private func render(_ request: Request, _ page: Page, day: Int, at time: TimeInterval) async throws -> Response {
         guard let gallery = try await reader.gallery(for: day, at: time) else { throw Abort(.notFound) }
         var model = ParliamentViewModel(gallery, day: day, at: time, hasPlayer: hasPlayer)
-        if page == .record || (page == .gallery && model.replay != nil) {
-            model.decreeLink = await ruling(for: day, logger: request.logger)
+        if page == .record || (page == .gallery && model.replay != nil),
+           let path = await ruling(for: day, logger: request.logger) {
+            model.decision = .init(path: path, label: "Read the decree")
         }
         var status: RecordingStatus?
         if model.replay != nil {
@@ -159,8 +160,13 @@ struct ParliamentViewModel: Encodable, Sendable {
         var audio: RecordingUpdate?
     }
 
+    struct DecisionLink: Encodable, Sendable {
+        let path: String
+        let label: String
+    }
+
     var cost: String?
-    var decreeLink: String?
+    var decision: DecisionLink
     var replay: Replay?
     let navigation = SiteSection.sittings.navigation
     let metadata: PageMetadata
@@ -172,6 +178,9 @@ struct ParliamentViewModel: Encodable, Sendable {
 
     init(_ gallery: ParliamentaryGallery, day: Int, at time: TimeInterval, hasPlayer: Bool = false) {
         self.day = day
+        let recordPath = PublicRecordPath.parliament(day)
+        // All exits check again at click time unless the ruling is already known.
+        decision = .init(path: recordPath + "/decision", label: "Check for the decree")
         switch gallery {
         case .waiting(let subject):
             question = subject
@@ -186,7 +195,7 @@ struct ParliamentViewModel: Encodable, Sendable {
         case .broadcasting(let broadcast):
             question = broadcast.matter.question
         }
-        metadata = PageMetadata("Parliamentary proceedings · \(day)", description: question, path: "/parliament/\(day)")
+        metadata = PageMetadata("Parliamentary proceedings · \(day)", description: question, path: recordPath)
         guard case .broadcasting(let broadcast) = gallery else { return }
         let turns = ParliamentaryTurn.allCases
         let clock = broadcast.clock

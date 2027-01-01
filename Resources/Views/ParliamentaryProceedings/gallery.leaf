@@ -4,15 +4,23 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <title>Public gallery · Sitting No. #(day) — Ministry of Useless Affairs</title>
-  <link rel="stylesheet" href="/assets/parliament/3d/player.css?v=6">
+  <link rel="stylesheet" href="/assets/parliament/3d/player.css?v=7">
+  #if(replay || refresh):
+    <script defer src="/assets/parliament/gallery-exit.js?v=1"></script>
+  #endif
   #if(replay):
-    <script defer src="/assets/parliament/3d/player.js?v=9"></script>
+    <script defer src="/assets/parliament/3d/player.js?v=10"></script>
   #elseif(refresh):
     <script defer src="/assets/parliament/minutes.js?v=6"></script>
   #endif
 </head>
 <body>
   <main>
+    <a id="gallery-exit" href="#(decision.path)">
+      <span aria-hidden="true">×</span>
+      <span>Exit gallery</span>
+      <kbd aria-hidden="true">Esc</kbd>
+    </a>
     <section id="admission" data-sitting="#(day)"
       #if(replay):
         data-motion="#(replay.cast.motion)" data-opposition="#(replay.cast.opposition)" data-speaker="#(replay.cast.speaker)"
@@ -48,7 +56,7 @@
       #if(replay || refresh):
         <a href="/parliament/#(day)">Read the written record</a>
       #else:
-        <a href="/parliament/#(day)/decision">Follow the case <span aria-hidden="true">→</span></a>
+        <a href="#(decision.path)">Follow the case <span aria-hidden="true">→</span></a>
       #endif
     </section>
     #if(replay):

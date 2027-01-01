@@ -6,6 +6,61 @@ canvas:active {
   cursor: default;
   touch-action: auto;
 }
+#gallery-exit {
+  position: fixed;
+  z-index: 4;
+  top: max(12px, env(safe-area-inset-top));
+  right: max(12px, env(safe-area-inset-right));
+  display: inline-flex;
+  align-items: center;
+  gap: .55rem;
+  min-height: 44px;
+  padding: 0 .9rem;
+  border: 1px solid #bc945b;
+  background: #0a1728ef;
+  color: #fff7e6;
+  font: 600 .9rem/1.25 system-ui, sans-serif;
+  text-decoration: none;
+}
+#gallery-exit > span[aria-hidden] {
+  font: 1.5rem/1 system-ui, sans-serif;
+  color: #efd09d;
+}
+#gallery-exit:is(:hover, :focus-visible) {
+  background: #25415e;
+}
+#gallery-exit:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 3px;
+}
+#gallery-exit kbd {
+  display: none;
+  padding: .12rem .3rem;
+  border: 1px solid #e4c78d99;
+  border-radius: 3px;
+  color: #efd09d;
+  font: 500 .75rem/1.25 system-ui, sans-serif;
+}
+@media (min-width: 540px) and (pointer: fine) {
+  #gallery-exit[aria-keyshortcuts] kbd { display: inline; }
+}
+/* Keep the intro controls and the sitting number clear of the fixed exit at larger text sizes. */
+.opening-controls,
+.station {
+  max-width: calc(100% - 11rem);
+}
+.opening-controls {
+  right: auto;
+  left: max(12px, env(safe-area-inset-left));
+  flex-wrap: wrap;
+}
+@media (max-width: 420px) {
+  #gallery-exit { padding: 0 .6rem; gap: .3rem; font-size: .82rem; }
+  .opening-controls { max-width: calc(100% - 9rem); }
+  .opening-controls button { padding: 0 .35rem; }
+  .station { max-width: calc(100% - 8rem); gap: .5rem; font-size: 1rem; }
+  .station small { letter-spacing: .08em; }
+}
 #admission:not([hidden]) {
   position: fixed;
   inset: 0;
@@ -15,7 +70,7 @@ canvas:active {
   flex-direction: column;
   align-items: center;
   gap: 1.4rem;
-  padding: 2rem 6vw;
+  padding: calc(4.5rem + env(safe-area-inset-top)) 6vw max(2rem, env(safe-area-inset-bottom));
   overflow: auto;
   text-align: center;
 }
