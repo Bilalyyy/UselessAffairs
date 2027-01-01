@@ -655,7 +655,7 @@ struct ParliamentTests {
                 #expect(html.contains("data-at=\"\(Int(opens))\""))
                 #expect(!html.contains("Next review in") && !html.contains(record))
             }
-            for suffix in ["", "/minutes", "/gallery"] {
+            for suffix in ["", "/minutes", "/gallery", "/decision"] {
                 #expect(try await client.sendRequest(.GET, "/early" + record + suffix).status == .notFound)
             }
             for name in ["doors", "examination"] {
@@ -892,6 +892,44 @@ struct ParliamentTests {
         try await decree.create(on: db)
     }
 
+    @Test func exitsResolveTheSittingsOwnDecreeEvenIfItIsPublishedDuringPlayback() async throws {
+        try await withGallery(.complete) { app in
+            let worker = ConveneParliament(clerk: FluentParliament(database: app.db),
+                                          writer: Writer(lines: lines), now: { hour })
+            #expect(try await worker.run())
+            let client = try app.testing()
+            let path = "/parliament/\(day)"
+            let decision = path + "/decision"
+            // The same question has already received a decree in a different sitting.
+            try await publish(day + 4, on: app.db)
+            for url in [path, path + "/gallery"] {
+                let html = try await client.sendRequest(.GET, url).body.string
+                #expect(html.contains("href=\"\(decision)\"") && html.contains("Check for the decree"))
+                #expect(!html.contains("/decrees/1#ruling"))
+            }
+            let before = try await client.sendRequest(.GET, decision)
+            #expect(before.status == .seeOther)
+            #expect(before.headers.first(name: .location) == "/consultations/\(day)")
+            #expect(before.headers.first(name: .cacheControl) == "no-store")
+            #expect(before.headers.first(name: "X-Robots-Tag") == "noindex")
+            #expect(try await client.sendRequest(.GET, "/parliament/\(day - 4)/decision").status == .notFound)
+            try await publish(day, on: app.db)
+            let after = try await client.sendRequest(.GET, decision)
+            #expect(after.status == .seeOther)
+            #expect(after.headers.first(name: .location) == "/decrees/2#ruling")
+            #expect(try await client.sendRequest(.POST, decision).status == .notFound)
+            for url in [path, path + "/gallery"] {
+                let html = try await client.sendRequest(.GET, url).body.string
+                #expect(html.contains("href=\"/decrees/2#ruling\"") && html.contains("Read the decree"))
+                #expect(!html.contains("Check for the decree"))
+            }
+            let detail = try await client.sendRequest(.GET, "/decrees/2").body.string
+            #expect(detail.contains("href=\"\(path)\""))
+            let ruling = try #require(detail.components(separatedBy: "id=\"ruling\"").dropFirst().first)
+            #expect(ruling.components(separatedBy: "</section>").first?.contains("href=\"#proceedings\"") == true)
+        }
+    }
+
     @Test(arguments: GalleryBuild.allCases)
     func homeLinksOnlyToTheLatestPlayableDebate(_ build: GalleryBuild) async throws {
         let installed = build == .complete
@@ -967,10 +1005,15 @@ struct ParliamentTests {
             }
             let detail = try await client.sendRequest(.GET, "/decrees/1").body.string
             #expect(detail.contains("Watch the parliamentary debate") == installed)
+            #expect(detail.contains("href=\"/parliament/\(day)\"") && detail.contains("Read the transcript"))
             #expect(detail.components(separatedBy: "<h2>Motion</h2>").first?.contains(link) == installed)
             let other = try await client.sendRequest(.GET, "/decrees/2").body.string
             #expect(other.contains("<h2>Motion</h2>") && !other.contains("href=\"/parliament/"))
             try await CreateParliamentaryBroadcasts().revert(on: app.db)
+            // An already open gallery can still lead visitors to the published decree.
+            let exit = try await client.sendRequest(.GET, "/parliament/\(day)/decision")
+            #expect(exit.status == .seeOther)
+            #expect(exit.headers.first(name: .location) == "/decrees/1#ruling")
             for page in ["/decrees", "/decrees/1", "/consultations"] {
                 let response = try await client.sendRequest(.GET, page)
                 #expect(response.status == .ok && !response.body.string.contains("href=\"/parliament/"))

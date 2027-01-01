@@ -9,6 +9,10 @@ enum PublicRecordPath {
         "/decrees/\(publicationID)"
     }
 
+    static func ruling(_ publicationID: Int) -> String {
+        decree(publicationID) + "#ruling"
+    }
+
     static func parliament(_ day: Int) -> String {
         "/parliament/\(day)"
     }

@@ -19,7 +19,7 @@ func configure(_ app: Application, policy: ConsultationPolicy) async throws {
     app.middleware.use(FileMiddleware(publicDirectory: app.directory.publicDirectory, cachePolicy: .noCache))
 
     let sessions = policy.schedule == .sessions
-    let replays = ReplayLinks(reader: sessions ? try registerParliament(app) : nil)
+    let replays = sessions ? try registerParliament(app) : ReplayLinks(reader: nil)
     try registerConsultations(app, policy: policy, replays: replays)
     try registerPublicRecords(app, sessions: sessions, replays: replays)
 }

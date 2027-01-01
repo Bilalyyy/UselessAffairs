@@ -10,13 +10,14 @@ struct ParliamentViewController: RouteCollection, Sendable {
     func boot(routes: any RoutesBuilder) throws {
         routes.get("parliament", ":day") { try await self.page($0, .record) }
         routes.get("parliament", ":day", "minutes") { try await self.page($0, .minutes) }
+        routes.get("parliament", ":day", "decision") { try await self.page($0, .decision) }
         if hasPlayer {
             routes.get("parliament", ":day", "gallery") { try await self.page($0, .gallery) }
             routes.get("parliament", ":day", "recording") { try await self.page($0, .recording) }
         }
     }
 
-    private enum Page { case record, minutes, gallery, recording }
+    private enum Page { case record, minutes, gallery, recording, decision }
 
     private func page(_ request: Request, _ page: Page) async throws -> Response {
         let time = now()
@@ -24,7 +25,19 @@ struct ParliamentViewController: RouteCollection, Sendable {
             throw Abort(.notFound)
         }
         let response: Response
-        if page == .recording {
+        if page == .decision {
+            // A decree can appear during playback. A published ruling must remain
+            // reachable even if the parliamentary archive has since gone offline.
+            guard time >= SittingClock(day).galleryOpening else { throw Abort(.notFound) }
+            let path: String
+            if let ruling = await ruling(for: day, logger: request.logger) {
+                path = ruling
+            } else {
+                guard try await reader.gallery(for: day, at: time) != nil else { throw Abort(.notFound) }
+                path = PublicRecordPath.consultation(day)
+            }
+            response = request.redirect(to: path, redirectType: .normal)
+        } else if page == .recording {
             // Poll the same release clock as the register, without loading the private dossier
             // or formatting the five interventions on every request.
             guard try await reader.hasReplay(for: day, at: time) else { throw Abort(.notFound) }
@@ -53,6 +66,9 @@ struct ParliamentViewController: RouteCollection, Sendable {
     private func render(_ request: Request, _ page: Page, day: Int, at time: TimeInterval) async throws -> Response {
         guard let gallery = try await reader.gallery(for: day, at: time) else { throw Abort(.notFound) }
         var model = ParliamentViewModel(gallery, day: day, at: time, hasPlayer: hasPlayer)
+        if page == .record || (page == .gallery && model.replay != nil) {
+            model.decreeLink = await ruling(for: day, logger: request.logger)
+        }
         var status: RecordingStatus?
         if model.replay != nil {
             // An unavailable recording must not prevent reading or playing the captions.
@@ -80,6 +96,16 @@ struct ParliamentViewController: RouteCollection, Sendable {
         }
         let template = page == .minutes ? "ParliamentaryProceedings/minutes" : "ParliamentaryProceedings/index"
         return try await request.renderPage(template, model, allowing: .localRequests)
+    }
+
+    private func ruling(for day: Int, logger: Logger) async -> String? {
+        // A transient register outage should not take the public debate offline.
+        do {
+            return try await reader.publicationID(for: day).map(PublicRecordPath.ruling)
+        } catch {
+            logger.warning("Decree lookup unavailable for sitting \(day)")
+            return nil
+        }
     }
 
     private func cost(of day: Int, logger: Logger) async -> String? {
@@ -131,6 +157,7 @@ struct ParliamentViewModel: Encodable, Sendable {
     }
 
     var cost: String?
+    var decreeLink: String?
     var replay: Replay?
     let navigation = SiteSection.sittings.navigation
     let metadata: PageMetadata

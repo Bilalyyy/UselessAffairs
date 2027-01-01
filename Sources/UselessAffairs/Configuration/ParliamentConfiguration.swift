@@ -31,7 +31,7 @@ private func narrationBucket(at root: URL) -> String? {
 
 /// Explicit opt-in only. Never run a parliamentary sitting from a web request or a case worker.
 @discardableResult
-func registerParliament(_ app: Application) throws -> (any ParliamentaryReplayReader)? {
+func registerParliament(_ app: Application) throws -> ReplayLinks {
     let clerk = FluentParliament(database: app.db)
     let root = URL(fileURLWithPath: app.directory.workingDirectory)
     let office = FluentRecordingOffice(database: app.db, narrationBucket: narrationBucket(at: root))
@@ -58,6 +58,6 @@ func registerParliament(_ app: Application) throws -> (any ParliamentaryReplayRe
         return RecordParliament(office: office, renderer: renderer, archive: archive)
     }
     app.asyncCommands.use(recording, as: "record-parliament")
-    // Offer replay links only when the corresponding gallery route was installed.
-    return installed ? clerk : nil
+    // Written proceedings remain available even if the 3D assets are missing.
+    return ReplayLinks(reader: clerk, playerInstalled: installed)
 }

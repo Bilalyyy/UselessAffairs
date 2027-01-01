@@ -16,5 +16,11 @@ final class PublishedDecreeRecord: Model, @unchecked Sendable {
     @OptionalField(key: "content")
     var content: Decree?
 
+    // The consultation number identifies the case, not the register's numeric primary key.
+    static func publicationID(for day: Int, on db: any Database) async throws -> Int? {
+        try await query(on: db).field(\.$id)
+            .filter(\.$reference == PublishedDecree.reference(for: day)).first()?.requireID()
+    }
+
     init() {}
 }

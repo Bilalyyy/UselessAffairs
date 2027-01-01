@@ -95,6 +95,10 @@ struct FluentParliament: ParliamentaryClerk, ParliamentaryReader, ParliamentaryR
         }
     }
 
+    func publicationID(for day: Int) async throws -> Int? {
+        try await PublishedDecreeRecord.publicationID(for: day, on: database)
+    }
+
     func gallery(for day: Int, at time: TimeInterval) async throws -> ParliamentaryGallery? {
         let sitting = Sitting(at: time)
         guard Sitting.isSession(day), day <= sitting.id else { return nil }

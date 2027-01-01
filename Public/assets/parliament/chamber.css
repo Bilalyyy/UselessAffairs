@@ -16,7 +16,6 @@
 }
 .house-question, .house-minutes p { overflow-wrap: anywhere; }
 .house-remit { color: #42586b; margin: 1rem 0 2rem; }
-.house-remit a { display: inline-block; }
 .house-bar {
   display: flex;
   flex-wrap: wrap;
@@ -57,10 +56,36 @@
 }
 
 .house-replay {
+  display: inline-block;
+  padding: .85rem 0;
+  font: 600 1rem/1.4 system-ui, sans-serif;
+}
+.house-outcome {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .5rem 2rem;
+  margin-top: 1.5rem;
+  border-top: 0;
+  padding: 1.25rem;
+  background: #f1eee4;
+  border-left: .25rem solid #987337;
+}
+.house-outcome h2 { margin: 0; }
+.house-outcome p, .house-outcome a { font: 1rem/1.5 system-ui, sans-serif; }
+.house-outcome p { margin: .5rem 0; }
+.house-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .25rem 1rem;
+}
+.house-outcome .house-decision {
+  box-sizing: border-box;
   display: inline-flex;
   align-items: center;
   gap: 1rem;
-  margin-top: 1.25rem;
   padding: .8rem 1.15rem;
   background: #162c42;
   color: #fffaf1;
@@ -68,8 +93,8 @@
   font: 600 1rem/1.4 system-ui, sans-serif;
   text-decoration: none;
 }
-.house-replay:hover, .house-replay:focus-visible { background: #264865; color: white; }
-.house-replay span { color: #edcb90; }
+.house-outcome .house-decision:is(:hover, :focus-visible) { background: #264865; color: white; }
+.house-decision span { color: #edcb90; }
 
 .house-cost {
   display: flex;

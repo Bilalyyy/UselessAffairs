@@ -15,7 +15,6 @@ import './player.css';
 const admission = document.querySelector<HTMLElement>('#admission')!;
 const status = admission.querySelector<HTMLElement>('[role=status]')!;
 const enter = admission.querySelector<HTMLButtonElement>('#enter')!;
-const record = admission.querySelector<HTMLAnchorElement>('a')!;
 
 const load: LoadAsset = async (id, signal) => {
   const response = await fetch('/assets/parliament/3d/' + id + '.glb', {
@@ -51,8 +50,9 @@ async function prepare() {
   main.prepend(canvas);
   // Only the static, bundled controls go through the HTML parser.
   main.insertAdjacentHTML('beforeend', playback);
-  const closing = main.querySelector<HTMLElement>('#adjournment');
-  if (closing) main.querySelector('#broadcast .minutes')!.append(closing);
+  const closing = main.querySelector<HTMLElement>('#adjournment')!;
+  const decision = closing.querySelector<HTMLAnchorElement>('.house-decision')!;
+  main.querySelector('#broadcast .minutes')!.append(closing);
   const camera = new CameraDirector(shots[0], render);
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const effects = new IndignationSounds(Object.values(cast).map(member => member.id));
@@ -88,9 +88,9 @@ async function prepare() {
   }
   const leave = document.querySelector<HTMLButtonElement>('#leave')!;
   const panels = main.querySelectorAll<HTMLElement>('#opening, #broadcast');
-  leave.title = 'Return to the written record';
+  leave.title = 'Close gallery and follow the case (Esc)';
   leave.setAttribute('aria-label', leave.title);
-  leave.onclick = () => record.click();
+  leave.onclick = () => decision.click();
 
   let timer: number | undefined;
   let last = 0;
@@ -169,7 +169,7 @@ async function prepare() {
     replayStatus.hidden = false;
     replayStatus.textContent = 'The recording is pending.';
     void recording.settled.then(cost => {
-      const amount = closing?.querySelector('.house-cost dd');
+      const amount = closing.querySelector('.house-cost dd');
       if (amount && cost) amount.textContent = cost;
       if (recording.take()) {
         replayStatus.textContent = 'The recording is ready. Select Replay to hear the House.';

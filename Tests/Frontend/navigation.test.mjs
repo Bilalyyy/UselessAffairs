@@ -33,9 +33,8 @@ function navigation() {
   return { document, header, toggle, menu, handlers, style, resize };
 }
 
-test("anchor clearance follows the actual header height as the menu wraps", () => {
+test("fragment links clear the masthead on arrival and after the menu wraps", () => {
   const { header, style, resize } = navigation();
-  resize();
   assert.equal(style["--masthead-height"], "71px");
   header.offsetHeight = 259;
   resize();

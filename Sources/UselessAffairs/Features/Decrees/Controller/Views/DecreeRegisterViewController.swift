@@ -19,9 +19,11 @@ struct DecreeRegisterViewController: RouteCollection, Sendable {
         let records = decree.content == nil ? [] : try await citizens.proceedings(for: id)
         let orders = decree.content == nil ? [] : try await reviews.reviews(for: id)
         let now = Date()
-        let link = await replays.link(for: decree.content?.day, at: now.timeIntervalSince1970, logger: request.logger)
+        let debateLinks = await replays.debate(
+            for: decree.content?.day, at: now.timeIntervalSince1970, logger: request.logger
+        )
         let model = DecreeViewModel(decree, records: records, reviews: orders, accepting: accepting,
-                                    now: now, replayLink: link)
+                                    now: now, debateLinks: debateLinks)
         if model.proceedings.contains(where: { $0.action != nil || $0.refresh != nil }) {
             return try await request.renderPage("Decrees/show", model, allowing: .forms)
         }

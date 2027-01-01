@@ -112,6 +112,23 @@ canvas:active {
 .minutes:has(#adjournment:not([hidden])) #caption {
   min-height: 0;
 }
+#adjournment .house-decision {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  margin: .25rem 0;
+  gap: .8rem;
+  padding: .55rem 1.15rem;
+  color: #132840;
+  background: #efd09d;
+  font: 650 1rem/1.4 system-ui, sans-serif;
+  text-decoration: none;
+}
+#adjournment .house-decision:is(:hover, :focus-visible) {
+  background: #fff7e6;
+  text-decoration: underline;
+}
 .house-cost {
   display: flex;
   justify-content: center;
@@ -143,6 +160,14 @@ canvas:active {
   #toggle, #mute-voices { width: 4.2em; font-size: 0.8rem; }
 }
 @media (max-height: 500px) {
+  #adjournment:not([hidden]) {
+    display: grid;
+    align-items: center;
+    grid-template-columns: auto 1fr;
+    gap: .2rem .8rem;
+  }
+  #adjournment .house-decision { grid-row: 1 / span 3; }
+  #adjournment > :not(.house-decision) { grid-column: 2; }
   .house-cost {
     font-size: 0.8rem;
     margin: 0.25em 0;

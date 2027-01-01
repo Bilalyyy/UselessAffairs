@@ -12,9 +12,8 @@ struct FluentConsultationCaseReader: ConsultationCaseReader {
             // exists for open polls, which have no public case yet.
             guard let ballot = try await ConsultationRecord.query(on: db)
                 .field(\.$poll).filter(\.$id == day).first(), ballot.poll.closes <= time else { return nil }
-            if let entry = try await PublishedDecreeRecord.query(on: db)
-                .field(\.$id).filter(\.$reference == PublishedDecree.reference(for: day)).first() {
-                return .published(publicationID: try entry.requireID())
+            if let id = try await PublishedDecreeRecord.publicationID(for: day, on: db) {
+                return .published(publicationID: id)
             }
             guard let schedule = try await ConsultationSchedule.find(day, on: db) else { return nil }
 

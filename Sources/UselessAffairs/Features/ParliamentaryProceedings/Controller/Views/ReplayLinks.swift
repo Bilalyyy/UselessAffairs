@@ -1,11 +1,25 @@
 import Vapor
 
-/// Only installed galleries supply a reader. An unavailable archive must never
-/// prevent access to a public record or a ballot.
+/// One archive check supplies both links. A missing player only removes the 3D option.
 struct ReplayLinks: Sendable {
-    let reader: (any ParliamentaryReplayReader)?
+    struct Debate: Encodable, Sendable {
+        let transcript: String
+        let replay: String?
+    }
 
-    var hasPlayer: Bool { reader != nil }
+    private let reader: (any ParliamentaryReplayReader)?
+    let hasPlayer: Bool
+
+    init(reader: (any ParliamentaryReplayReader)?, playerInstalled: Bool = true) {
+        self.reader = reader
+        hasPlayer = reader != nil && playerInstalled
+    }
+
+    func debate(for day: Int?, at time: TimeInterval, logger: Logger) async -> Debate? {
+        guard let day, await available([day], at: time, logger: logger).contains(day) else { return nil }
+        return Debate(transcript: PublicRecordPath.parliament(day),
+                      replay: hasPlayer ? PublicRecordPath.parliamentaryGallery(day) : nil)
+    }
 
     func link(for day: Int?, at time: TimeInterval, logger: Logger) async -> String? {
         guard let day else { return nil }
@@ -13,13 +27,18 @@ struct ReplayLinks: Sendable {
     }
 
     func links(for days: [Int], at time: TimeInterval, logger: Logger) async -> [Int: String] {
-        guard let reader, !days.isEmpty else { return [:] }
+        guard hasPlayer else { return [:] }
+        let released = await available(days, at: time, logger: logger)
+        return Dictionary(uniqueKeysWithValues: released.map { ($0, PublicRecordPath.parliamentaryGallery($0)) })
+    }
+
+    private func available(_ days: [Int], at time: TimeInterval, logger: Logger) async -> Set<Int> {
+        guard let reader, !days.isEmpty else { return [] }
         do {
-            let available = try await reader.replayableDays(among: Set(days), at: time)
-            return Dictionary(uniqueKeysWithValues: available.map { ($0, PublicRecordPath.parliamentaryGallery($0)) })
+            return try await reader.replayableDays(among: Set(days), at: time)
         } catch {
             logger.warning("Parliamentary archive unavailable for sittings \(days)")
-            return [:]
+            return []
         }
     }
 }

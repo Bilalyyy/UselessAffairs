@@ -1,6 +1,6 @@
 #extend("Shared/layout"):
   #export("head"):
-    <link rel="stylesheet" href="/assets/decrees/register.css?v=9">
+    <link rel="stylesheet" href="/assets/decrees/register.css?v=10">
     <script defer src="/assets/decrees/share.js"></script>
   #endexport
   #export("content"):
@@ -37,9 +37,6 @@
         #endif
       </div>
       <h1>#(title)</h1>
-      #if(count(proceedings) > 0):
-        <a class="proceedings-link" href="\#proceedings">Appeals, clarifications and subsequent orders ↓</a>
-      #endif
       #if(content):
         #if(content.fictionalExhibit):
           <aside class="exhibit">
@@ -47,11 +44,16 @@
             #(content.fictionalExhibit)
           </aside>
         #endif
-        #if(replayLink):
-          <a class="decree-replay" href="#(replayLink)">
-            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 12 12" fill="currentColor"><path d="M1 0v12l10-6z"/></svg>
-            Watch the parliamentary debate
-          </a>
+        #if(debateLinks):
+          <div class="decree-debate">
+            #if(debateLinks.replay):
+              <a class="decree-replay" href="#(debateLinks.replay)">
+                <svg aria-hidden="true" width="14" height="14" viewBox="0 0 12 12" fill="currentColor"><path d="M1 0v12l10-6z"/></svg>
+                Watch the parliamentary debate
+              </a>
+            #endif
+            <a class="decree-transcript" href="#(debateLinks.transcript)">Read the transcript</a>
+          </div>
         #endif
         #if(content.debate):
           <div class="submissions">
@@ -71,6 +73,9 @@
             <strong>#(content.conclusion)</strong>
           #endif
           <p>#(content.decision)</p>
+          #if(count(proceedings) > 0):
+            <a class="proceedings-link" href="\#proceedings">Appeals, clarifications and subsequent orders ↓</a>
+          #endif
         </section>
         <h2 id="grounds">Statement of reasons</h2>
         <p>#(content.reason)</p>

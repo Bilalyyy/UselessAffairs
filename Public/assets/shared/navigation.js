@@ -1,10 +1,4 @@
 const masthead = document.querySelector(".masthead");
-if (masthead && "ResizeObserver" in window) {
-  // Account for wrapped text and the expanded menu when scrolling to a target.
-  new ResizeObserver(() => {
-    document.documentElement.style.setProperty("--masthead-height", masthead.offsetHeight + "px");
-  }).observe(masthead);
-}
 
 // Links stay visible without JavaScript. CSS handles the desktop layout.
 const menuToggle = document.querySelector(".menu-toggle");
@@ -36,4 +30,14 @@ if (masthead && menuToggle && primaryMenu) {
       (primaryMenu.querySelector("[aria-current]") ?? primaryMenu.querySelector("a"))?.focus();
     }
   });
+}
+
+if (masthead) {
+  // Fragment navigation can precede the first observer callback. Measure once
+  // after the mobile menu has collapsed, then track changes as the header wraps.
+  const measure = () => {
+    document.documentElement.style.setProperty("--masthead-height", masthead.offsetHeight + "px");
+  };
+  measure();
+  if ("ResizeObserver" in window) new ResizeObserver(measure).observe(masthead);
 }

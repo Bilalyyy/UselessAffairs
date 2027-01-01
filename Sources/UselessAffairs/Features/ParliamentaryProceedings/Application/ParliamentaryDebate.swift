@@ -166,6 +166,7 @@ enum ParliamentaryGallery: Sendable {
 }
 
 protocol ParliamentaryReader: Sendable {
+    func publicationID(for day: Int) async throws -> Int?
     func gallery(for day: Int, at time: TimeInterval) async throws -> ParliamentaryGallery?
 }
 

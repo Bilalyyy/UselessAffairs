@@ -1,0 +1,5 @@
+#if(decreeLink):
+  <a class="house-decision" href="#(decreeLink)">Read the decree <span aria-hidden="true">→</span></a>
+#else:
+  <a class="house-decision" href="/parliament/#(day)/decision">Check for the decree <span aria-hidden="true">→</span></a>
+#endif

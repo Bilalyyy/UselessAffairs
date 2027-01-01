@@ -90,6 +90,20 @@
 .decree h2 { font-weight: 650; margin: 1.75rem 0 .35rem; }
 .decree p, .decree ol { margin: 0; max-width: 72ch; }
 .decree ol { padding-left: 1.5rem; }
+.decree-debate {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .25rem 1.25rem;
+  margin-top: 1.25rem;
+}
+.decree-transcript {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font: 1rem/1.5 system-ui, sans-serif;
+  text-underline-offset: .18em;
+}
 .decree-replay {
   display: flex;
   align-items: center;
@@ -98,7 +112,6 @@
   width: fit-content;
   max-width: 100%;
   min-height: 44px;
-  margin-top: 1.25rem;
   padding: .65rem 1rem;
   background: #172e45;
   color: white;
@@ -106,7 +119,7 @@
   text-decoration: none;
 }
 .decree-replay:is(:hover, :focus-visible) { background: #234965; text-decoration: underline; }
-@media print { .decree-replay { display: none; } }
+@media print { .decree-debate { display: none; } }
 .submissions {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -120,8 +133,13 @@
 .report { margin-top: 1.25rem; }
 @media (max-width: 38rem) { .submissions { grid-template-columns: 1fr; } }
 
-.proceedings-link { font: .95rem/1.5 system-ui, sans-serif; }
-#proceedings { scroll-margin-top: 9rem; }
+.proceedings-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-top: .4rem;
+  font: 1rem/1.5 system-ui, sans-serif;
+}
 .citizen-register { margin-top: 2rem; border-top: 3px double #987337; padding-top: 1.25rem; }
 .citizen-motion {
   margin-top: 1.5rem;
