@@ -117,6 +117,87 @@ struct ParliamentTests {
         return try TigrisArchive(bucket: "test-voices", discovery: Self.discovery, transport: transport)
     }
 
+    @Test func lateRecordingUpdatesOnlyTheReleasedReplayAndItsPostedCost() async throws {
+        try await withRecording { app, _ in
+            let clerk = FluentParliament(database: app.db)
+            let office = FluentRecordingOffice(database: app.db, narrationBucket: "test-voices")
+            let broadcast = try #require(try await clerk.broadcast(for: day))
+            let release = try #require(broadcast.clock.releases.last)
+            for (name, time) in [("early", release - 0.1), ("public", hour + 380), ("archive", hour + 2_000)] {
+                try app.grouped(PathComponent.constant(name)).register(collection: ParliamentViewController(
+                    reader: clerk, treasury: FluentTreasury(database: app.db), hasPlayer: true,
+                    recordings: office, now: { time }
+                ))
+            }
+            let client = try app.testing()
+            let path = "/parliament/\(day)"
+            let update = "/public" + path + "/recording"
+            #expect(try await client.sendRequest(.GET, "/early" + path + "/recording").status == .notFound)
+            #expect(try await client.sendRequest(.POST, update).status == .notFound)
+            let waiting = try await client.sendRequest(.GET, update)
+            #expect(waiting.headers.first(name: .cacheControl) == "no-store")
+            #expect(waiting.body.string.contains(#""pending":true"#))
+            #expect(!waiting.body.string.contains("recording") && !waiting.body.string.contains("PRIVATE"))
+            let screen = try await client.sendRequest(.GET, "/public" + path + "/gallery")
+            #expect(screen.body.string.contains("data-audio-pending"))
+            #expect(screen.body.string.contains(#"id="enter" hidden"#))
+            #expect(screen.body.string.contains(#"id="voice-wait" hidden"#))
+            #expect(screen.body.string.contains("Read the written record"))
+            let csp = try #require(screen.headers.first(name: "Content-Security-Policy"))
+            #expect(csp.contains("connect-src 'self' https://test-voices.t3.tigrisfiles.io"))
+            let minutes = try await client.sendRequest(.GET, "/public" + path + "/minutes").body.string
+            #expect(minutes.contains("Adjourned") && minutes.contains("data-refresh=\"15\""))
+            #expect(minutes.contains("M$ 5,000") && minutes.contains("house-audio"))
+            #expect(minutes.contains("after 90 seconds"))
+            let record = try await client.sendRequest(.GET, "/public" + path).body.string
+            #expect(record.contains("/assets/parliament/minutes.js"))
+            #expect(try await RecordingRecord.query(on: app.db).count() == 0)
+            let expired = try await client.sendRequest(.GET, "/archive" + path + "/gallery").body.string
+            #expect(!expired.contains("data-audio-pending"))
+
+            let recorder = RecordParliament(office: office, renderer: SampleRenderer(),
+                                             archive: try archive(), now: { hour + 380 })
+            #expect(try await recorder.run())
+            let result = try await client.sendRequest(.GET, update).body.string
+            #expect(result.contains(#""pending":false"#) && result.contains("test-voices.t3.tigrisfiles.io"))
+            #expect(result.contains("24000,48000,24000,96000,48000") && result.contains("M$ 5,078"))
+            #expect(!result.contains("speaker") && !result.contains("token"))
+            let final = try await client.sendRequest(.GET, "/public" + path + "/minutes").body.string
+            #expect(!final.contains("data-refresh") && final.contains("M$ 5,078"))
+            #expect(try await CivicChargeRecord.query(on: app.db).count() == 1)
+        }
+    }
+
+    @Test func recordingOutageAllowsCaptionedAdmissionAndRetryingAnExistingPoll() async throws {
+        struct OfflineRecordings: RecordingReader {
+            func recording(day: Int, at time: TimeInterval) async throws -> RecordingStatus? {
+                throw RecordingError.unavailable
+            }
+        }
+        try await withRecording { app, _ in
+            try app.register(collection: ParliamentViewController(
+                reader: FluentParliament(database: app.db), treasury: FluentTreasury(database: app.db),
+                hasPlayer: true, recordings: OfflineRecordings(), now: { hour + 380 }
+            ))
+            let client = try app.testing()
+            let path = "/parliament/\(day)"
+            let gallery = try await client.sendRequest(.GET, path + "/gallery")
+            #expect(gallery.status == .ok && gallery.body.string.contains(lines[4]))
+            #expect(!gallery.body.string.contains("data-audio-pending"))
+            #expect(try await client.sendRequest(.GET, path + "/recording").status == .serviceUnavailable)
+        }
+    }
+
+    @Test func anActiveLeaseOutlivesTheFinalRecordingWindow() {
+        let last = hour + 1590
+        #expect(RecordParliament.canStillDeliver(day: day, at: last, attempts: 0, claimedAt: nil))
+        #expect(!RecordParliament.canStillDeliver(day: day, at: last + 1, attempts: 0, claimedAt: nil))
+        #expect(RecordParliament.canStillDeliver(day: day, at: last + 1, attempts: 2, claimedAt: last))
+        #expect(!RecordParliament.canStillDeliver(day: day, at: last + VoiceJob.lease, attempts: 2, claimedAt: last))
+        #expect(!RecordParliament.canStillDeliver(day: day, at: hour + 1200, attempts: 2, claimedAt: hour + 900))
+        #expect(TigrisArchive.origin(bucket: "voices.example.com") == nil)
+    }
+
     @Test func recordingCommitsOnceAndCannotBeReadAheadOrBilledTwice() async throws {
         try await withRecording { app, office in
             let treasury = FluentTreasury(database: app.db)
@@ -172,7 +253,7 @@ struct ParliamentTests {
             let second = RecordParliament(office: office, renderer: SampleRenderer(), archive: storage, now: { hour + 900 })
             await #expect(throws: ConnectorError.gatewayStatus(403)) { try await second.run() }
             #expect(try await office.claim(day: day, at: hour + 1200) == nil)
-            #expect(try await office.recording(day: day) == nil)
+            #expect(try await office.recording(day: day, at: hour + 1200) == nil)
             #expect(try await FluentParliament(database: app.db).hasReplay(for: day, at: hour + 1200))
             #expect(try await CivicChargeRecord.query(on: app.db).count() == 0)
         }
@@ -345,6 +426,55 @@ struct ParliamentTests {
             #expect(try await ParliamentaryRecord.query(on: app.db).count() == 0)
             #expect(try await ResearchBudgetRecord.query(on: app.db).first()?.ledger.modelCallsToday == 1)
             #expect(try await TreasuryEntryRecord.query(on: app.db).count() == 1)
+        }
+    }
+
+    @Test func midnightDoesNotAdvertiseAnUnfundedDebateOrPollTheWaitingRoom() async throws {
+        let midnight = hour - 3600
+        let slot = Sitting(at: midnight)
+        try await withApp(configure: { app in
+            try await configure(app, policy: ConsultationPolicy())
+            try await app.autoMigrate()
+            try await seedBallot(app, at: midnight)
+        }) { app in
+            let clerk = FluentParliament(database: app.db)
+            #expect(try await clerk.galleryAccess(for: slot.id, at: midnight) == .closed(.funds))
+            let time = midnight + 285
+            let routes = app.grouped("test")
+            try routes.register(collection: ConsultationViewController(
+                reader: FluentConsultations(database: app.db), cases: FluentConsultationCaseReader(database: app.db),
+                secure: false, replays: ReplayLinks(reader: clerk), galleryAccess: clerk.galleryAccess, now: { time }
+            ))
+            try routes.register(collection: ParliamentViewController(
+                reader: clerk, treasury: FluentTreasury(database: app.db), hasPlayer: true, now: { time }
+            ))
+            let client = try app.testing()
+            let card = try await client.sendRequest(.GET, "/test/consultations/\(slot.id)/progress").body.string
+            #expect(card.contains(GalleryClosure.funds.notice) && !card.contains("href=\"/parliament/"))
+            let minutes = try await client.sendRequest(.GET, "/test/parliament/\(slot.id)/minutes").body.string
+            #expect(minutes.contains(GalleryClosure.funds.notice) && !minutes.contains("data-refresh"))
+            #expect(try await ParliamentaryRecord.query(on: app.db).count() == 0)
+            #expect(try await TreasuryEntryRecord.query(on: app.db).count() == 1)
+        }
+    }
+
+    @Test func remainingTurnsAndAnOutstandingCallDetermineWhetherToKeepWaiting() async throws {
+        try await withApp(configure: prepareWithBriefs) { app in
+            let clerk = FluentParliament(database: app.db)
+            #expect(try await clerk.galleryAccess(for: day, at: hour + 765) == .open)
+            #expect(try await clerk.galleryAccess(for: day, at: hour + 766) == .closed(.time))
+            guard case .closed(_, .time) = try await clerk.gallery(for: day, at: hour + 766) else {
+                Issue.record("A new exchange no longer fits in the sitting")
+                return
+            }
+            let first = try #require(try await clerk.reserve(day: day, at: hour + 765))
+            #expect(try await clerk.galleryAccess(for: day, at: hour + 766) == .open)
+            try await clerk.file(lines[0], for: first, at: hour + 767)
+            #expect(try await clerk.galleryAccess(for: day, at: hour + 780) == .open)
+            #expect(try await clerk.galleryAccess(for: day, at: hour + 781) == .closed(.time))
+            _ = try #require(try await clerk.reserve(day: day, at: hour + 780))
+            #expect(try await clerk.galleryAccess(for: day, at: hour + 831) == .closed(.interrupted))
+            #expect(try await TreasuryEntryRecord.query(on: app.db).count() == 3)
         }
     }
 

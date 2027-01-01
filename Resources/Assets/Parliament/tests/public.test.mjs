@@ -144,3 +144,31 @@ test('music shares the broadcast controls and only Replay requests a new score',
   show.close();
   assert.equal(music.stop.mock.callCount(), 1);
 });
+
+test('late narration can change the clock only on Replay and inherits the current mute setting', t => {
+  const player = new DebatePlayer(readSitting(record()));
+  const mute = {};
+  const seek = { style: { setProperty() {} }, setAttribute() {} };
+  const panel = {
+    querySelector(selector) {
+      return { '#mute-voices': mute, '#toggle': { focus() {} }, input: seek }[selector] ?? {};
+    },
+  };
+  const saved = globalThis.document;
+  globalThis.document = { querySelector: () => panel };
+  t.after(() => {
+    if (saved === undefined) delete globalThis.document;
+    else globalThis.document = saved;
+  });
+  const replay = t.mock.fn();
+  const show = broadcast(player, {}, { present() {} }, () => show.draw(true), { replay });
+  show.open(false);
+  mute.onclick();
+  show.togglePlayback();
+  show.togglePlayback();
+  show.advance(player.duration, true);
+  assert.equal(replay.mock.callCount(), 0);
+  show.togglePlayback();
+  assert.equal(replay.mock.callCount(), 1);
+  assert.deepEqual(replay.mock.calls[0].arguments, [true]);
+});

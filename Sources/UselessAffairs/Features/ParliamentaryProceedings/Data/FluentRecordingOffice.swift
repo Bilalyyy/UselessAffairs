@@ -30,6 +30,7 @@ struct CreateParliamentaryRecordings: AsyncMigration {
 
 struct FluentRecordingOffice: RecordingOffice, RecordingReader {
     let database: any Database
+    var narrationBucket: String?
 
     func claim(day: Int, at time: TimeInterval) async throws -> VoiceJob? {
         guard Sitting.isSession(day), day <= Sitting(at: time).id else { return nil }
@@ -37,7 +38,8 @@ struct FluentRecordingOffice: RecordingOffice, RecordingReader {
             let row: RecordingRecord
             if let existing = try await RecordingRecord.find(day, on: db) {
                 // The watchdog stops work well before a stale claim may be replaced.
-                guard existing.receipt == nil, existing.attempt < 2, time - existing.claimedAt >= VoiceJob.lease
+                guard existing.receipt == nil, existing.attempt < RecordParliament.attemptLimit,
+                      time - existing.claimedAt >= VoiceJob.lease
                 else { return nil }
                 row = existing
                 row.attempt += 1
@@ -75,10 +77,18 @@ struct FluentRecordingOffice: RecordingOffice, RecordingReader {
     }
 
     // The view requests this small projection only after the replay gate opens.
-    func recording(day: Int) async throws -> RecordedVoices? {
-        guard let row = try await RecordingRecord.find(day, on: database),
-              let receipt = row.receipt, receipt.isValid, let url = row.publicURL,
-              let origin = TigrisArchive.origin(of: url, day: day) else { return nil }
-        return RecordedVoices(url: url, origin: origin, frames: receipt.frames)
+    func recording(day: Int, at time: TimeInterval) async throws -> RecordingStatus? {
+        let row = try await RecordingRecord.query(on: database)
+            .field(\.$receipt).field(\.$publicURL).field(\.$attempt).field(\.$claimedAt)
+            .filter(\.$id == day).first()
+        if let receipt = row?.receipt {
+            guard receipt.isValid, let url = row?.publicURL,
+                  let origin = TigrisArchive.origin(of: url, day: day) else { return nil }
+            return .ready(RecordedVoices(url: url, origin: origin, frames: receipt.frames))
+        }
+        guard let narrationBucket, let origin = TigrisArchive.origin(bucket: narrationBucket),
+              RecordParliament.canStillDeliver(day: day, at: time, attempts: row?.attempt ?? 0,
+                                              claimedAt: row?.claimedAt) else { return nil }
+        return .pending(origin: origin)
     }
 }

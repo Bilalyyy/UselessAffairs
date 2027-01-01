@@ -33,7 +33,7 @@
       const notice = house.querySelector(".house-notice");
       const message = next.querySelector(".house-notice");
       if (message && !notice) return;
-      if ((notice && !message) || !next.dataset.refresh) {
+      if ((notice && !message) || !next.dataset.refresh || next.dataset.adjourned) {
         house.querySelector(".house-bar strong").replaceWith(next.querySelector(".house-bar strong"));
         if (message) notice.textContent = message.textContent;
         else notice?.remove();
@@ -43,10 +43,20 @@
           !house.querySelector(".house-replay")) {
         list.before(replay);
       }
+      const audio = house.querySelector(".house-audio");
+      const pending = next.querySelector(".house-audio");
+      if (pending && !audio && lines.length === 5) list.before(pending);
+      if (!pending) audio?.remove();
       list.append(...Array.from(lines).slice(list.children.length));
-      if (!next.dataset.refresh) {
+      if (!next.dataset.refresh || next.dataset.adjourned) {
         const cost = next.querySelector(".house-cost");
-        if (cost && lines.length === 5 && !house.querySelector(".house-cost")) list.after(cost);
+        const previous = house.querySelector(".house-cost");
+        if (cost && lines.length === 5) {
+          if (!previous) list.after(cost);
+          else if (previous.textContent !== cost.textContent) previous.replaceWith(cost);
+        }
+      }
+      if (!next.dataset.refresh) {
         delete house.dataset.refresh;
       } else {
         house.dataset.refresh = next.dataset.refresh;

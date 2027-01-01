@@ -1,8 +1,8 @@
 #extend("Shared/layout"):
   #export("head"):
     <link rel="stylesheet" href="/assets/parliament/chamber.css?v=3">
-    #if(refresh):
-      <script defer src="/assets/parliament/minutes.js?v=3"></script>
+    #if(refresh || replay.audio.pending):
+      <script defer src="/assets/parliament/minutes.js?v=4"></script>
     #endif
   #endexport
   #export("content"):

@@ -29,6 +29,7 @@ interface BroadcastAudio {
     sync(player: DebatePlayer, suspended: boolean, narrated: boolean): void;
     stop(): void;
   };
+  replay?: (muted: boolean) => void;
   effects?: Pick<IndignationSounds, 'muted' | 'unavailable' | 'advance' | 'stop'>;
 }
 
@@ -37,7 +38,7 @@ export function broadcast(
   cast: SeatedMembers,
   camera: CameraDirector,
   refresh: () => void,
-  { voice, music, effects }: BroadcastAudio = {},
+  { voice, music, effects, replay }: BroadcastAudio = {},
 ) {
   const panel = document.querySelector<HTMLElement>('#broadcast')!;
   const heading = panel.querySelector<HTMLElement>('#floor')!;
@@ -47,7 +48,9 @@ export function broadcast(
   const seek = panel.querySelector<HTMLInputElement>('input')!;
   const toggle = panel.querySelector<HTMLButtonElement>('#toggle')!;
   const mute = panel.querySelector<HTMLButtonElement>('#mute-voices')!;
+  let muted = false;
   function setMute(value: boolean) {
+    muted = value;
     if (voice) voice.muted = value;
     if (music) music.muted = value;
     if (effects) effects.muted = value;
@@ -120,6 +123,7 @@ export function broadcast(
 
   function togglePlayback() {
     effects?.stop();
+    if (player.ended && replay) return replay(muted);
     if (player.ended) void music?.select();
     player.toggle();
     refresh();

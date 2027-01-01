@@ -1,5 +1,6 @@
 import { DebatePlayer } from '../debate/player';
 import { prepareVoices } from './voices';
+import { prepareAdmission } from './admission';
 import { ChamberMusic } from './music';
 import { IndignationSounds } from '../audio/indignation';
 import { CameraDirector } from '../direction/camera';
@@ -28,13 +29,15 @@ const load: LoadAsset = async (id, signal) => {
 };
 
 async function prepare() {
+  const startedAt = performance.now();
   status.textContent = 'The Clerk is arranging the seating.';
   const sitting = readSitting(admission);
   const canvas = document.createElement('canvas');
   canvas.setAttribute('aria-label', 'Parliamentary debate · Sitting No. ' + sitting.number);
   const context = canvas.getContext('webgl2', { antialias: true });
   if (!context) throw new Error('WebGL 2 unavailable');
-  const recording = prepareVoices(sitting.number, admission.dataset.recording, admission.dataset.frames);
+  const pending = admission.dataset.audioPending === 'true';
+  const recording = prepareVoices(sitting.number, admission.dataset.recording, admission.dataset.frames, pending);
   const stage = await prepareStage(canvas, sitting, load).catch(error => {
     recording?.cancel();
     throw error;
@@ -55,15 +58,34 @@ async function prepare() {
   const effects = new IndignationSounds(Object.values(cast).map(member => member.id));
   let music: ChamberMusic | undefined;
   let show: ReturnType<typeof broadcast> | undefined;
+  const entry = prepareAdmission(admission, recording, startedAt);
+  const replayStatus = document.querySelector<HTMLElement>('#replay-status')!;
+
   const opening = openingAddress(minister, camera, reduced, () => {
     opening.close();
+    begin(opening.muted);
+  });
+
+  // Rebuild the clock only between viewings. Switching to a late narration
+  // mid-speech would also move the subtitles, camera and remaining time.
+  function begin(muted: boolean) {
     const voice = recording?.take();
     const player = voice ? new DebatePlayer(sitting, voice.lengths) : stage.player;
-    show = broadcast(player, cast, camera, refresh, { voice, music, effects });
-    show.open(opening.muted);
+    if (voice) replayStatus.hidden = true;
+    show = broadcast(player, cast, camera, refresh, {
+      voice, music, effects, replay: voice || !recording ? undefined : replay,
+    });
+    show.open(muted);
     fit(camera);
     refresh();
-  });
+  }
+
+  function replay(muted: boolean) {
+    show?.close();
+    recording?.unlock();
+    void music?.select();
+    begin(muted);
+  }
   const leave = document.querySelector<HTMLButtonElement>('#leave')!;
   const panels = main.querySelectorAll<HTMLElement>('#opening, #broadcast');
   leave.title = 'Return to the written record';
@@ -111,7 +133,7 @@ async function prepare() {
   function updateAdmission() {
     admission.hidden = !lost && (opening.active || !!show?.active);
     status.hidden = !lost;
-    enter.hidden = lost;
+    entry.suspend(lost);
     panels.forEach((panel) => { panel.inert = lost; });
   }
   canvas.addEventListener('webglcontextlost', () => {
@@ -130,6 +152,7 @@ async function prepare() {
   new ResizeObserver(resize).observe(canvas);
   resize();
   enter.onclick = () => {
+    if (enter.hidden || admission.hidden) return;
     recording?.unlock();
     try {
       const audio = new AudioContext();
@@ -142,7 +165,19 @@ async function prepare() {
     admission.hidden = true;
     opening.open();
   };
-  enter.textContent = recording ? 'Begin proceedings' : 'Begin captioned proceedings';
+  if (recording) {
+    replayStatus.hidden = false;
+    replayStatus.textContent = 'The recording is pending.';
+    void recording.settled.then(cost => {
+      const amount = closing?.querySelector('.house-cost dd');
+      if (amount && cost) amount.textContent = cost;
+      if (recording.take()) {
+        replayStatus.textContent = 'The recording is ready. Select Replay to hear the House.';
+      } else {
+        replayStatus.hidden = true;
+      }
+    });
+  }
   window.addEventListener('pagehide', () => show?.syncAudio(true));
   updateAdmission();
 }

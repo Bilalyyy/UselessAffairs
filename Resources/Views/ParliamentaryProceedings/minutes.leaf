@@ -1,4 +1,4 @@
-<section data-house="#(day)"#if(refresh): data-refresh="#(refresh)"#endif aria-label="Parliamentary record">
+<section data-house="#(day)"#if(refresh): data-refresh="#(refresh)"#elseif(replay.audio.pending): data-refresh="15" data-adjourned="true"#endif aria-label="Parliamentary record">
   <div class="house-bar" aria-live="polite">
     <h2>Record of debate</h2>
     #if(notice):
@@ -18,6 +18,7 @@
   #endif
   #if(replay):
     <a class="house-replay" href="/parliament/#(day)/gallery">Watch the debate in 3D <span aria-hidden="true">→</span></a>
+    #if(replay.audio.pending):<p class="house-remit house-audio" role="status">The Clerk is awaiting the recording. If delayed, the gallery will open with captions after 90 seconds.</p>#endif
   #endif
   <ol class="house-minutes" aria-live="polite" aria-relevant="additions">
     #for(line in interventions):

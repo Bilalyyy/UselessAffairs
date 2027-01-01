@@ -41,14 +41,68 @@ canvas:active {
   margin-bottom: auto;
   text-underline-offset: 0.2em;
 }
-#admission [role='status'] {
+#admission > p[role='status'] {
   font-style: italic;
+}
+#voice-status {
+  max-width: 32em;
+  color: #efd09d;
+  font: 600 .9rem/1.5 system-ui, sans-serif;
+}
+#voice-wait {
+  flex: none;
+  width: min(100%, 30rem);
+}
+#voice-wait p {
+  margin: 1.1rem 0 0;
+  min-height: 3em;
+  font: italic 1.12rem/1.5 Georgia, serif;
+  text-wrap: balance;
+}
+.sound-wave {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  height: 2rem;
+  width: min(100%, 16rem);
+  margin: auto;
+  color: #efd09d;
+}
+.sound-wave::before,
+.sound-wave::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: currentColor;
+  opacity: .5;
+  margin: 0 8px;
+}
+.sound-wave i {
+  width: 3px;
+  height: 100%;
+  background: currentColor;
+}
+.sound-wave i:nth-child(1), .sound-wave i:nth-child(9) { height: 22%; animation-delay: -.2s; }
+.sound-wave i:nth-child(2), .sound-wave i:nth-child(8) { height: 45%; animation-delay: -.4s; }
+.sound-wave i:nth-child(3), .sound-wave i:nth-child(7) { height: 78%; animation-delay: -.6s; }
+.sound-wave i:nth-child(4), .sound-wave i:nth-child(6) { height: 52%; animation-delay: -.8s; }
+@media (prefers-reduced-motion: no-preference) {
+  .sound-wave i { animation: chamber-pulse 1.3s ease-in-out infinite alternate; }
+  @keyframes chamber-pulse {
+    from { transform: scaleY(.28); }
+    to { transform: scaleY(1); }
+  }
+}
+@media (max-width: 440px) {
+  #voice-wait p { min-height: 4.5em; }
 }
 #enter {
   flex: none;
   background: #efd09d;
   color: #132840;
   padding: 0.85rem 1.5rem;
+  max-width: 100%;
+  white-space: normal;
   font-weight: bold;
 }
 #enter:hover {
@@ -74,6 +128,10 @@ canvas:active {
   margin: 0;
   font-weight: bold;
   color: #efcf93;
+}
+#replay-status:not([hidden]) {
+  display: block;
+  margin-top: .3em;
 }
 #admission small,
 #adjournment small {

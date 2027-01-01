@@ -1,7 +1,7 @@
 import Vapor
 
 struct ParliamentViewController: RouteCollection, Sendable {
-    let reader: any ParliamentaryReader
+    let reader: any ParliamentaryReader & ParliamentaryReplayReader
     let treasury: any CaseExpenditureReader
     var hasPlayer = false
     var recordings: (any RecordingReader)?
@@ -12,46 +12,69 @@ struct ParliamentViewController: RouteCollection, Sendable {
         routes.get("parliament", ":day", "minutes") { try await self.page($0, .minutes) }
         if hasPlayer {
             routes.get("parliament", ":day", "gallery") { try await self.page($0, .gallery) }
+            routes.get("parliament", ":day", "recording") { try await self.page($0, .recording) }
         }
     }
 
-    private enum Page { case record, minutes, gallery }
+    private enum Page { case record, minutes, gallery, recording }
 
     private func page(_ request: Request, _ page: Page) async throws -> Response {
         let time = now()
-        guard let day = request.parameters.get("day", as: Int.self), Sitting.isSession(day),
-              let gallery = try await reader.gallery(for: day, at: time)
-        else { throw Abort(.notFound) }
-        var model = ParliamentViewModel(gallery, day: day, at: time, hasPlayer: hasPlayer)
+        guard let day = request.parameters.get("day", as: Int.self), Sitting.isSession(day) else {
+            throw Abort(.notFound)
+        }
         let response: Response
-        switch page {
-        case .gallery:
-            guard var replay = model.replay else { throw Abort(.notFound) }
-            var source = Request.PageCapability.localRequests
-            do {
-                if let track = try await recordings?.recording(day: day) {
-                    replay.recording = track.url
-                    replay.frames = track.frames.map(String.init).joined(separator: ",")
-                    source = .recording(origin: track.origin)
-                }
-            } catch {
-                request.logger.warning("Parliamentary audio unavailable for sitting \(day)")
-            }
-            // Read the ledger after the recording so a delivered track always
-            // includes its charge, even if it arrived during this request.
-            replay.cost = await cost(of: day, logger: request.logger)
-            response = try await request.renderPage("ParliamentaryProceedings/gallery", replay,
-                                                    allowing: .media, source)
-        case .record, .minutes:
-            if case .broadcasting(let debate) = gallery, time >= debate.clock.adjournedAt {
-                model.cost = await cost(of: day, logger: request.logger)
-            }
-            let template = page == .minutes ? "ParliamentaryProceedings/minutes" : "ParliamentaryProceedings/index"
-            response = try await request.renderPage(template, model, allowing: .localRequests)
+        if page == .recording {
+            // Poll the same release clock as the register, without loading the private dossier
+            // or formatting the five interventions on every request.
+            guard try await reader.hasReplay(for: day, at: time) else { throw Abort(.notFound) }
+            let status = try await recording(day: day, at: time, logger: request.logger)
+            var update = RecordingUpdate(number: day, status: status)
+            if !update.pending { update.cost = await cost(of: day, logger: request.logger) }
+            response = Response()
+            try response.content.encode(update)
+        } else {
+            response = try await render(request, page, day: day, at: time)
         }
         response.headers.replaceOrAdd(name: .cacheControl, value: "no-store")
         if page != .record { response.headers.replaceOrAdd(name: "X-Robots-Tag", value: "noindex") }
         return response
+    }
+
+    private func recording(day: Int, at time: TimeInterval, logger: Logger) async throws -> RecordingStatus? {
+        do {
+            return try await recordings?.recording(day: day, at: time)
+        } catch {
+            logger.warning("Parliamentary audio unavailable for sitting \(day)")
+            throw Abort(.serviceUnavailable)
+        }
+    }
+
+    private func render(_ request: Request, _ page: Page, day: Int, at time: TimeInterval) async throws -> Response {
+        guard let gallery = try await reader.gallery(for: day, at: time) else { throw Abort(.notFound) }
+        var model = ParliamentViewModel(gallery, day: day, at: time, hasPlayer: hasPlayer)
+        var status: RecordingStatus?
+        if model.replay != nil {
+            // An unavailable recording must not prevent reading or playing the captions.
+            status = try? await recording(day: day, at: time, logger: request.logger)
+            model.replay?.audio = RecordingUpdate(number: day, status: status)
+        }
+        if page == .gallery {
+            guard var replay = model.replay else { throw Abort(.notFound) }
+            // The recording and its charge commit together. Read the ledger second.
+            replay.cost = await cost(of: day, logger: request.logger)
+            let source: Request.PageCapability = switch status {
+            case .pending(let origin): .recording(origin: origin)
+            case .ready(let track): .recording(origin: track.origin)
+            case nil: .localRequests
+            }
+            return try await request.renderPage("ParliamentaryProceedings/gallery", replay, allowing: .media, source)
+        }
+        if case .broadcasting(let debate) = gallery, time >= debate.clock.adjournedAt {
+            model.cost = await cost(of: day, logger: request.logger)
+        }
+        let template = page == .minutes ? "ParliamentaryProceedings/minutes" : "ParliamentaryProceedings/index"
+        return try await request.renderPage(template, model, allowing: .localRequests)
     }
 
     private func cost(of day: Int, logger: Logger) async -> String? {
@@ -62,6 +85,27 @@ struct ParliamentViewController: RouteCollection, Sendable {
         } catch {
             logger.warning("Treasury statement unavailable for sitting \(day)")
             return nil
+        }
+    }
+}
+
+// Initial admission and subsequent polls expose the same public recording fields.
+struct RecordingUpdate: Content {
+    let number: Int
+    let pending: Bool
+    var recording: String?
+    var frames: String?
+    var cost: String?
+
+    init(number: Int, status: RecordingStatus?) {
+        self.number = number
+        switch status {
+        case .pending: pending = true
+        case .ready(let track):
+            pending = false
+            recording = track.url
+            frames = track.frames.map(String.init).joined(separator: ",")
+        case nil: pending = false
         }
     }
 }
@@ -80,13 +124,12 @@ struct ParliamentViewModel: Encodable, Sendable {
         let question: String
         let cast: ParliamentaryCast
         let lines: [String]
-        var recording: String?
-        var frames: String?
+        var audio: RecordingUpdate?
         var cost: String?
     }
 
     var cost: String?
-    private(set) var replay: Replay?
+    var replay: Replay?
     let navigation = SiteSection.sittings.navigation
     let metadata: PageMetadata
     let day: Int
@@ -102,6 +145,9 @@ struct ParliamentViewModel: Encodable, Sendable {
             question = subject
             notice = "The House will sit as soon as both sides are in a position to disagree."
             refresh = 15
+        case .closed(let subject, let reason):
+            question = subject
+            notice = reason.notice
         case .unavailable(let subject):
             question = subject
             notice = "No parliamentary exchange was entered in the record for this sitting."

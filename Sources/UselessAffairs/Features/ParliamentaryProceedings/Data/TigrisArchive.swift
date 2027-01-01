@@ -21,10 +21,13 @@ struct TigrisArchive: VoiceArchive {
         name.wholeMatch(of: /[a-z0-9][a-z0-9-]{1,61}[a-z0-9]/) != nil
     }
 
+    static func origin(bucket: String) -> String? {
+        validBucket(bucket) ? "https://\(bucket).t3.tigrisfiles.io" : nil
+    }
+
     static func origin(of url: String, day: Int) -> String? {
         guard let host = URLComponents(string: url)?.host,
-              let bucket = host.split(separator: ".").first, validBucket(String(bucket)) else { return nil }
-        let origin = "https://\(bucket).t3.tigrisfiles.io"
+              let bucket = host.split(separator: ".").first, let origin = origin(bucket: String(bucket)) else { return nil }
         let prefix = "\(origin)/parliament/\(day)/"
         guard url.hasPrefix(prefix), url.dropFirst(prefix.count).wholeMatch(of: /[a-f0-9]{64}\.mp3/) != nil
         else { return nil }

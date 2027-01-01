@@ -54,8 +54,13 @@ protocol VoiceArchive: Sendable {
     func publish(_ audio: Data, day: Int) async throws -> String
 }
 
+enum RecordingStatus: Sendable {
+    case pending(origin: String)
+    case ready(RecordedVoices)
+}
+
 protocol RecordingReader: Sendable {
-    func recording(day: Int) async throws -> RecordedVoices?
+    func recording(day: Int, at time: TimeInterval) async throws -> RecordingStatus?
 }
 
 enum RecordingError: Error { case unavailable, invalidReceipt, staleClaim, notReleased }
@@ -67,10 +72,22 @@ struct RecordParliament: Sendable {
     var now: @Sendable () -> TimeInterval = { Date().timeIntervalSince1970 }
     var wait: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
 
+    static let attemptLimit = 2
+    private static let wakeInterval: TimeInterval = 300
+    private static let claimWindow: TimeInterval = 90
+
+    // The last chance to start is the final wake of the following sitting.
+    // A claim made at the end of that window may still be rendering.
+    static func canStillDeliver(day: Int, at time: TimeInterval, attempts: Int, claimedAt: TimeInterval?) -> Bool {
+        if let claimedAt, time < claimedAt + VoiceJob.lease { return true }
+        let lastWake = Sitting.start(of: day) + 2 * Sitting.seconds - wakeInterval
+        return attempts < attemptLimit && time <= lastWake + claimWindow
+    }
+
     func run() async throws -> Bool {
         let time = now()
         // Leave room for the watchdog, upload and transaction before the next wake.
-        guard time.truncatingRemainder(dividingBy: 300) <= 90 else { return false }
+        guard time.truncatingRemainder(dividingBy: Self.wakeInterval) <= Self.claimWindow else { return false }
         let current = Sitting(at: time).id
         for day in [current, current - 1] {
             guard let job = try await office.claim(day: day, at: time) else { continue }

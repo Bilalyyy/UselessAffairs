@@ -117,7 +117,7 @@ test('only the matching public Tigris object may be requested, without credentia
   }
   assert.equal(fetch.mock.callCount(), 0);
   const failed = prepareVoices(2000001, url, frames);
-  await new Promise(resolve => setImmediate(resolve));
+  await failed.settled;
   assert.equal(closed, 1);
   assert.equal(failed.take(), undefined);
   assert.equal(fetch.mock.callCount(), 1);
@@ -133,5 +133,7 @@ test('only the matching public Tigris object may be requested, without credentia
   const stalled = prepareVoices(2000001, url, frames);
   stalled.unlock();
   assert.equal(stalled.take(), undefined);
+  assert.equal(fetch.mock.calls[1].arguments[1].signal.aborted, false, 'a later replay can still use the track');
+  stalled.cancel();
   assert.equal(fetch.mock.calls[1].arguments[1].signal.aborted, true);
 });

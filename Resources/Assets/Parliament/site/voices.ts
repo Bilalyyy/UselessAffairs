@@ -1,4 +1,5 @@
 import { openingSeconds } from '../debate/player';
+import { followRecording } from './recording';
 
 const rate = 24_000;
 
@@ -114,12 +115,10 @@ function recordingIntegrity(day: number, url: string) {
   return 'sha256-' + btoa(String.fromCharCode(...bytes));
 }
 
-// The opening can start while the file is in flight. Commit to one clock
-// when the curtain falls, even if the recording arrives a moment later.
-export function prepareVoices(day: number, url?: string, frames?: string) {
-  if (!url || !frames) return;
-  const integrity = recordingIntegrity(day, url);
-  if (!integrity) return;
+// A delayed track can still arrive after captioned admission. Commit to one
+// clock when the curtain falls and keep the recording for the next viewing.
+export function prepareVoices(day: number, url?: string, frames?: string, pending = false) {
+  if (!pending && (!url || !frames || !recordingIntegrity(day, url))) return;
   let context: AudioContext;
   try {
     context = new AudioContext({ sampleRate: rate });
@@ -137,24 +136,38 @@ export function prepareVoices(day: number, url?: string, frames?: string) {
   }
 
   async function load(source: string, timing: string) {
+    const integrity = recordingIntegrity(day, source);
+    if (!integrity) return;
     const response = await fetch(source, {
       integrity, mode: 'cors', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
       signal: AbortSignal.any([request.signal, AbortSignal.timeout(8000)]),
     });
     if (!response.ok || !response.headers.get('content-type')?.startsWith('audio/mpeg')
-        || Number(response.headers.get('content-length')) > 4_000_000) return cancel();
+        || Number(response.headers.get('content-length')) > 4_000_000) return;
     const data = await response.arrayBuffer();
-    if (data.byteLength === 0 || data.byteLength > 4_000_000) return cancel();
+    if (data.byteLength === 0 || data.byteLength > 4_000_000) return;
     const audio = await context.decodeAudioData(data);
     if (!request.signal.aborted) ready = new Voices(context, audio, durations(timing, audio.duration));
   }
-  void load(url, frames).catch(cancel);
+
+  async function settle() {
+    const update = pending ? await followRecording(day, request.signal) : undefined;
+    const source = update?.recording ?? url;
+    const timing = update?.frames ?? frames;
+    if (!request.signal.aborted && typeof source === 'string' && typeof timing === 'string') {
+      await load(source, timing).catch(cancel);
+    }
+    if (!ready) cancel();
+    // A failed download does not invalidate a charge already posted by the Treasury.
+    return typeof update?.cost === 'string' ? update.cost : undefined;
+  }
+  const settled = settle();
   return {
+    settled,
     unlock() {
       if (!request.signal.aborted) void context.resume().catch(cancel);
     },
     take() {
-      if (!ready) cancel();
       return ready;
     },
     cancel,

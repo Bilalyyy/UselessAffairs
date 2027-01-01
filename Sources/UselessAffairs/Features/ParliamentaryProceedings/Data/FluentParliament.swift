@@ -53,7 +53,7 @@ struct FluentParliament: ParliamentaryClerk, ParliamentaryReader, ParliamentaryR
             guard let account = try await ResearchBudgetRecord.find(period.month, on: db) else { return nil }
             var budget = account.ledger
             try budget.start(period)
-            guard let timeout = turn.timeout(at: time, in: period, budget: budget) else { return nil }
+            guard case .available(let timeout) = turn.window(at: time, in: period, budget: budget) else { return nil }
 
             let row: ParliamentaryRecord
             if let existing {
@@ -110,6 +110,9 @@ struct FluentParliament: ParliamentaryClerk, ParliamentaryReader, ParliamentaryR
               let question = poll.report(at: time)?.winner.question else { return nil }
         guard sitting.id == day, try await Self.hasActiveCase(in: sitting, on: database)
         else { return .unavailable(question: question) }
+        if let reason = try await closure(in: sitting, at: time) {
+            return .closed(question: question, reason: reason)
+        }
         return .waiting(question: question)
     }
 
@@ -128,7 +131,31 @@ struct FluentParliament: ParliamentaryClerk, ParliamentaryReader, ParliamentaryR
             return time < broadcast.adjournedAt ? .live : .adjourned
         }
         guard try await Self.hasActiveCase(in: sitting, on: database) else { return nil }
+        if let reason = try await closure(in: sitting, at: time) { return .closed(reason) }
         return time < clock.galleryOpening ? .scheduled(opensAt: clock.galleryOpening) : .open
+    }
+
+    // Missing briefs can still arrive. The quarter's allowance and the time
+    // left to reserve the remaining turns can only decrease until publication.
+    private func closure(in sitting: Sitting, at time: TimeInterval) async throws -> GalleryClosure? {
+        let period = BudgetPeriod(Date(timeIntervalSince1970: time))
+        var budget = try await ResearchBudgetRecord.find(period.month, on: database)?.ledger ?? ResearchBudget()
+        try budget.start(period)
+        let row = try await ParliamentaryRecord.query(on: database)
+            .field(\.$reserved).field(\.$lines).filter(\.$id == sitting.id).first()
+        let filed = row?.lines.count ?? 0
+        guard let next = ParliamentaryTurn(rawValue: filed) else { return nil }
+        if let row, row.reserved > filed {
+            // The in-flight turn has already been paid for. Leave time for
+            // its response and local commit before treating it as abandoned.
+            let last = try await TreasuryEntryRecord.query(on: database)
+                .filter(\.$investigationID == Investigation.id(forConsultation: sitting.id))
+                .filter(\.$phase == .parliament).max(\.$recordedAt)
+            if let last, time - last > ParliamentaryTurn.filingGrace { return .interrupted }
+            return nil
+        }
+        if case .closed(let reason) = next.window(at: time, in: period, budget: budget) { return reason }
+        return nil
     }
 
     // The quarter-hour indicates a preference. Vacant seats go to ordinary

@@ -17,7 +17,12 @@ function minutes(lines = [], refresh, day = "42") {
       children: lines,
       append(...items) { lines.push(...items); },
       after(cost) { assert.equal(record.cost, undefined); record.cost = cost; },
-      before(replay) { assert.equal(record.replay, undefined); record.replay = replay; },
+      before(item) {
+        if (item === record.audio) return;
+        if (item.isAudio) { record.audio = item; return; }
+        assert.equal(record.replay, undefined);
+        record.replay = item;
+      },
     },
     status: {
       text: refresh ? (lines.length ? "Live" : "Waiting") : (lines.length ? "Adjourned" : "No sitting"),
@@ -28,6 +33,7 @@ function minutes(lines = [], refresh, day = "42") {
         ol: record.list,
         ".house-replay": record.replay,
         ".house-cost": record.cost,
+        ".house-audio": record.audio,
         ".house-notice": record.notice,
         ".house-bar strong": record.status,
       }[selector];
@@ -133,5 +139,26 @@ test("the replay link arrives once with the fifth public speech and survives adj
   await page.tick(fragment(5));
   assert.equal(page.house.replay, link);
   assert.equal(page.house.cost, "M$ 5,000");
+  assert.equal(page.timer, undefined);
+});
+
+test("adjourned minutes replace the provisional cost once narration has been delivered", async () => {
+  const page = openGallery();
+  const lines = ["Motion", "Opposition", "Reply", "Rebuttal", "Speaker"];
+  const waiting = minutes(lines, "15");
+  waiting.status.text = "Adjourned";
+  waiting.dataset.adjourned = "true";
+  waiting.audio = { isAudio: true, remove() { page.house.audio = null; } };
+  waiting.cost = { textContent: "M$ 5,000", replaceWith(next) { page.house.cost = next; } };
+  await page.tick(waiting);
+  assert.equal(page.house.status.text, "Adjourned");
+  assert.equal(page.house.cost.textContent, "M$ 5,000");
+  assert.ok(page.house.audio);
+  const complete = minutes(lines);
+  complete.cost = { textContent: "M$ 5,076" };
+  await page.tick(complete);
+  assert.equal(page.house.cost.textContent, "M$ 5,076");
+  assert.equal(page.house.audio, null);
+  assert.equal(page.house.list.children.length, 5);
   assert.equal(page.timer, undefined);
 });

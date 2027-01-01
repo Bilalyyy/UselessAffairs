@@ -13,6 +13,8 @@
     <p class="case-gallery" data-gallery="#(proceedings.gallery.state)">
       #if(proceedings.gallery.opensAt):
         <span role="timer" data-at="#(proceedings.gallery.opensAt)" data-label="#(proceedings.gallery.label)">Public gallery opens at #(proceedings.gallery.openingUTC) UTC</span>
+      #elseif(proceedings.gallery.state == "closed"):
+        <span role="status">#(proceedings.gallery.label)</span>
       #else:
         <a href="#(proceedings.gallery.path)">
           #if(proceedings.gallery.state == "live"):<strong>Live</strong>#endif

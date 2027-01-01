@@ -3,14 +3,25 @@ import Foundation
 enum ParliamentaryTurn: Int, CaseIterable, Sendable {
     case motion, opposition, reply, rebuttal, adjournment
 
+    private static let maximumSeconds = 45
+
+    // Leave a short grace period for the local commit after the maximum provider timeout.
+    static let filingGrace: TimeInterval = Double(maximumSeconds + 5)
+
+    enum Window {
+        case available(Duration)
+        case closed(GalleryClosure)
+    }
+
     // Share the time left after both briefs arrive. Leave a minute for the broadcast.
-    func timeout(at time: TimeInterval, in period: BudgetPeriod, budget: ResearchBudget) -> Duration? {
+    func window(at time: TimeInterval, in period: BudgetPeriod, budget: ResearchBudget) -> Window {
         let remaining = Self.allCases.count - rawValue
         let protectedCalls = (ResearchBudget.dailyModelCalls + Sitting.perDay - 1) / Sitting.perDay
         let available = SittingClock(period.sitting.id).publication - time - 60
         let seconds = available / Double(remaining)
-        guard seconds >= 15, budget.availableCalls(in: period) >= protectedCalls + remaining else { return nil }
-        return .seconds(min(45, seconds.rounded(.down)))
+        guard seconds >= 15 else { return .closed(.time) }
+        guard budget.availableCalls(in: period) >= protectedCalls + remaining else { return .closed(.funds) }
+        return .available(.seconds(min(Double(Self.maximumSeconds), seconds.rounded(.down))))
     }
 
     var office: String {
@@ -88,8 +99,13 @@ extension SittingClock {
     var galleryOpening: TimeInterval { examination - 15 }
 }
 
+enum GalleryClosure: Sendable, Equatable {
+    case funds, time, interrupted
+}
+
 /// The doors open on schedule even if the House has yet to convene.
 enum GalleryAccess: Equatable, Sendable {
+    case closed(GalleryClosure)
     case scheduled(opensAt: TimeInterval)
     case open
     case live
@@ -144,6 +160,7 @@ struct ParliamentaryBroadcast: Sendable {
 
 enum ParliamentaryGallery: Sendable {
     case waiting(question: String)
+    case closed(question: String, reason: GalleryClosure)
     case broadcasting(ParliamentaryBroadcast)
     case unavailable(question: String)
 }

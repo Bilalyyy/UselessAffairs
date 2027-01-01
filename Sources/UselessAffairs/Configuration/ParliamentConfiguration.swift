@@ -18,12 +18,23 @@ private func galleryInstalled(in publicDirectory: String) -> Bool {
     }
 }
 
+// Match the launcher's opt-in without exposing connector discovery to HTTP.
+private func narrationBucket(at root: URL) -> String? {
+    let engine = root.appendingPathComponent("runtime/kokoro")
+    let files = FileManager.default
+    guard files.fileExists(atPath: engine.appendingPathComponent("ready").path),
+          files.isExecutableFile(atPath: engine.appendingPathComponent("venv/bin/python").path) else { return nil }
+    if let name = Environment.get("MUA_TIGRIS_BUCKET"), !name.isEmpty { return name }
+    return try? String(contentsOf: engine.appendingPathComponent("bucket"), encoding: .utf8)
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+}
+
 /// Explicit opt-in only. Never run a parliamentary sitting from a web request or a case worker.
 @discardableResult
 func registerParliament(_ app: Application) throws -> (any ParliamentaryReplayReader)? {
     let clerk = FluentParliament(database: app.db)
     let root = URL(fileURLWithPath: app.directory.workingDirectory)
-    let office = FluentRecordingOffice(database: app.db)
+    let office = FluentRecordingOffice(database: app.db, narrationBucket: narrationBucket(at: root))
     let installed = galleryInstalled(in: app.directory.publicDirectory)
     try app.register(collection: ParliamentViewController(
         reader: clerk, treasury: FluentTreasury(database: app.db), hasPlayer: installed, recordings: office
