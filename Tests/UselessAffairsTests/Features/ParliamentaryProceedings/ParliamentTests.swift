@@ -892,6 +892,30 @@ struct ParliamentTests {
         try await decree.create(on: db)
     }
 
+    @Test func expiredGalleryInvitationLeadsBackToTheCaseWithoutAReplay() async throws {
+        try await withGallery(.complete) { app in
+            let clerk = FluentParliament(database: app.db)
+            #expect(try await clerk.galleryAccess(for: day, at: hour + 285) == .open)
+            let client = try app.testing()
+            let path = "/parliament/\(day)"
+            let response = try await client.sendRequest(.GET, path + "/gallery")
+            let html = response.body.string
+            #expect(response.status == .ok)
+            #expect(html.contains(question) && html.contains("No parliamentary exchange"))
+            #expect(html.contains("href=\"\(path)/decision\"") && html.contains("Follow the case"))
+            #expect(!html.contains("<script") && !html.contains("data-refresh") && !html.contains("id=\"enter\""))
+            #expect(!html.contains("Read the written record") && !html.contains("PRIVATE"))
+            #expect(try await client.sendRequest(.GET, "/parliament/\(day - 4)/gallery").status == .notFound)
+
+            let before = try await client.sendRequest(.GET, path + "/decision")
+            #expect(before.headers.first(name: .location) == "/consultations/\(day)")
+            try await publish(day, on: app.db)
+            let after = try await client.sendRequest(.GET, path + "/decision")
+            #expect(after.headers.first(name: .location) == "/decrees/1#ruling")
+            #expect(try await ParliamentaryRecord.query(on: app.db).count() == 0)
+        }
+    }
+
     @Test func exitsResolveTheSittingsOwnDecreeEvenIfItIsPublishedDuringPlayback() async throws {
         try await withGallery(.complete) { app in
             let worker = ConveneParliament(clerk: FluentParliament(database: app.db),

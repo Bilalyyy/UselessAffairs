@@ -45,7 +45,11 @@
         <noscript>JavaScript is required for the 3D gallery.</noscript>
       #endif
       #if(replay):<button id="enter" hidden>Begin proceedings</button>#endif
-      <a href="/parliament/#(day)">Read the written record</a>
+      #if(replay || refresh):
+        <a href="/parliament/#(day)">Read the written record</a>
+      #else:
+        <a href="/parliament/#(day)/decision">Follow the case <span aria-hidden="true">→</span></a>
+      #endif
     </section>
     #if(replay):
       <div id="adjournment" hidden>

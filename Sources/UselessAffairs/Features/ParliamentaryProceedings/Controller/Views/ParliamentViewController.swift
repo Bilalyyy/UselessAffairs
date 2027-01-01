@@ -77,9 +77,8 @@ struct ParliamentViewController: RouteCollection, Sendable {
         }
         if page == .gallery {
             if model.replay == nil {
-                // A card can still link here after the Clerk has cancelled a sitting.
-                // Show the closure notice, but never advertise a missing archive.
-                if case .unavailable = gallery { throw Abort(.notFound) }
+                // A stale invitation still identifies a public case. The reader
+                // returns nil for unknown sittings and those whose doors have yet to open.
                 return try await request.renderPage("ParliamentaryProceedings/gallery", model, allowing: .localRequests)
             }
             // The recording and its charge commit together. Read the ledger second.
