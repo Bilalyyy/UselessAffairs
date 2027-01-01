@@ -22,6 +22,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The recording supervisor tests use Python's standard library, absent from the Swift image.
+      - name: Check the daily launcher with offline stand-ins
+        run: sh Tests/Scripts/daily-cycle.sh
       - name: Test and build the public screening player
         working-directory: Resources/Assets/Parliament
         run: |
@@ -48,8 +51,6 @@ jobs:
           persist-credentials: false
       - name: Test locked dependencies on Linux
         run: swift test --disable-automatic-resolution --no-parallel -j 2
-      - name: Check the daily launcher with offline stand-ins
-        run: sh Tests/Scripts/daily-cycle.sh
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: gallery-assets
