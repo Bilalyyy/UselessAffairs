@@ -83,6 +83,14 @@ At admission and on each **Replay**, the browser draws one of three original sco
 
 The address keeps its own soundtrack. The loop begins with the chamber shot, drops in level for recorded speeches and fades before adjournment. The matching finale plays once over the closing statement. Mute controls both music and speech. Pause, seeking and tab suspension retain the selection. If either music file fails, the debate continues with the available narration and captions.
 
+### Indignation
+
+A reaction shot shows a listener performing the existing `Indignation` clip. Each member has a distinct sound in `audio/indignation.ts`. The public player loads the three appointed members' effects when the visitor enters. These short recordings were generated with OpenAI Sound, trimmed and mixed locally.
+
+Markers use seconds in each member's own animation. The camera gives every reaction the same 2.6 seconds, while the portrait viewer plays the original clip at its own speed. Both players trigger an effect only when the gesture moves forward across a marker. Eleanor Pritchard taps her pencil twice. Seeking, listening, speaking and automatic playback with reduced motion produce no gesture sounds. The shared mute button also silences effects.
+
+To check a cue, open `members.html` after building the gallery, select a portrait and press **Indignation**. The explicit preview remains available with reduced motion enabled. When changing a gesture, check the sound against the visible movement at both speeds.
+
 ## Verification
 
 Run `sh Tests/Scripts/daily-cycle.sh` to check both the recording supervisor and the launcher. The supervisor tests use only the Python 3 standard library. Run `swift test --filter Parliament` from the package directory. The tests use an in-memory database, simulated model replies and a mock Tigris transport. Run `npm test` under `Resources/Assets/Parliament` for audio timing, seeking and fallback tests. Run `node --test Tests/Frontend/parliament.test.mjs Tests/Frontend/progress.test.mjs` to check admission, live updates, reconnection and adjournment.
@@ -176,7 +184,7 @@ The scene pauses while hidden or while WebGL is unavailable. Reduced motion uses
 
 Open `index.html#debate` to bypass the address and start the five interventions from sitting 57. The chamber appears for three seconds before the question is displayed for five seconds. The speeches take 87 seconds. Use the timeline to seek, pause or replay the sitting. Escape or the close button returns to the manual gallery. Switching tabs suspends playback. Reduced motion keeps the subtitles and switches between still portraits.
 
-The preview restages the recorded debate about the landing angle of buttered toast. The rehearsal addresses the Motion by office so the transcript works with any cast. The replay is silent. Mouth movements follow the duration of a speech.
+The preview restages the recorded debate about the landing angle of buttered toast. The rehearsal addresses the Motion by office so the transcript works with any cast. The rehearsal has no narration. Choose **Watch debate** to enable gesture sounds. Mouth movements follow the duration of a speech.
 
 - `debate/toast.ts` supplies the local transcript. Only `preview/example.ts` selects this fixture and its table prop. Opening the preview never requests new speeches.
 - `debate/player.ts` computes the floor, subtitle and reaction from a single time in seconds. The 90-second ceiling applies to the speeches. Turn boundaries use the same cumulative rounding as the parliamentary record. The opening shot is separate. `debate/captions.ts` chooses breaks across each complete speech and weights reading time by words and characters.

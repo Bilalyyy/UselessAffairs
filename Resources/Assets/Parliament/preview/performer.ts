@@ -2,6 +2,8 @@ import { AnimationMixer, LoopOnce, Mesh, MeshStandardMaterial } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { AnimationDirector } from '../direction/animation';
 import type { Station } from '../stage';
+import { roster, type MemberID } from './roster';
+import type { IndignationSounds } from '../audio/indignation';
 
 // The preview plays the exported asset, so an external viewer receives the
 // same armature, materials and motion as the chamber.
@@ -20,7 +22,8 @@ export async function placeAsset(bytes: Uint8Array<ArrayBuffer>, station: Statio
   return { scene, animations };
 }
 
-export async function performer(bytes: Uint8Array<ArrayBuffer>, station: Station, name: string) {
+export async function performer(bytes: Uint8Array<ArrayBuffer>, station: Station, id: MemberID) {
+  const { name } = roster[id];
   const { scene, animations } = await placeAsset(bytes, station);
   // A stale or mislabelled model must never speak under another member's name.
   if (!scene.getObjectByName(name.replaceAll(' ', '_'))) {
@@ -49,7 +52,17 @@ export async function performer(bytes: Uint8Array<ArrayBuffer>, station: Station
     if (!busy()) gestures[gesture].reset().play();
   }
   const animation = new AnimationDirector(mixer, { listening: listen, ...gestures });
-  return { name, scene, mixer, listen, busy, play, animation };
+  function indignationTime() {
+    return gestures.indignation.isScheduled() ? gestures.indignation.time : 0;
+  }
+  function rehearse(seconds: number, effects: Pick<IndignationSounds, 'advance'>) {
+    const previous = indignationTime();
+    mixer.update(seconds);
+    const current = indignationTime();
+    if (current > previous) effects.advance(id, previous, current);
+  }
+  const indignationDuration = gestures.indignation.getClip().duration;
+  return { id, name, scene, mixer, listen, busy, play, animation, indignationTime, indignationDuration, rehearse };
 }
 
 // Use bind-pose coordinates so fine fibres stay attached during deformation.

@@ -118,7 +118,7 @@ for (const [name, model] of Object.entries(models)) {
     const { scene, listen, play, busy, mixer } = await performer(
       packed.subarray(4, -4),
       stations.opposition,
-      roster[name].name,
+      name,
     );
     assert.deepEqual(scene.position.toArray(), stations.opposition.origin);
     assert.equal(scene.rotation.y, stations.opposition.yaw);

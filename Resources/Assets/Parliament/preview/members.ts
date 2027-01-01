@@ -10,6 +10,7 @@ import { createChamber } from '../environment/chamber';
 import { contactShadow } from '../environment/details';
 import { deskHeight, stations } from '../stage';
 import { performer } from './performer';
+import { IndignationSounds } from '../audio/indignation';
 import { memberAsset } from './memberAsset';
 import { handContacts, memberIDs, portraitID, roster, type MemberID } from './roster';
 
@@ -31,6 +32,7 @@ function release(actor: Actor) {
 }
 
 function portraits() {
+  const effects = new IndignationSounds(memberIDs);
   const renderer = new WebGLRenderer({ canvas, antialias: true });
   renderer.toneMapping = ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.16;
@@ -53,7 +55,7 @@ function portraits() {
     clearTimeout(timer);
     if (!actor || document.hidden || lost) return;
     const now = performance.now();
-    actor.mixer.update((now - last) / 1000);
+    actor.rehearse((now - last) / 1000, effects);
     last = now;
     button('speak').disabled = button('react').disabled = actor.busy();
     renderer.render(scene, camera);
@@ -78,6 +80,7 @@ function portraits() {
     draw();
   }
   function playback() {
+    if (document.hidden) effects.stop();
     if (!actor) return;
     if (reduced.matches) actor.listen.stop();
     else actor.listen.play();
@@ -85,6 +88,7 @@ function portraits() {
     draw();
   }
   async function select(id: MemberID) {
+    effects.stop();
     pending?.abort();
     const request = new AbortController();
     pending = request;
@@ -105,7 +109,7 @@ function portraits() {
       const data = await memberAsset(id, signal);
       if (signal.aborted) return;
       station = desk === deskHeight.high ? stations.speaker : stations.motion;
-      const next = await performer(data, station, name);
+      const next = await performer(data, station, id);
       // glTF parsing may complete after the visitor has moved to another seat.
       if (signal.aborted) return release(next);
       actor = next;
@@ -155,11 +159,13 @@ function portraits() {
   ] as const)
     button(id).onclick = () => {
       if (!actor) return;
+      if (gesture === 'indignation') effects.enable();
       actor.play(gesture);
       last = performance.now();
       draw();
     };
   canvas.addEventListener('webglcontextlost', () => {
+    effects.stop();
     lost = true;
     clearTimeout(timer);
   });

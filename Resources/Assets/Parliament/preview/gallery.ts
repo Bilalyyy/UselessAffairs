@@ -3,6 +3,7 @@ import type { Office } from '../stage';
 import { prepareStage, type Sitting, type LoadAsset } from './stage';
 import { openingAddress } from './opening';
 import { broadcast } from './broadcast';
+import { IndignationSounds } from '../audio/indignation';
 import { CameraDirector } from '../direction/camera';
 import { shots, cabinetView } from '../direction/views';
 import { memberAsset } from './memberAsset';
@@ -50,7 +51,8 @@ export async function openGallery(sitting: Sitting, exhibit?: () => Object3D) {
   const speech = document.querySelector<HTMLButtonElement>('#speak')!;
   const watch = document.querySelector<HTMLButtonElement>('#watch')!;
   const leave = document.querySelector<HTMLButtonElement>('#leave')!;
-  const show = broadcast(player, cast, director, playback);
+  const effects = new IndignationSounds(Object.values(cast).map(member => member.id));
+  const show = broadcast(player, cast, director, playback, { effects });
   const opening = openingAddress(minister, director, reducedMotion, () => {
     location.hash = 'debate';
   });
@@ -74,6 +76,7 @@ export async function openGallery(sitting: Sitting, exhibit?: () => Object3D) {
   // Explicit gestures remain available when automatic motion is disabled.
   function playback() {
     clearTimeout(timer);
+    if (lost || document.hidden) effects.stop();
     if (opening.active) {
       opening.suspend(lost || document.hidden);
       return;
@@ -109,7 +112,7 @@ export async function openGallery(sitting: Sitting, exhibit?: () => Object3D) {
       cabinet.update(elapsed);
       if (!director.moving) render(director.camera);
     } else if (member) {
-      member.mixer.update(elapsed);
+      member.rehearse(elapsed, effects);
       if (!director.moving) render(director.camera);
     }
     scheduleFrame();
@@ -135,6 +138,8 @@ export async function openGallery(sitting: Sitting, exhibit?: () => Object3D) {
     playback();
   };
   reaction.onclick = () => {
+    effects.enable();
+    effects.muted = false;
     member?.play('indignation');
     playback();
   };
@@ -148,6 +153,7 @@ export async function openGallery(sitting: Sitting, exhibit?: () => Object3D) {
   function choose(index: number) {
     const returningFromCabinet = closeup && current === index;
     if (current !== index) {
+      effects.stop();
       member?.mixer.stopAllAction();
       const { office } = shots[index];
       member = occupantAt(office);
@@ -186,7 +192,7 @@ export async function openGallery(sitting: Sitting, exhibit?: () => Object3D) {
     if (location.hash === '#debate') {
       nav.hidden = true;
       canvas.setAttribute('aria-label', 'Re-enactment in the debating chamber');
-      show.open();
+      show.open(opening.muted);
       resize();
       playback();
     } else {
@@ -200,6 +206,8 @@ export async function openGallery(sitting: Sitting, exhibit?: () => Object3D) {
     }
   }
   watch.onclick = () => {
+    effects.stop();
+    effects.enable();
     clearTimeout(timer);
     member?.mixer.stopAllAction();
     cabinet.finish();
@@ -311,6 +319,7 @@ export async function openGallery(sitting: Sitting, exhibit?: () => Object3D) {
   // Captions can also change the space left for the chamber at high text zoom.
   new ResizeObserver(resize).observe(canvas);
   canvas.addEventListener('webglcontextlost', () => {
+    effects.stop();
     lost = true;
     if (opening.active) opening.suspend(true);
     clearTimeout(timer);

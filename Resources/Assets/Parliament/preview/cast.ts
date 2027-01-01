@@ -1,6 +1,6 @@
 import type { Seat } from '../debate/player';
 import { stations } from '../stage';
-import { roster, type Assignments, type MemberID } from './roster';
+import type { Assignments, MemberID } from './roster';
 import { performer } from './performer';
 
 type LoadModel = (id: MemberID, signal: AbortSignal) => Promise<Uint8Array<ArrayBuffer>>;
@@ -12,8 +12,7 @@ export async function seatMembers(ids: Assignments, load: LoadModel, request = n
   async function actor(office: Seat) {
     const id = ids[office];
     const data = await load(id, request.signal);
-    const member = await performer(data, stations[office], roster[id].name);
-    return { id, ...member };
+    return performer(data, stations[office], id);
   }
   try {
     const [motion, opposition, speaker] = await Promise.all([

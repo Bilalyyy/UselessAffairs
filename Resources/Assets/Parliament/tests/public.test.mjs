@@ -119,7 +119,7 @@ test('music shares the broadcast controls and only Replay requests a new score',
       return undefined;
     },
   };
-  const show = broadcast(player, {}, { present() {} }, () => show.syncAudio(false), voice, music);
+  const show = broadcast(player, {}, { present() {} }, () => show.syncAudio(false), { voice, music });
   show.open(true);
   show.syncAudio(false);
   show.draw(true);

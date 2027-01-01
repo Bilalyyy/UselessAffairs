@@ -8,8 +8,10 @@ const { metafile } = await build({
   outdir: '../../../runtime/parliament-tests',
   outExtension: { '.js': '.mjs' },
   bundle: true,
+  loader: { '.mp3': 'file' },
   platform: 'node',
   format: 'esm',
   metafile: true,
 });
-execFileSync(process.execPath, ['--test', ...Object.keys(metafile.outputs)], { stdio: 'inherit' });
+const suites = Object.keys(metafile.outputs).filter(path => path.endsWith('.test.mjs'));
+execFileSync(process.execPath, ['--test', ...suites], { stdio: 'inherit' });

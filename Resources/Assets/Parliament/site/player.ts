@@ -1,6 +1,7 @@
 import { DebatePlayer } from '../debate/player';
 import { prepareVoices } from './voices';
-import { prepareMusic } from './music';
+import { ChamberMusic } from './music';
+import { IndignationSounds } from '../audio/indignation';
 import { CameraDirector } from '../direction/camera';
 import { shots } from '../direction/views';
 import { broadcast } from '../preview/broadcast';
@@ -51,13 +52,14 @@ async function prepare() {
   if (closing) main.querySelector('#broadcast .minutes')!.append(closing);
   const camera = new CameraDirector(shots[0], render);
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-  let music: ReturnType<typeof prepareMusic>;
+  const effects = new IndignationSounds(Object.values(cast).map(member => member.id));
+  let music: ChamberMusic | undefined;
   let show: ReturnType<typeof broadcast> | undefined;
   const opening = openingAddress(minister, camera, reduced, () => {
     opening.close();
     const voice = recording?.take();
     const player = voice ? new DebatePlayer(sitting, voice.lengths) : stage.player;
-    show = broadcast(player, cast, camera, refresh, voice, music);
+    show = broadcast(player, cast, camera, refresh, { voice, music, effects });
     show.open(opening.muted);
     fit(camera);
     refresh();
@@ -129,7 +131,14 @@ async function prepare() {
   resize();
   enter.onclick = () => {
     recording?.unlock();
-    music = prepareMusic();
+    try {
+      const audio = new AudioContext();
+      effects.enable(audio);
+      music = new ChamberMusic(audio);
+      void music.select();
+    } catch {
+      // The independent narration and caption clocks remain available.
+    }
     admission.hidden = true;
     opening.open();
   };

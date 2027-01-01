@@ -139,13 +139,3 @@ export class ChamberMusic {
     }
   }
 }
-
-export function prepareMusic() {
-  try {
-    const music = new ChamberMusic(new AudioContext());
-    void music.select();
-    return music;
-  } catch {
-    return undefined;
-  }
-}
