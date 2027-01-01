@@ -24,6 +24,20 @@ struct SittingBoard: Sendable {
     var inSession: [Entry] {
         entries.filter { $0.date <= time && $0.state != .voting }.sorted { $0.date < $1.date }
     }
+
+    /// Prefer the current slot to an overrun. Within a slot, a called case
+    /// takes precedence over a booking still waiting to be called.
+    var featuredSitting: Entry? {
+        let ongoing = inSession
+        let onTime = ongoing.filter { $0.date >= current.start }
+        let candidates = onTime.isEmpty ? ongoing : onTime
+        return candidates.first { $0.state != .scheduled } ?? candidates.first
+    }
+
+    var openBallot: Entry? {
+        upcoming.first { $0.state == .voting && $0.consultation != nil }
+    }
+
     var upcoming: [Entry] {
         entries.filter { $0.date > time }.sorted { $0.date < $1.date }
     }

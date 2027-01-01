@@ -34,24 +34,25 @@ struct SittingViewModel: Encodable, Sendable {
             slot = slot.next
         }
         upcoming = schedule.sorted { $0.date < $1.date }.map { Row($0, now: time) }
+        let active = board.featuredSitting.map { Row($0, now: time) }
+        (headline, treasuryNotice) = Self.announcement(for: board, active: active)
+    }
+
+    // The homepage needs the same announcement without formatting an entire docket.
+    static func announcement(for board: SittingBoard, active: Row?) -> (headline: String, treasuryNotice: String?) {
         if let release = board.deliberationsSuspendedUntil {
             let date = Date(timeIntervalSince1970: release.start)
             let midnight = release.indexToday == 0
             let hour = midnight ? "midnight" : date.formatted(Date.VerbatimFormatStyle.utcClock)
-            headline = "New deliberations suspended until \(hour) UTC"
-            treasuryNotice = midnight
+            let notice = midnight
                 ? "The Ministry has exhausted its daily allowance for thought. The next convoy of funds is due at midnight UTC."
                 : "The Minister has requested permission to think on credit. The Treasury declined without a second thought. The next instalment is due at \(hour) UTC."
-            return
+            return ("New deliberations suspended until \(hour) UTC", notice)
         }
-        treasuryNotice = nil
-        if let active = current.first {
-            headline = active.kind + " · " + (active.late ? "Overrunning" : active.status)
-        } else if upcoming.contains(where: { $0.voting }) {
-            headline = "Public consultation · Voting open"
-        } else {
-            headline = "Between sittings"
+        if let active {
+            return (active.kind + " · " + (active.late ? "Overrunning" : active.status), nil)
         }
+        return (board.openBallot == nil ? "Between sittings" : "Public consultation · Voting open", nil)
     }
 
     struct Row: Encodable, Sendable {
@@ -63,7 +64,6 @@ struct SittingViewModel: Encodable, Sendable {
         let path: String?
         let late: Bool
         let delay: Int
-        let voting: Bool
 
         init(_ item: SittingBoard.Entry, now: TimeInterval) {
             let date = Date(timeIntervalSince1970: item.date)
@@ -73,7 +73,6 @@ struct SittingViewModel: Encodable, Sendable {
             question = item.question
             delay = max(0, Int((now - item.date - Sitting.seconds) / 60))
             late = item.state != .issued && item.date + Sitting.seconds <= now
-            voting = item.state == .voting
             let title = switch item.procedure {
             case .ordinary: "Ordinary proceedings"
             case .appeal: "Administrative appeal"

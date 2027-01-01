@@ -52,7 +52,12 @@ private func registerPublicRecords(_ app: Application, sessions: Bool, replays: 
     let ministry = ReadMinistry(
         decrees: reader, ballots: FluentClosedBallotReader(database: app.db), treasury: treasury
     )
-    try app.register(collection: MinistryViewController(ministry: ministry, replays: replays))
+    var home = MinistryViewController(ministry: ministry, replays: replays)
+    if sessions {
+        home.sittings = FluentSittingReader(database: app.db)
+        home.galleryAccess = FluentParliament(database: app.db).galleryAccess
+    }
+    try app.register(collection: home)
     let register = ReadDecreeRegister(reader: reader, treasury: treasury)
     let citizens = FluentCitizenRegister(database: app.db)
     try app.register(collection: DecreeRegisterViewController(

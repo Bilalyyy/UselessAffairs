@@ -5,7 +5,7 @@ struct ConsultationViewController: RouteCollection, Sendable {
     let cases: any ConsultationCaseReader
     let secure: Bool
     let replays: ReplayLinks
-    var galleryAccess: (@Sendable (Int, TimeInterval) async throws -> GalleryAccess?)?
+    var galleryAccess: CaseGalleryViewModel.Access?
     var now: @Sendable () -> TimeInterval = { Date().timeIntervalSince1970 }
 
     func boot(routes: any RoutesBuilder) throws {
@@ -35,17 +35,9 @@ struct ConsultationViewController: RouteCollection, Sendable {
 
     private func proceedings(for day: Int, at time: TimeInterval, logger: Logger) async throws -> CaseProgressViewModel? {
         guard let status = try await cases.status(for: day, at: time) else { return nil }
-        var gallery: CaseGalleryViewModel?
-        // A missing parliamentary archive must never interrupt an official ballot.
-        if let galleryAccess, Sitting.isSession(day) {
-            do {
-                if let access = try await galleryAccess(day, time) {
-                    gallery = CaseGalleryViewModel(access, day: day, hasPlayer: replays.hasPlayer)
-                }
-            } catch {
-                logger.warning("Parliamentary archive unavailable for sitting \(day)")
-            }
-        }
+        let gallery = await CaseGalleryViewModel.read(
+            for: day, at: time, access: galleryAccess, hasPlayer: replays.hasPlayer, logger: logger
+        )
         return CaseProgressViewModel(status, day: day, now: time, gallery: gallery)
     }
 

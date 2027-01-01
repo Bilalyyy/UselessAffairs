@@ -11,7 +11,8 @@ struct MinistryViewModel: Encodable, Sendable {
         path: "/"
     )
     let navigation = SiteSection.ministry.navigation
-    let directory = MinistryDirectory()
+    let directory: MinistryDirectory?
+    var activity: MinistryActivityViewModel?
     let reference: String?
     let decreeLink: String?
     let replayLink: String?
@@ -20,7 +21,8 @@ struct MinistryViewModel: Encodable, Sendable {
     let figures: [Figure]
     let expenditureNote: String?
 
-    init(_ latest: MinistryCase?, replayLink: String? = nil) {
+    init(_ latest: MinistryCase?, replayLink: String? = nil, includeDirectory: Bool = true) {
+        directory = includeDirectory ? MinistryDirectory() : nil
         reference = latest?.reference
         // A saved link must still reach this decree after it leaves the first page.
         decreeLink = latest.map { PublicRecordPath.decree($0.publicationID) }

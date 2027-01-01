@@ -11,6 +11,7 @@ function openPage(pathname = "/consultations", search = "") {
   const listeners = {};
   const requests = [];
   const label = {};
+  const offline = { hidden: true };
   const strip = {
     classList: {
       toggle(name, active) { strip[name] = active; },
@@ -20,16 +21,18 @@ function openPage(pathname = "/consultations", search = "") {
   const clock = { closest: selector => selector === ".sitting-strip" ? strip : null };
   const page = { record: "old", currentTime: 500, next: 900, links: ["/decrees/12"], pending: 0 };
   const current = {
-    contains: item => item === current,
+    contains: item => item === current || (item && item === page.focusedLink),
     querySelector: () => null,
     querySelectorAll: () => [],
     isEqualNode: () => false,
     replaceWith: next => { page.record = next.record; },
     id: "MUA-DEC-12",
+    dataset: { now: 500, next: 900, refreshAt: 505, headline: "Ordinary proceedings" },
+    innerHTML: "before",
   };
   const document = {
     hidden: false,
-    getElementById: () => null,
+    getElementById: id => pathname === "/" ? { "ministry-activity": current, "activity-offline": offline }[id] : null,
     addEventListener: (event, fn) => { listeners[event] = fn; },
     querySelector: selector => ({
       "[data-activity]": label, "[data-countdown]": clock, "article.decree": current, "#decree-results": current,
@@ -38,7 +41,9 @@ function openPage(pathname = "/consultations", search = "") {
   class DOMParser {
     parseFromString() {
       return {
-        getElementById: () => ({
+        getElementById: id => ({
+          ...current, id, innerHTML: "after", record: "new",
+          querySelector: selector => selector === ".sitting-next" ? page.ballot : null,
           dataset: { now: page.currentTime, next: page.next, headline: "Administrative appeal" },
           querySelectorAll: () => page.links.map((href, index) => ({
             getAttribute: () => href, closest: () => index < page.pending ? null : {},
@@ -66,7 +71,7 @@ function openPage(pathname = "/consultations", search = "") {
     timers.delete(fn);
     return fn();
   }
-  return { document, label, clock, strip, page, requests, current, timers, listeners, run, advance(ms) { now += ms; } };
+  return { document, label, clock, strip, offline, page, requests, current, timers, listeners, run, advance(ms) { now += ms; } };
 }
 
 test("the sitting clock uses the server time and never reloads a voting form", async () => {
@@ -187,4 +192,55 @@ test("a visitor arriving in the final minutes sees the warning immediately", asy
   view.advance(91000);
   await view.run("refresh");
   assert.equal(view.strip["closing-soon"], false);
+});
+
+test("home uses its embedded clock then checks admission without fetching the entire site", async () => {
+  const view = openPage("/");
+  assert.equal(view.clock.textContent, "06:40");
+  assert.equal(view.label.textContent, "Ordinary proceedings");
+  assert.deepEqual(view.requests, []);
+  assert.ok([...view.timers.values()].includes(6000));
+  view.page.currentTime = 506;
+  await view.run("refresh");
+  assert.equal(view.clock.textContent, "06:34");
+  assert.equal(view.page.record, "new");
+  assert.deepEqual(view.requests, ["/ministry/activity"]);
+  assert.ok([...view.timers.values()].includes(30000));
+});
+
+test("home retains the last edition during an outage and resumes after recovery", async () => {
+  const view = openPage("/");
+  view.page.offline = true;
+  await view.run("refresh");
+  assert.equal(view.offline.hidden, false);
+  assert.equal(view.page.record, "old");
+  view.page.offline = false;
+  await view.run("refresh");
+  assert.equal(view.page.record, "new");
+  assert.equal(view.offline.hidden, true);
+  view.document.hidden = true;
+  view.listeners.visibilitychange();
+  assert.equal(view.timers.size, 0);
+});
+
+test("home updates while a ballot link has focus without switching to another ballot", async () => {
+  for (const same of [true, false]) {
+    const view = openPage("/");
+    const href = "/consultations/1234";
+    view.document.activeElement = view.page.focusedLink = {
+      getAttribute: () => href,
+      closest: selector => selector === ".sitting-next",
+    };
+    let focused;
+    view.page.ballot = {
+      querySelectorAll: () => [{
+        getAttribute: () => same ? href : "/consultations/1235",
+        focus: () => { focused = "vote"; },
+      }],
+      querySelector: selector => selector === "h2" ? { focus: () => { focused = "heading"; } } : null,
+    };
+    await view.run("refresh");
+    assert.equal(view.page.record, "new");
+    assert.equal(focused, same ? "vote" : "heading");
+  }
 });

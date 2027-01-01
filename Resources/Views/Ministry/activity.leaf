@@ -1,0 +1,97 @@
+#if(sessionMode):
+  <div id="ministry-activity"#if(activity): data-now="#(activity.timestamp)" data-next="#(activity.next)" data-headline="#(activity.headline)" data-refresh-at="#(activity.refreshAt)"#endif>
+    #if(activity):
+      <div class="business" aria-label="Current business" role="region">
+        <section class="sitting-now">
+          #if(activity.current):
+            <h2 tabindex="-1">In session · #(activity.current.kind)</h2>
+            <p>#(activity.current.question)</p>
+            <div class="business-detail">
+              #if(activity.current.late):<strong>Overrunning · </strong>#endif
+              #if(activity.gallery.state == "live"):
+                Parliamentary debate in progress
+              #elseif(activity.gallery.state == "open"):
+                The House is convening.
+              #else:
+                #(activity.current.status)
+                #if(activity.gallery.openingUTC): · Gallery opens at #(activity.gallery.openingUTC) UTC#endif
+              #endif
+            </div>
+            <div class="business-actions">
+              #if(activity.gallery.path):
+                <a class="admission" href="#(activity.gallery.path)">
+                  #if(activity.gallery.state == "live"):<strong>Live</strong>#endif
+                  #(activity.gallery.label) <span aria-hidden="true">→</span>
+                </a>
+              #endif
+              #if(activity.current.path):
+                <a href="#(activity.current.path)">Follow the case</a>
+              #else:
+                <a href="/sittings">Follow the sitting</a>
+              #endif
+            </div>
+          #else:
+            <h2 tabindex="-1">Between sittings</h2>
+            <p>The Clerk is awaiting the next item of business.</p>
+            <div class="business-actions"><a href="/sittings">View the order of business <span aria-hidden="true">→</span></a></div>
+          #endif
+        </section>
+        <section class="sitting-next">
+          #if(activity.ballot):
+            <h2 tabindex="-1">Public consultation · Voting open</h2>
+            <p>Which matter should the Ministry investigate next?</p>
+            <div class="business-detail">Voting closes at <time datetime="#(activity.ballot.stamp)">#(activity.ballot.closing) UTC</time></div>
+            <div class="business-actions"><a class="vote-link" href="#(activity.ballot.path)">Vote now <span aria-hidden="true">→</span></a></div>
+          #else:
+            <h2 tabindex="-1">Public consultation</h2>
+            <p>No vote is currently open.</p>
+            <div class="business-detail">The Ministry respectfully requests that you retain your opinion.</div>
+            <div class="business-actions"><a href="/consultations">Consultation register <span aria-hidden="true">→</span></a></div>
+          #endif
+        </section>
+      </div>
+      #if(activity.suspended):
+        <p class="business-note">#(activity.headline). Voting and publication may proceed. <a href="/sittings">View the Treasury notice</a></p>
+      #endif
+      #if(activity.order.path):
+        <aside class="latest-order">
+          <h2 tabindex="-1">Latest order · #(activity.order.kind)</h2>
+          <a href="#(activity.order.path)">#(activity.order.question) <span aria-hidden="true">→</span></a>
+        </aside>
+      #endif
+    #else:
+      <p class="business-note">The Clerk is checking the <a href="/sittings">order of business</a>.</p>
+    #endif
+#endif
+    <section class="case-file" aria-labelledby="file-title">
+      #if(question):
+        <div class="case-heading">
+          <h2 id="file-title" tabindex="-1">Latest case · #(reference)</h2>
+          <a href="#(decreeLink)">Read the decree <span aria-hidden="true">→</span></a>
+        </div>
+        <p class="case-question">#(question)</p>
+      #else:
+        <h2 id="file-title" tabindex="-1">Standing orders</h2>
+      #endif
+      <dl>
+        #for(figure in figures):
+          <div><dt>#(figure.label)</dt><dd>#(figure.value)</dd></div>
+        #endfor
+      </dl>
+      #if(expenditureNote):
+        <p class="expenditure-note">#(expenditureNote)</p>
+      #endif
+      #if(replayLink || reportLink):
+        <div class="file-links">
+          #if(replayLink):
+            <a href="#(replayLink)">Watch the parliamentary debate</a>
+          #endif
+          #if(reportLink):
+            <a href="#(reportLink)">Electoral integrity report</a>
+          #endif
+        </div>
+      #endif
+    </section>
+#if(sessionMode):
+  </div>
+#endif

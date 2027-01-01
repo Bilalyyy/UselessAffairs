@@ -1,6 +1,23 @@
-import Foundation
+import Vapor
 
 struct CaseGalleryViewModel: Encodable {
+    typealias Access = @Sendable (Int, TimeInterval) async throws -> GalleryAccess?
+
+    // The home and consultation pages share the same public admission rules.
+    // An unavailable gallery must never block a vote or hide the case.
+    static func read(
+        for day: Int?, at time: TimeInterval, access: Access?, hasPlayer: Bool, logger: Logger
+    ) async -> Self? {
+        guard let day, Sitting.isSession(day), let access else { return nil }
+        do {
+            guard let status = try await access(day, time) else { return nil }
+            return Self(status, day: day, hasPlayer: hasPlayer)
+        } catch {
+            logger.warning("Parliamentary archive unavailable for sitting \(day)")
+            return nil
+        }
+    }
+
     let state: String
     let label: String
     let path: String?

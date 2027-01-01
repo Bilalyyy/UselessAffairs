@@ -1,6 +1,6 @@
 #extend("Shared/layout"):
   #export("head"):
-    <link rel="stylesheet" href="/assets/ministry/directory.css">
+    <link rel="stylesheet" href="/assets/ministry/directory.css?v=2">
     <script defer src="/assets/ministry/directory.js"></script>
   #endexport
   #export("content"):
@@ -17,33 +17,10 @@
       <img src="/assets/ministry/premises.svg" width="480" height="242" alt="">
     </div>
 
-    <section class="case-file" aria-labelledby="file-title">
-      #if(question):
-        <h2 id="file-title">Latest case · #(reference)</h2>
-        <p class="case-question">#(question)</p>
-      #else:
-        <h2 id="file-title">Standing orders</h2>
-      #endif
-      <dl>
-        #for(figure in figures):
-          <div><dt>#(figure.label)</dt><dd>#(figure.value)</dd></div>
-        #endfor
-      </dl>
-      #if(expenditureNote):
-        <p class="expenditure-note">#(expenditureNote)</p>
-      #endif
-      #if(question):
-        <div class="file-links">
-          <a href="#(decreeLink)">Read the decree</a>
-          #if(replayLink):
-            <a href="#(replayLink)">Watch the parliamentary debate</a>
-          #endif
-          #if(reportLink):
-            <a href="#(reportLink)">Electoral integrity report</a>
-          #endif
-        </div>
-      #endif
-    </section>
+    #if(sessionMode):
+      <p class="business-note" id="activity-offline" role="status" hidden>Live updates are paused. The last confirmed business is shown below.</p>
+    #endif
+    #extend("Ministry/activity")
 
     <nav class="contents" aria-label="On this page">
       <a href="\#appointments">Appointments</a>

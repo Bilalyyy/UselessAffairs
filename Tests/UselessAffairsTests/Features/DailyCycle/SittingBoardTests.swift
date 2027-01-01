@@ -109,6 +109,11 @@ struct SittingBoardTests {
             let home = try await client.sendRequest(.GET, "/").body.string
             #expect(home.contains(#"href="/sittings">Sittings</a>"#))
             #expect(home.contains(#"href="/" aria-current="page""#))
+            let activity = try await client.sendRequest(.GET, "/ministry/activity")
+            #expect(activity.status == .ok)
+            #expect(activity.body.string.contains("id=\"ministry-activity\""))
+            #expect(!activity.body.string.contains("test-marker"))
+            #expect(!activity.body.string.contains("<form"))
             let fragment = try await client.sendRequest(.GET, "/sittings/live")
             #expect(fragment.headers.first(name: .cacheControl) == "no-store")
             #expect(fragment.headers.first(name: "X-Robots-Tag") == "noindex")
@@ -173,6 +178,7 @@ struct SittingBoardTests {
         }) { app in
             let client = try app.testing()
             #expect(try await client.sendRequest(.GET, "/sittings").status == .notFound)
+            #expect(try await client.sendRequest(.GET, "/ministry/activity").status == .notFound)
             let home = try await client.sendRequest(.GET, "/").body.string
             #expect(!home.contains("sittings/live.js") && !home.contains(#"href="/sittings""#))
             #expect(home.contains(#"href="/decrees">Decrees</a>"#))
