@@ -1,3 +1,5 @@
+import { DebatePlayer } from '../debate/player';
+import { prepareVoices, type Voices } from './voices';
 import { CameraDirector } from '../direction/camera';
 import { shots } from '../direction/views';
 import { broadcast } from '../preview/broadcast';
@@ -30,8 +32,16 @@ async function prepare() {
   canvas.setAttribute('aria-label', 'Parliamentary debate · Sitting No. ' + sitting.number);
   const context = canvas.getContext('webgl2', { antialias: true });
   if (!context) throw new Error('WebGL 2 unavailable');
-  const { player, cast, minister, render, fit, refreshLighting } = await prepareStage(canvas, sitting, load);
-  if (context.isContextLost()) throw new Error('WebGL 2 interrupted during setup');
+  const recording = prepareVoices(sitting.number, admission.dataset.recording, admission.dataset.frames);
+  const stage = await prepareStage(canvas, sitting, load).catch(error => {
+    recording?.cancel();
+    throw error;
+  });
+  const { cast, minister, render, fit, refreshLighting } = stage;
+  if (context.isContextLost()) {
+    recording?.cancel();
+    throw new Error('WebGL 2 interrupted during setup');
+  }
   const main = document.querySelector('main')!;
   main.prepend(canvas);
   // Only the static, bundled controls go through the HTML parser.
@@ -40,10 +50,14 @@ async function prepare() {
   if (closing) main.querySelector('#broadcast .minutes')!.append(closing);
   const camera = new CameraDirector(shots[0], render);
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-  const show = broadcast(player, cast, camera, refresh);
+  let voice: Voices | undefined;
+  let show: ReturnType<typeof broadcast> | undefined;
   const opening = openingAddress(minister, camera, reduced, () => {
     opening.close();
-    show.open();
+    voice = recording?.take();
+    const player = voice ? new DebatePlayer(sitting, voice.lengths) : stage.player;
+    show = broadcast(player, cast, camera, refresh, voice);
+    show.open(opening.muted);
     fit(camera);
     refresh();
   });
@@ -57,6 +71,7 @@ async function prepare() {
   let last = 0;
   let lost = false;
   function tick() {
+    if (!show) return;
     const now = performance.now();
     show.advance((now - last) / 1000, reduced.matches);
     last = now;
@@ -66,6 +81,8 @@ async function prepare() {
     clearTimeout(timer);
     const suspended = lost || document.hidden;
     if (opening.active) return opening.suspend(suspended);
+    if (!show) return;
+    show.syncAudio(suspended);
     if (suspended || !show.active) return;
     last = performance.now();
     show.draw(reduced.matches);
@@ -76,7 +93,7 @@ async function prepare() {
   }
   document.addEventListener('visibilitychange', refresh);
   reduced.addEventListener('change', () => {
-    show.stopActors();
+    show?.stopActors();
     refresh();
   });
   window.addEventListener('keydown', (event) => {
@@ -85,11 +102,11 @@ async function prepare() {
     event.preventDefault();
     if (event.repeat) return;
     if (opening.active) opening.toggle();
-    else show.togglePlayback();
+    else show?.togglePlayback();
   });
   // Keep a usable exit to the written record even if the GPU never comes back.
   function updateAdmission() {
-    admission.hidden = !lost && (opening.active || show.active);
+    admission.hidden = !lost && (opening.active || !!show?.active);
     status.hidden = !lost;
     enter.hidden = lost;
     panels.forEach((panel) => { panel.inert = lost; });
@@ -110,9 +127,12 @@ async function prepare() {
   new ResizeObserver(resize).observe(canvas);
   resize();
   enter.onclick = () => {
+    recording?.unlock();
     admission.hidden = true;
     opening.open();
   };
+  enter.textContent = recording ? 'Begin proceedings' : 'Begin captioned proceedings';
+  window.addEventListener('pagehide', () => voice?.stop());
   updateAdmission();
 }
 

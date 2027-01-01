@@ -19,11 +19,12 @@ private struct SessionPage<Model: Encodable & Sendable>: Encodable, Sendable {
 extension Request {
     /// The shared layout only needs local scripts and styles. Page-specific
     /// capabilities stay opt-in, even when displaying model-generated text.
-    enum PageCapability {
+    enum PageCapability: Equatable {
         case images
         case forms
         case localRequests
         case media
+        case recording(origin: String)
     }
 
     func renderPage(
@@ -41,7 +42,11 @@ extension Request {
         ]
         if capabilities.contains(.media) { policy.append("media-src 'self'") }
         if capabilities.contains(.images) { policy.append("img-src 'self'") }
-        if sessions || capabilities.contains(.localRequests) { policy.append("connect-src 'self'") }
+        var connections = ["connect-src 'self'"]
+        for case let .recording(origin) in capabilities { connections.append(origin) }
+        if sessions || capabilities.contains(.localRequests) || connections.count > 1 {
+            policy.append(connections.joined(separator: " "))
+        }
         response.headers.replaceOrAdd(name: "Content-Security-Policy", value: policy.joined(separator: "; "))
         response.headers.replaceOrAdd(name: "X-Content-Type-Options", value: "nosniff")
         return response

@@ -4,6 +4,7 @@ struct ParliamentViewController: RouteCollection, Sendable {
     let reader: any ParliamentaryReader
     let treasury: any CaseExpenditureReader
     var hasPlayer = false
+    var recordings: (any RecordingReader)?
     var now: @Sendable () -> TimeInterval = { Date().timeIntervalSince1970 }
 
     func boot(routes: any RoutesBuilder) throws {
@@ -26,9 +27,21 @@ struct ParliamentViewController: RouteCollection, Sendable {
         switch page {
         case .gallery:
             guard var replay = model.replay else { throw Abort(.notFound) }
+            var source = Request.PageCapability.localRequests
+            do {
+                if let track = try await recordings?.recording(day: day) {
+                    replay.recording = track.url
+                    replay.frames = track.frames.map(String.init).joined(separator: ",")
+                    source = .recording(origin: track.origin)
+                }
+            } catch {
+                request.logger.warning("Parliamentary audio unavailable for sitting \(day)")
+            }
+            // Read the ledger after the recording so a delivered track always
+            // includes its charge, even if it arrived during this request.
             replay.cost = await cost(of: day, logger: request.logger)
             response = try await request.renderPage("ParliamentaryProceedings/gallery", replay,
-                                                    allowing: .localRequests, .media)
+                                                    allowing: .media, source)
         case .record, .minutes:
             if case .broadcasting(let debate) = gallery, time >= debate.clock.adjournedAt {
                 model.cost = await cost(of: day, logger: request.logger)
@@ -67,6 +80,8 @@ struct ParliamentViewModel: Encodable, Sendable {
         let question: String
         let cast: ParliamentaryCast
         let lines: [String]
+        var recording: String?
+        var frames: String?
         var cost: String?
     }
 

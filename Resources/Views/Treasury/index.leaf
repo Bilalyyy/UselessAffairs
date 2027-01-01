@@ -42,7 +42,8 @@
     <p>General Administration and Public Consultation have no fixed monthly ceiling.
       The Treasury records each decree upon publication and each public poll upon opening.
       Direct selections incur no electoral charge. Accepted ballots are counted once when the closed
-      result enters the investigation file.</p>
+      result enters the investigation file. Parliamentary narration is charged once on delivery,
+      per started second of processor time. The House recognises no additional fee for being heard twice.</p>
     <p>Ministerial deliberations, parliamentary proceedings and institutional deterioration
       share one monthly ceiling of #(sharedAuthority).
       Replaying a debate incurs no further charge. Unused daily deliberations

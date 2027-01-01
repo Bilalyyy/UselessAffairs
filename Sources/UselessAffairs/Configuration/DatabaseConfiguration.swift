@@ -53,4 +53,5 @@ func registerMigrations(_ app: Application) {
     app.migrations.add(CreateGazetteEditions())
     app.migrations.add(CreateDecreeSearch())
     app.migrations.add(CreateParliamentaryBroadcasts())
+    app.migrations.add(CreateParliamentaryRecordings())
 }

@@ -38,6 +38,32 @@ if uses_sessions && [ -n "$MUA_SPRITE_DISCOVERY" ]; then
         echo "Parliament did not complete (exit $?). Check the sitting record." >&2
 fi
 
+# Start synthesis alongside communications. Stay awake until both workers
+# finish, while keeping connector discovery isolated to the relevant process.
+record_audio() {
+    unset MUA_SPRITE_DISCOVERY MUA_BUFFER_DISCOVERY
+    if [ -d runtime/recordings ]; then
+        find runtime/recordings -maxdepth 1 -type f -mmin +60 \
+            \( -name '????????-????-????-????-????????????.mp3' -o -name '????????-????-????-????-????????????.json' \) \
+            -delete || echo "Temporary recording cleanup deferred." >&2
+    fi
+    if [ -z "${MUA_TIGRIS_BUCKET:-}" ] && [ -f runtime/kokoro/bucket ]; then
+        MUA_TIGRIS_BUCKET=$(cat runtime/kokoro/bucket)
+    fi
+    if [ -n "${MUA_TIGRIS_BUCKET:-}" ]; then
+        export MUA_TIGRIS_BUCKET MUA_TIGRIS_DISCOVERY
+        MUA_TIGRIS_DISCOVERY=$(timeout 5 sprite-env connectors find tigris 2>/dev/null) || MUA_TIGRIS_DISCOVERY=''
+        timeout -k 5 195 "$binary" record-parliament ||
+            echo "Parliamentary audio unavailable. The written record stands." >&2
+    fi
+}
+
+voice_pid=''
+if uses_sessions && [ -f runtime/kokoro/ready ] && [ -x runtime/kokoro/venv/bin/python ]; then
+    record_audio &
+    voice_pid=$!
+fi
+
 if [ -n "${MUA_BUFFER_CHANNEL_ID:-}" ]; then
     if MUA_BUFFER_DISCOVERY=$(timeout 5 sprite-env connectors find api.buffer.com 2>/dev/null); then
         export MUA_BUFFER_DISCOVERY
@@ -45,5 +71,9 @@ if [ -n "${MUA_BUFFER_CHANNEL_ID:-}" ]; then
     else
         echo "Communications deferred. Buffer discovery unavailable." >&2
     fi
+fi
+
+if [ -n "$voice_pid" ]; then
+    wait "$voice_pid" || echo "Recording worker interrupted." >&2
 fi
 exit "$status"

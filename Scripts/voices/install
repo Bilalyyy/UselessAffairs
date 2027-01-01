@@ -1,0 +1,35 @@
+#!/bin/sh
+# One-time, explicit provisioning. Never fetch dependencies from a scheduled wake.
+set -eu
+umask 077
+cd "$(dirname "$0")/../.."
+root=$PWD
+mkdir -p runtime/kokoro
+cd runtime/kokoro
+if [ -e ready ]; then
+    echo "The voice engine is already enabled." >&2
+    exit 1
+fi
+python3 -m venv venv
+venv/bin/python -m pip install --disable-pip-version-check --no-cache-dir --only-binary=:all: -r "$root/Scripts/voices/requirements.txt"
+release=https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0
+for file in kokoro-v1.0.int8.onnx voices-v1.0.bin; do
+    curl --proto '=https' --max-time 180 -fsSL "$release/$file" -o "$file"
+done
+venv/bin/python - <<'PY'
+import hashlib
+from pathlib import Path
+import kokoro_onnx
+import soundfile
+
+for path, digest in {
+    "kokoro-v1.0.int8.onnx": "6e742170d309016e5891a994e1ce1559c702a2ccd0075e67ef7157974f6406cb",
+    "voices-v1.0.bin": "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d",
+}.items():
+    with Path(path).open("rb") as source:
+        if hashlib.file_digest(source, "sha256").hexdigest() != digest:
+            raise SystemExit("Unexpected model digest")
+if "MP3" not in soundfile.available_formats():
+    raise SystemExit("Missing MP3 support")
+PY
+touch ready

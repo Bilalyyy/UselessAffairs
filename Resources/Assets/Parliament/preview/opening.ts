@@ -96,6 +96,9 @@ export function openingAddress(
   panel.querySelector<HTMLButtonElement>('#skip')!.onclick = end;
 
   return {
+    get muted() {
+      return audio.muted;
+    },
     get active() {
       return !panel.hidden;
     },

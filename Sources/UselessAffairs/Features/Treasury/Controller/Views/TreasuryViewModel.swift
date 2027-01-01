@@ -49,7 +49,8 @@ struct TreasuryViewModel: Encodable, Sendable {
         let spent = statement.expenditure
         divisions = [
             Division(name: "General Administration", lines: [
-                Line("Official publication", rate: CivicService.publication.rate, usage: spent.publications)
+                Line("Official publication", rate: CivicService.publication.rate, usage: spent.publications),
+                Line("Parliamentary narration (CPU seconds)", rate: CivicService.narration.rate, usage: spent.narration)
             ], authorized: nil, committed: ministerialAmount(spent.administration)),
             Division(name: "Public Consultation", lines: [
                 Line("Electoral administration", rate: CivicService.opening.rate, usage: spent.openings),

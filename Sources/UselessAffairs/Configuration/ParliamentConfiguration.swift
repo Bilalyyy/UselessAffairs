@@ -22,9 +22,11 @@ private func galleryInstalled(in publicDirectory: String) -> Bool {
 @discardableResult
 func registerParliament(_ app: Application) throws -> (any ParliamentaryReplayReader)? {
     let clerk = FluentParliament(database: app.db)
+    let root = URL(fileURLWithPath: app.directory.workingDirectory)
+    let office = FluentRecordingOffice(database: app.db)
     let installed = galleryInstalled(in: app.directory.publicDirectory)
     try app.register(collection: ParliamentViewController(
-        reader: clerk, treasury: FluentTreasury(database: app.db), hasPlayer: installed
+        reader: clerk, treasury: FluentTreasury(database: app.db), hasPlayer: installed, recordings: office
     ))
     let command = ParliamentCommand { [client = app.http.client.shared] model in
         guard let discovery = Environment.get("MUA_SPRITE_DISCOVERY") else {
@@ -35,6 +37,16 @@ func registerParliament(_ app: Application) throws -> (any ParliamentaryReplayRe
         return ConveneParliament(clerk: clerk, writer: writer)
     }
     app.asyncCommands.use(command, as: "parliament")
+    let renderer = KokoroRenderer(root: root, pool: app.threadPool)
+    let recording = RecordParliamentCommand { [client = app.http.client.shared] in
+        guard let bucket = Environment.get("MUA_TIGRIS_BUCKET"),
+              let discovery = Environment.get("MUA_TIGRIS_DISCOVERY") else {
+            throw ConnectorError.connectorUnavailable
+        }
+        let archive = try TigrisArchive(bucket: bucket, discovery: discovery, transport: SpriteTransport(client: client))
+        return RecordParliament(office: office, renderer: renderer, archive: archive)
+    }
+    app.asyncCommands.use(recording, as: "record-parliament")
     // Offer replay links only when the corresponding gallery route was installed.
     return installed ? clerk : nil
 }

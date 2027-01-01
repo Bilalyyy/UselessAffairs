@@ -1,8 +1,10 @@
 #!/bin/sh
 set -eu
 
-# Exercise the production launcher without starting the ministry or contacting a Sprite.
+# Exercise the launcher and its recording supervisor without a Sprite or a voice model.
 root=$(cd "$(dirname "$0")/../.." && pwd)
+python3 "$root/Tests/Scripts/voices.py"
+
 sandbox=$(mktemp -d)
 trap 'rm -rf "$sandbox"' EXIT
 mkdir -p "$sandbox/Scripts" "$sandbox/runtime"
@@ -44,6 +46,10 @@ case "$1" in
         echo "$* $MUA_SPRITE_DISCOVERY ${MUA_TAVILY_DISCOVERY:-unset} ${MUA_BUFFER_DISCOVERY:-unset}" >> "$trace"
         if [ "${stall:-}" = yes ]; then exec sleep 8; fi
         exit "${parliament_status:-0}" ;;
+    record-parliament)
+        [ "$MUA_TIGRIS_BUCKET" = test-voices ] && [ "$MUA_TIGRIS_DISCOVERY" = tigris ] || exit 98
+        echo "$* ${MUA_SPRITE_DISCOVERY:-unset} ${MUA_TAVILY_DISCOVERY:-unset} ${MUA_BUFFER_DISCOVERY:-unset}" >> "$trace"
+        exit 1 ;;
     dispatch-communications)
         echo "$* $MUA_BUFFER_DISCOVERY ${MUA_SPRITE_DISCOVERY:-unset} ${MUA_TAVILY_DISCOVERY:-unset}" >> "$trace"
         exit 1 ;;
@@ -123,3 +129,24 @@ find tavily
 daily-cycle --openrouter model  tavily
 find api.buffer.com
 dispatch-communications --openrouter model api.buffer.com unset unset" ]
+
+# Only the Tigris connector is needed to record an existing debate.
+mkdir -p "$sandbox/runtime/kokoro/venv/bin" "$sandbox/runtime/recordings"
+touch "$sandbox/runtime/kokoro/ready"
+unset MUA_TIGRIS_BUCKET
+echo test-voices > "$sandbox/runtime/kokoro/bucket"
+ln -s "$MUA_EXECUTABLE" "$sandbox/runtime/kokoro/venv/bin/python"
+expired="$sandbox/runtime/recordings/12345678-1234-1234-1234-123456789012.mp3"
+touch -t 202001010000 "$expired" "$sandbox/runtime/recordings/keep.mp3"
+unset no_model
+run
+[ "$(grep -Ev '^(find tigris|limit -k 5 195|record-parliament )' "$trace")" = "$parliament
+$communications" ]
+[ "$(grep -Ev '^(find api.buffer.com|dispatch-communications )' "$trace")" = "$parliament
+find tigris
+limit -k 5 195
+record-parliament unset unset unset" ]
+[ ! -e "$expired" ] && [ -f "$sandbox/runtime/recordings/keep.mp3" ]
+PUBLIC_CONSULTATION_SCHEDULE=paris run
+[ "$(cat "$trace")" = "$core
+$communications" ]

@@ -277,7 +277,7 @@ When the journal contains research reservations, the case summary shows posted a
 
 The Treasury reports three divisions in whole Ministerial Dollars (M$). The shared research budget authorizes provider calls. The Treasury cannot extend quotas. Provider billing remains independent. Token settlement, elapsed time, hosting, storage, quota observations and evidence reuse have no separate tariff.
 
-- **General Administration** records M$ 250 when the register first inserts a decree, including a published decision to withhold judgment. Publication, its charge and removal from the queue commit together.
+- **General Administration** records M$ 250 when the register first inserts a decree, including a published decision to withhold judgment. Publication, its charge and removal from the queue commit together. A completed voice recording adds M$ 1 per started CPU second to General Administration. The case and gallery show the inclusive cost of proceedings. Only model reservations reduce the shared deliberation balance.
 - **Public Consultation** records M$ 500 when a public poll opens. Disabled voting leads to direct selection without a polling fee. The first transfer of a closed result to a new investigation records one aggregate charge of M$ 10 per accepted ballot. This includes flagged votes once and excludes rejected submissions. A zero count produces no entry. A late transfer uses its actual UTC posting month. Public financial statements cannot reveal turnout while a poll is open.
 - **Research & Investigation** records M$ 1,000 per model reservation and M$ 2,500 per search reservation across preliminary assessment and investigation. Only this division has a quota-based monthly authorization. Ministerial deliberations, parliamentary proceedings and institutional deterioration share the model ceiling. The monthly statement deducts parliamentary and refinement reservations from the ministerial line by both count and posted amount. The division total includes all model reservations once, plus searches.
 
@@ -291,7 +291,9 @@ Each civic service posts in the transaction that first performs it. The unique c
 
 The public statement exposes monthly aggregates. The register selects only the identifiers of published cases. Journal rows contain no prompts, query text, sources, model responses, individual vote timestamps or voter identifiers. Apply `CreateTreasuryEntries` and the additive `CreateCivicCharges` migration before restarting workers. Each ledger starts with new activity. Statements omit phases with no recorded entries. The previous executable can read its original reservation table but cannot post civic charges. Reverting either migration deletes its ledger. Back up SQLite consistently and restore both ledgers, counters and checkpoints together.
 
-## One executable, seven commands
+## Ministry commands
+
+- `parliament` files the five interventions. The independent `record-parliament` command can narrate a completed sitting without a model connector. See [recording and playback](PARLIAMENT.md#recording-and-playback).
 
 - `treasury <investigation>` reads a private case journal grouped by research reservations and civic services, in posting order within each group.
 

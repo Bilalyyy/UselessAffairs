@@ -3,7 +3,7 @@ import { captions } from './captions';
 // Keep the establishing shot on the replay clock so pausing and seeking
 // also control the arrival of the question, without shortening reading time.
 const chamberSeconds = 3;
-const openingSeconds = chamberSeconds + 5;
+export const openingSeconds = chamberSeconds + 5;
 const maxSpeechSeconds = 90;
 const order = [
   { floor: 'motion', listener: 'opposition' },
@@ -25,6 +25,7 @@ export interface Moment {
   turn: number;
   seconds: number;
   progress: number;
+  jaw?: number;
   reaction?: { seat: Seat; progress: number };
 }
 
@@ -36,19 +37,22 @@ export class DebatePlayer {
   private position = 0;
   private stopped = false;
 
-  constructor(readonly debate: Debate) {
+  constructor(readonly debate: Debate, recorded?: readonly number[]) {
     if (debate.lines.length !== order.length || debate.lines.some((line) => !line.trim())) {
       throw new Error('A sitting requires five complete speeches');
     }
     const lines = debate.lines.map((line) => line.trim().split(/\s+/));
-    const durations = lines.map((words) => Math.max(6, Math.round(words.length / 3) + 1));
+    if (recorded && (recorded.length !== lines.length || recorded.some(n => !Number.isFinite(n) || n <= 0))) {
+      throw new Error('Incomplete speech timings');
+    }
+    const durations = recorded ?? lines.map((words) => Math.max(6, Math.round(words.length / 3) + 1));
     const total = durations.reduce((a, b) => a + b, 0);
-    const speeches = Math.min(maxSpeechSeconds, total);
+    const speeches = recorded ? total : Math.min(maxSpeechSeconds, total);
     this.duration = openingSeconds + speeches;
 
-    // Match ParliamentaryBroadcast. Round cumulative boundaries so the
-    // transitions agree with the register and the last turn ends on time.
-    const boundary = (elapsed: number) => openingSeconds + Math.round((elapsed * speeches) / total);
+    // Only silent performances use the register's rounded reading times.
+    const boundary = (elapsed: number) =>
+      openingSeconds + (recorded ? elapsed : Math.round((elapsed * speeches) / total));
     let elapsed = 0;
     this.turns = lines.map((words, index) => {
       const start = boundary(elapsed);

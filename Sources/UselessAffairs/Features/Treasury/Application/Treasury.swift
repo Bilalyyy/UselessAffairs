@@ -46,9 +46,13 @@ struct CaseExpenditure: Sendable, Equatable {
     var selection: Int? { amountsByPhase[.selection] }
     var refinement: Int? { amountsByPhase[.refinement] }
     var investigation: Int? { amountsByPhase[.investigation] }
-    var parliament: Int? { amountsByPhase[.parliament] }
-    var ministerialDeliberations: Int { deliberations.amount - (parliament ?? 0) }
-    var total: Int { amountsByPhase.values.reduce(0, +) + (consultation ?? 0) + (publication ?? 0) }
+    private(set) var narration: Int?
+    var parliament: Int? {
+        guard amountsByPhase[.parliament] != nil || narration != nil else { return nil }
+        return (amountsByPhase[.parliament] ?? 0) + (narration ?? 0)
+    }
+    var ministerialDeliberations: Int { deliberations.amount - (amountsByPhase[.parliament] ?? 0) }
+    var total: Int { amountsByPhase.values.reduce(0, +) + (consultation ?? 0) + (publication ?? 0) + (narration ?? 0) }
 
     init() {}
 
@@ -64,6 +68,7 @@ struct CaseExpenditure: Sendable, Equatable {
     mutating func add(_ amount: Int, for service: CivicService) {
         switch service {
         case .opening, .counting: consultation = (consultation ?? 0) + amount
+        case .narration: narration = (narration ?? 0) + amount
         case .publication: publication = (publication ?? 0) + amount
         }
     }
@@ -94,6 +99,7 @@ struct ServiceTotal: Sendable, Equatable {
 }
 
 struct ServiceExpenditure: Sendable, Equatable {
+    let narration: ServiceTotal
     let publications: ServiceTotal
     let openings: ServiceTotal
     let ballots: ServiceTotal
@@ -111,7 +117,7 @@ struct ServiceExpenditure: Sendable, Equatable {
         )
     }
 
-    var administration: Int { publications.amount }
+    var administration: Int { publications.amount + narration.amount }
     var consultation: Int { openings.amount + ballots.amount }
     var research: Int { deliberations.amount + searches.amount }
     var total: Int { administration + consultation + research }

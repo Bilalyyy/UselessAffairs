@@ -62,6 +62,170 @@ struct ParliamentTests {
         }
     }
 
+    @Test func oneVoicePerMemberAcrossAllDraws() throws {
+        let members = Parliamentarian.allCases
+        for first in members {
+            for second in members where first != second {
+                for last in members where first != last && second != last {
+                    let cast = ParliamentaryCast(motion: first, opposition: second, speaker: last)
+                    let script = VoiceScript(try ParliamentaryDebate(cast: cast, lines: lines))
+                    let voices = script.speeches.map(\.voice)
+                    #expect(Set(voices).count == 3)
+                    #expect(voices[0] == voices[2] && voices[1] == voices[3])
+                    #expect(script.speeches.map(\.text) == lines)
+                }
+            }
+        }
+    }
+
+    private struct SampleRenderer: SpeechRenderer {
+        var invalid = false
+        func render(_ job: VoiceJob) throws -> RenderedSpeech {
+            let receipt = VoiceReceipt(frames: invalid ? [] : [24000, 48000, 24000, 96000, 48000],
+                                       cpuMilliseconds: 77_040, bytes: 3)
+            return RenderedSpeech(audio: Data([1, 2, 3]), receipt: receipt)
+        }
+    }
+
+    private func withRecording(_ test: (Application, FluentRecordingOffice) async throws -> Void) async throws {
+        try await withApp(configure: prepareWithBriefs) { app in
+            let worker = ConveneParliament(clerk: FluentParliament(database: app.db),
+                                          writer: Writer(lines: lines), now: { hour })
+            #expect(try await worker.run())
+            try await test(app, FluentRecordingOffice(database: app.db))
+        }
+    }
+
+    private static let discovery = """
+    {"match":"connected","connector":{"provider":"tigris","gateway_base_url":"http://sprite.internal/v1/gateway/tigris/test"}}
+    """
+
+    private func archive(status: Int = 200) throws -> TigrisArchive {
+        let transport = SpriteTransport { request, timeout in
+            #expect(request.url.hasPrefix("http://sprite.internal/v1/gateway/tigris/test/test-voices/parliament/\(day)/"))
+            #expect(request.method == .PUT && timeout == .seconds(15))
+            #expect(request.headers.first(name: "Content-Type") == "audio/mpeg")
+            #expect(request.headers.first(name: "Authorization") == nil)
+            return (status, Data())
+        }
+        return try TigrisArchive(bucket: "test-voices", discovery: Self.discovery, transport: transport)
+    }
+
+    @Test func recordingCommitsOnceAndCannotBeReadAheadOrBilledTwice() async throws {
+        try await withRecording { app, office in
+            let treasury = FluentTreasury(database: app.db)
+            let recorder = RecordParliament(office: office, renderer: SampleRenderer(),
+                                             archive: try archive(), now: { hour + 380 })
+            async let a = recorder.run()
+            async let b = recorder.run()
+            let winners = try await [a, b]
+            #expect(winners.filter { $0 }.count == 1)
+            let clerk = FluentParliament(database: app.db)
+            let saved = try #require(try await clerk.broadcast(for: day))
+            let release = try #require(saved.clock.releases.last)
+            try app.register(collection: ParliamentViewController(reader: clerk, treasury: treasury,
+                hasPlayer: true, recordings: office, now: { release }))
+            let client = try app.testing()
+            let path = "/parliament/\(day)"
+            #expect(try await client.sendRequest(.GET, path + "/audio").status == .notFound)
+            let gallery = try await client.sendRequest(.GET, path + "/gallery")
+            let html = gallery.body.string
+            #expect(html.contains("Cost of proceedings</dt><dd>M$ 5,078"))
+            #expect(html.contains("data-recording=\"https://test-voices.t3.tigrisfiles.io/parliament/\(day)/"))
+            #expect(html.contains("data-frames=\"24000,48000,24000,96000,48000\""))
+            #expect(!html.contains("sprite.internal"))
+            let csp = try #require(gallery.headers.first(name: "Content-Security-Policy"))
+            #expect(csp.contains("connect-src 'self' https://test-voices.t3.tigrisfiles.io"))
+            let id = Investigation.id(forConsultation: day)
+            let expense = CaseExpenditure(try await treasury.journal(for: id))
+            #expect(expense.total == 6_078 && expense.parliament == 5_078)
+            #expect(expense.ministerialDeliberations == 1_000 && expense.narration == 78)
+            let month = try await treasury.expenditure(in: BudgetPeriod(Date(timeIntervalSince1970: hour)))
+            #expect(month.narration == ServiceTotal(units: 78, amount: 78))
+            #expect(month.research == 6_000 && month.administration == 78 && month.total == expense.total)
+            #expect(try await ResearchBudgetRecord.query(on: app.db).first()?.ledger.modelCallsToday == 6)
+            let row = try #require(try await RecordingRecord.find(day, on: app.db))
+            row.publicURL = "https://example.org/another.mp3"
+            try await row.update(on: app.db)
+            let fallback = try await client.sendRequest(.GET, path + "/gallery")
+            #expect(fallback.status == .ok && !fallback.body.string.contains("data-recording"))
+            #expect(try await recorder.run() == false)
+        }
+    }
+
+    @Test func voiceFailureLeavesTextAndBudgetIntactWithOneBoundedRetry() async throws {
+        try await withRecording { (app, office) async throws in
+            let storage = try archive(status: 403)
+            let renderer = SampleRenderer(invalid: true)
+            let late = RecordParliament(office: office, renderer: renderer, archive: storage, now: { hour + 180 })
+            #expect(try await late.run() == false)
+            #expect(try await RecordingRecord.find(day, on: app.db) == nil)
+            let first = RecordParliament(office: office, renderer: renderer, archive: storage, now: { hour + 300 })
+            await #expect(throws: RecordingError.invalidReceipt) { try await first.run() }
+            #expect(try await first.run() == false)
+            let second = RecordParliament(office: office, renderer: SampleRenderer(), archive: storage, now: { hour + 900 })
+            await #expect(throws: ConnectorError.gatewayStatus(403)) { try await second.run() }
+            #expect(try await office.claim(day: day, at: hour + 1200) == nil)
+            #expect(try await office.recording(day: day) == nil)
+            #expect(try await FluentParliament(database: app.db).hasReplay(for: day, at: hour + 1200))
+            #expect(try await CivicChargeRecord.query(on: app.db).count() == 0)
+        }
+    }
+
+    @Test func earlyAudioCannotReachThePublicBucketUntilTheSpeakerIsReleased() async throws {
+        try await withRecording { (app, office) async throws in
+            let transport = SpriteTransport { _, _ in
+                Issue.record("Unreleased speeches reached the connector")
+                return (200, Data())
+            }
+            let storage = try TigrisArchive(bucket: "test-voices", discovery: Self.discovery, transport: transport)
+            let recorder = RecordParliament(office: office, renderer: SampleRenderer(), archive: storage,
+                                             now: { hour + 300 }, wait: { delay in #expect(delay > .zero) })
+            await #expect(throws: RecordingError.notReleased) { try await recorder.run() }
+            #expect(try await CivicChargeRecord.query(on: app.db).count() == 0)
+        }
+    }
+
+    @Test func suspendedWorkerCannotUploadAnExpiredClaimOrChargeItsReplacement() async throws {
+        final class Clock: @unchecked Sendable {
+            private let lock = NSLock()
+            private var elapsed = 0.0
+            func suspend() { lock.withLock { elapsed += VoiceJob.lease } }
+            func read() -> TimeInterval { lock.withLock { elapsed } }
+        }
+        try await withRecording { (app, office) async throws in
+            let clock = Clock()
+            let transport = SpriteTransport { _, _ in
+                Issue.record("Expired recording reached the connector")
+                return (200, Data())
+            }
+            let storage = try TigrisArchive(bucket: "test-voices", discovery: Self.discovery, transport: transport)
+            let recorder = RecordParliament(office: office, renderer: SampleRenderer(), archive: storage,
+                                            now: { hour + 300 + clock.read() }, wait: { _ in clock.suspend() })
+            await #expect(throws: RecordingError.staleClaim) { try await recorder.run() }
+            #expect(try await CivicChargeRecord.query(on: app.db).count() == 0)
+            let retry = RecordParliament(office: office, renderer: SampleRenderer(),
+                                         archive: try archive(), now: { hour + 600 })
+            #expect(try await retry.run())
+            #expect(try await CivicChargeRecord.query(on: app.db).count() == 1)
+        }
+    }
+
+    @Test func storageRejectsWrongConnectorsAndUnsafeDestinations() throws {
+        let transport = SpriteTransport { _, _ in (200, Data()) }
+        for name in ["../test", "a.b", "a?acl", "mixedCase", "-bucket"] {
+            #expect(throws: ConnectorError.self) {
+                try TigrisArchive(bucket: name, discovery: Self.discovery, transport: transport)
+            }
+        }
+        for replacement in ["https://example.org/", "http://sprite.internal/v1/gateway/tavily/"] {
+            let bad = Self.discovery.replacingOccurrences(of: "http://sprite.internal/v1/gateway/tigris/", with: replacement)
+            #expect(throws: ConnectorError.self) {
+                try TigrisArchive(bucket: "test-voices", discovery: bad, transport: transport)
+            }
+        }
+    }
+
     @Test func dailyScheduleDoesNotExposeParliament() async throws {
         try await withApp(configure: configure) { app in
             try await app.autoMigrate()

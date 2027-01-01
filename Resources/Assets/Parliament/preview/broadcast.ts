@@ -17,6 +17,14 @@ export function broadcast(
   cast: SeatedMembers,
   camera: CameraDirector,
   refresh: () => void,
+  voice?: {
+    readonly time?: number;
+    readonly unavailable: boolean;
+    muted: boolean;
+    jaw(time: number): number | undefined;
+    sync(time: number, running: boolean): void;
+    stop(): void;
+  },
 ) {
   const panel = document.querySelector<HTMLElement>('#broadcast')!;
   const heading = panel.querySelector<HTMLElement>('#floor')!;
@@ -25,6 +33,13 @@ export function broadcast(
   const clock = panel.querySelector<HTMLElement>('#clock')!;
   const seek = panel.querySelector<HTMLInputElement>('input')!;
   const toggle = panel.querySelector<HTMLButtonElement>('#toggle')!;
+  const mute = panel.querySelector<HTMLButtonElement>('#mute-voices')!;
+  function setMute(value: boolean) {
+    if (!voice) return;
+    voice.muted = value;
+    mute.textContent = value ? 'Unmute' : 'Mute';
+    mute.onclick = () => setMute(!value);
+  }
   const portraits = new Map(shots.map((shot) => [shot.office, shot]));
   panel.querySelector('#sitting')!.textContent = 'Sitting No. ' + player.debate.number;
   seek.max = String(player.duration);
@@ -38,6 +53,10 @@ export function broadcast(
 
   function draw(reduced: boolean) {
     const moment = player.moment;
+    if (voice) {
+      moment.jaw = voice.jaw(player.time);
+      mute.hidden = voice.unavailable;
+    }
     const floor = moment.floor;
     const subject = reduced ? floor : (moment.reaction?.seat ?? floor);
     const shot = portraits.get(subject)!;
@@ -61,7 +80,7 @@ export function broadcast(
     setText(toggle, player.ended ? 'Replay' : player.paused ? 'Play' : 'Pause');
     // The thumb, elapsed label and accessible value must cross each
     // second together, including the very last tick before adjournment.
-    const value = Math.floor(player.time * 10) / 10;
+    const value = player.ended ? player.duration : Math.floor(player.time * 10) / 10;
     if (previousTime === value) return;
     previousTime = value;
     seek.valueAsNumber = value;
@@ -90,13 +109,18 @@ export function broadcast(
     get running() {
       return !player.paused;
     },
-    open() {
+    open(muted = false) {
+      setMute(muted);
       stopActors();
       player.restart();
       panel.hidden = false;
       toggle.focus({ preventScroll: true });
     },
+    syncAudio(suspended: boolean) {
+      voice?.sync(player.time, !suspended && !player.paused && !panel.hidden);
+    },
     close() {
+      voice?.stop();
       stopActors();
       panel.hidden = true;
     },
@@ -104,7 +128,10 @@ export function broadcast(
     togglePlayback,
     draw,
     advance(seconds: number, reduced: boolean) {
-      player.advance(seconds);
+      const position = voice?.time;
+      if (position !== undefined && !player.paused) player.seek(position);
+      else player.advance(seconds);
+      if (player.ended) voice?.stop();
       draw(reduced);
     },
   };

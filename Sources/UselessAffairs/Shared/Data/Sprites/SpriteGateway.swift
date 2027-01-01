@@ -63,7 +63,7 @@ struct SpriteGateway: Sendable {
     let endpoint: String
     let provider: Provider
 
-    enum Provider: String { case openrouter, tavily, buffer }
+    enum Provider: String { case openrouter, tavily, buffer, tigris }
 
     init(discovery: String, provider: Provider = .openrouter) throws {
         self.provider = provider
@@ -93,6 +93,14 @@ struct SpriteGateway: Sendable {
 
         let root = base.hasSuffix("/") ? String(base.dropLast()) : base
         let customPath = "/v1/gateway/custom_api/"
+        if provider == .tigris {
+            guard connector.provider == "tigris",
+                  url.path.wholeMatch(of: /\/v1\/gateway\/tigris\/[A-Za-z0-9_-]+\/?/) != nil else {
+                throw ConnectorError.unsupportedGateway
+            }
+            endpoint = root
+            return
+        }
         if provider == .buffer {
             guard connector.isBufferAPI, url.path.hasPrefix(customPath),
                   url.path.dropFirst(customPath.count).wholeMatch(of: /[a-zA-Z0-9_-]+\/?/) != nil else {

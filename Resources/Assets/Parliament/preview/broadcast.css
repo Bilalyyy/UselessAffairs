@@ -15,6 +15,7 @@
 }
 #watch:hover,
 #leave:hover,
+#mute-voices:hover,
 #toggle:hover {
   background: #25415e;
 }
@@ -123,6 +124,7 @@ main:has(#broadcast:not([hidden])) canvas {
     sans-serif;
   font-variant-numeric: tabular-nums;
 }
+#mute-voices,
 #toggle {
   padding: 0;
   flex: none;

@@ -38,7 +38,7 @@ struct SpriteTransport: Sendable {
         return try await execute(HTTPClientRequest(url: root + "/usage"), timeout: timeout)
     }
 
-    private func execute(_ request: HTTPClientRequest, timeout: Duration) async throws -> Data {
+    func execute(_ request: HTTPClientRequest, timeout: Duration) async throws -> Data {
         let result: (Int, Data)
         do {
             try Task.checkCancellation()

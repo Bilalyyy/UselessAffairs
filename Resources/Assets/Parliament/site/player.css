@@ -80,6 +80,10 @@ canvas:active {
   font: 0.83rem/1.4 system-ui, sans-serif;
   color: #d2dce7;
 }
+@media (max-width: 440px) {
+  .transport { gap: 6px; }
+  #toggle, #mute-voices { width: 4.2em; font-size: 0.8rem; }
+}
 @media (max-height: 500px) {
   .house-cost {
     font-size: 0.8rem;

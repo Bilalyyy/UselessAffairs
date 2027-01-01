@@ -122,7 +122,7 @@ struct FluentTreasury: TreasuryJournal, CaseExpenditureReader, MonthlyExpenditur
                 return try await ServiceTotal(units: query.sum(\.$units) ?? 0, amount: query.sum(\.$amount) ?? 0)
             }
             return try await ServiceExpenditure(
-                publications: charges(.publication), openings: charges(.opening), ballots: charges(.counting),
+                narration: charges(.narration), publications: charges(.publication), openings: charges(.opening), ballots: charges(.counting),
                 deliberations: reservations(.deliberation), parliament: parliamentaryReservations(),
                 refinement: reservations(.deliberation, phase: .refinement), searches: reservations(.search)
             )

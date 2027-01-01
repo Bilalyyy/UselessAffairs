@@ -13,7 +13,7 @@ struct TreasuryTests {
     @Test func monthlyAuthorityRespectsLeapYearAndResearchReserve() throws {
         let date = try Date("2028-02-29T23:59:59Z", strategy: .iso8601)
         let zero = ServiceTotal(units: 0, amount: 0)
-        let spent = ServiceExpenditure(publications: zero, openings: zero, ballots: zero,
+        let spent = ServiceExpenditure(narration: zero, publications: zero, openings: zero, ballots: zero,
                                        deliberations: zero, parliament: zero, refinement: zero, searches: zero)
         let statement = MonthlyStatement(period: BudgetPeriod(date), expenditure: spent)
         #expect(statement.deliberationCeiling == 29 * 1_000 * 1_000)

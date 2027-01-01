@@ -17,10 +17,15 @@ function sample(action: AnimationAction, time: number) {
 }
 
 export class AnimationDirector {
+  private readonly jaw;
+
   constructor(
     private readonly mixer: AnimationMixer,
     private readonly actions: Actions,
-  ) {}
+  ) {
+    const root = mixer.getRoot();
+    this.jaw = 'getObjectByName' in root ? root.getObjectByName('jaw') : undefined;
+  }
 
   pose(seat: Seat, moment: Moment, time: number) {
     const { listening, speaking, indignation } = this.actions;
@@ -35,5 +40,8 @@ export class AnimationDirector {
       sample(indignation, moment.reaction.progress * indignation.getClip().duration);
     } else if (indignation.isScheduled()) indignation.stop();
     this.mixer.update(0);
+    if (this.jaw && moment.jaw !== undefined) {
+      this.jaw.rotation.x = moment.floor === seat ? moment.jaw * Math.PI * 8 / 180 : 0;
+    }
   }
 }
