@@ -79,6 +79,17 @@ def supervise(output):
             lock.close()
 
 
+def voice_language(voice, available):
+    if voice not in available:
+        raise ValueError("voice missing from installed model")
+    # Kokoro encodes the English dialect in the voice ID.
+    if voice.startswith(("am_", "af_")):
+        return "en-us"
+    if voice.startswith(("bm_", "bf_")):
+        return "en-gb"
+    raise ValueError("unsupported voice")
+
+
 def render(output):
     os.nice(19)
     resource.setrlimit(resource.RLIMIT_CPU, (TIMEOUT, TIMEOUT))
@@ -100,12 +111,16 @@ def render(output):
     options.add_session_config_entry("session.intra_op.allow_spinning", "0")
     session = ort.InferenceSession("kokoro-v1.0.int8.onnx", sess_options=options, providers=["CPUExecutionProvider"])
     engine = Kokoro.from_session(session, "voices-v1.0.bin")
+    # Check the entire cast before spending CPU time on the first speech.
+    available = engine.get_voices()
+    languages = [voice_language(speech["voice"], available) for speech in speeches]
     frames = []
     # A single gapless file avoids a network or decoder restart between speakers.
     with sf.SoundFile(output, mode="x", samplerate=RATE, channels=1, format="MP3",
                       compression_level=0.6, bitrate_mode="CONSTANT") as track:
         for i, speech in enumerate(speeches):
-            audio, rate = engine.create(speech["text"], voice=speech["voice"], speed=speech["speed"], lang="en-gb")
+            audio, rate = engine.create(speech["text"], voice=speech["voice"],
+                                        speed=speech["speed"], lang=languages[i])
             audio = audio.flatten()
             if rate != RATE or not 0 < len(audio) <= 59 * RATE or not np.isfinite(audio).all():
                 raise ValueError("invalid samples")

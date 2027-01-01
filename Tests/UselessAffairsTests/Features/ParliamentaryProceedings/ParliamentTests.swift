@@ -64,14 +64,20 @@ struct ParliamentTests {
 
     @Test func oneVoicePerMemberAcrossAllDraws() throws {
         let members = Parliamentarian.allCases
-        for first in members {
-            for second in members where first != second {
-                for last in members where first != last && second != last {
-                    let cast = ParliamentaryCast(motion: first, opposition: second, speaker: last)
-                    let script = VoiceScript(try ParliamentaryDebate(cast: cast, lines: lines))
-                    let voices = script.speeches.map(\.voice)
-                    #expect(Set(voices).count == 3)
-                    #expect(voices[0] == voices[2] && voices[1] == voices[3])
+        let expected: [Parliamentarian: String] = [
+            .whitmore: "bm_daniel", .pritchard: "bf_emma", .pennington: "bm_george",
+            .holloway: "bf_alice", .blackwell: "bm_lewis", .ashford: "bf_isabella",
+            .fairchild: "bm_fable", .langley: "bf_lily", .finch: "am_michael", .beckett: "af_sarah"
+        ]
+        #expect(Set(expected.keys) == Set(members))
+        #expect(Set(expected.values).count == members.count)
+        for motion in members {
+            for opposition in members where motion != opposition {
+                for speaker in members where speaker != motion && speaker != opposition {
+                    let cast = ParliamentaryCast(motion: motion, opposition: opposition, speaker: speaker)
+                    let script = KokoroScript(try ParliamentaryDebate(cast: cast, lines: lines))
+                    let order = [motion, opposition, motion, opposition, speaker]
+                    #expect(script.speeches.map(\.voice) == order.compactMap { expected[$0] })
                     #expect(script.speeches.map(\.text) == lines)
                 }
             }

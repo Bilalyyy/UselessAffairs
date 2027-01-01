@@ -1,56 +1,5 @@
 import Foundation
 
-struct VoiceScript: Encodable, Sendable {
-    struct Speech: Encodable, Sendable {
-        let text: String
-        let voice: String
-        let speed: Double
-    }
-    let speeches: [Speech]
-
-    init(_ debate: ParliamentaryDebate) {
-        let cast = debate.cast
-        let members = [cast.motion, cast.opposition, cast.speaker]
-        var assigned: [Parliamentarian: String] = [:]
-        // Reserve each member's preferred voice before choosing substitutes.
-        var reserved = Set(members.map { $0.voice.id })
-        for member in members {
-            let preferred = member.voice.id
-            if assigned.values.contains(preferred) {
-                let choices = Parliamentarian.allCases.map { $0.voice.id }
-                if let spare = choices.first(where: { $0.prefix(2) == preferred.prefix(2) && !reserved.contains($0) }) {
-                    assigned[member] = spare
-                    reserved.insert(spare)
-                }
-            } else {
-                assigned[member] = preferred
-            }
-        }
-        speeches = ParliamentaryTurn.allCases.map { turn in
-            let member = debate.cast.member(for: turn)
-            return Speech(text: debate.lines[turn.rawValue], voice: assigned[member] ?? member.voice.id,
-                          speed: member.voice.speed)
-        }
-    }
-}
-
-private extension Parliamentarian {
-    var voice: (id: String, speed: Double) {
-        switch self {
-        case .whitmore: ("bm_daniel", 0.94)
-        case .pritchard: ("bf_emma", 1.00)
-        case .pennington: ("bm_george", 0.98)
-        case .holloway: ("bf_alice", 1.04)
-        case .blackwell: ("bm_lewis", 1.00)
-        case .ashford: ("bf_isabella", 0.98)
-        case .fairchild: ("bm_fable", 1.03)
-        case .langley: ("bf_lily", 1.02)
-        case .finch: ("bm_daniel", 1.07)
-        case .beckett: ("bf_alice", 0.95)
-        }
-    }
-}
-
 struct VoiceReceipt: Codable, Sendable {
     // Per-turn PCM frame counts include the pause before the next turn.
     let frames: [Int]
@@ -73,7 +22,7 @@ struct VoiceJob: Sendable {
     let day: Int
     let token: UUID
     let release: TimeInterval
-    let script: VoiceScript
+    let debate: ParliamentaryDebate
 
     func validateDelivery(at time: TimeInterval) throws {
         guard time >= release else { throw RecordingError.notReleased }

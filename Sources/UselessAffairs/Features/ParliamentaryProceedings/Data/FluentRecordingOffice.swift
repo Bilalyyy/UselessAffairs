@@ -52,7 +52,7 @@ struct FluentRecordingOffice: RecordingOffice, RecordingReader {
             row.token = UUID()
             try await row.save(on: db)
             return VoiceJob(claimedAt: time, day: day, token: row.token, release: release,
-                            script: VoiceScript(broadcast.debate))
+                            debate: broadcast.debate)
         }
     }
 

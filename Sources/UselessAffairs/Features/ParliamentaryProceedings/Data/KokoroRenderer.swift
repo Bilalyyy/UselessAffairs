@@ -24,7 +24,8 @@ struct KokoroRenderer: SpeechRenderer {
             let input = directory.appendingPathComponent(job.token.uuidString + ".json")
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
                                                     attributes: [.posixPermissions: 0o700])
-            try JSONEncoder().encode(job.script).write(to: input, options: .withoutOverwriting)
+            let script = KokoroScript(job.debate)
+            try JSONEncoder().encode(script).write(to: input, options: .withoutOverwriting)
             defer { try? FileManager.default.removeItem(at: input) }
             let handle = try FileHandle(forReadingFrom: input)
             defer { try? handle.close() }
@@ -43,6 +44,39 @@ struct KokoroRenderer: SpeechRenderer {
             guard receipt.isValid, attrs[.type] as? FileAttributeType == .typeRegular,
                   attrs[.size] as? Int == receipt.bytes else { throw RecordingError.invalidReceipt }
             return try RenderedSpeech(audio: Data(contentsOf: track), receipt: receipt)
+        }
+    }
+}
+
+struct KokoroScript: Encodable, Sendable {
+    struct Speech: Encodable, Sendable {
+        let text: String
+        let voice: String
+        let speed: Double
+    }
+    let speeches: [Speech]
+
+    init(_ debate: ParliamentaryDebate) {
+        speeches = ParliamentaryTurn.allCases.map { turn in
+            let profile = debate.cast.member(for: turn).voice
+            return Speech(text: debate.lines[turn.rawValue], voice: profile.id, speed: profile.speed)
+        }
+    }
+}
+
+private extension Parliamentarian {
+    var voice: (id: String, speed: Double) {
+        switch self {
+        case .whitmore: ("bm_daniel", 0.94)
+        case .pritchard: ("bf_emma", 1.00)
+        case .pennington: ("bm_george", 0.98)
+        case .holloway: ("bf_alice", 1.04)
+        case .blackwell: ("bm_lewis", 1.00)
+        case .ashford: ("bf_isabella", 0.98)
+        case .fairchild: ("bm_fable", 1.03)
+        case .langley: ("bf_lily", 1.02)
+        case .finch: ("am_michael", 1.07)
+        case .beckett: ("af_sarah", 0.95)
         }
     }
 }
