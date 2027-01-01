@@ -24,6 +24,7 @@ extension Request {
         case forms
         case localRequests
         case media
+        case mediaFile(url: String)
         case recording(origin: String)
     }
 
@@ -40,7 +41,11 @@ extension Request {
             "style-src 'self'", "script-src 'self'",
             capabilities.contains(.forms) ? "form-action 'self'" : "form-action 'none'"
         ]
-        if capabilities.contains(.media) { policy.append("media-src 'self'") }
+        // A published film can grant playback of one exact file without
+        // granting script access or trusting every object in its bucket.
+        var media = capabilities.contains(.media) ? ["'self'"] : []
+        for case let .mediaFile(url) in capabilities { media.append(url) }
+        if !media.isEmpty { policy.append("media-src " + media.joined(separator: " ")) }
         if capabilities.contains(.images) { policy.append("img-src 'self'") }
         var connections = ["connect-src 'self'"]
         for case let .recording(origin) in capabilities { connections.append(origin) }

@@ -9,6 +9,12 @@ struct MinistryViewController: RouteCollection, Sendable {
 
     func boot(routes: any RoutesBuilder) throws {
         routes.get(use: index)
+        routes.get("briefing") { request async throws -> Response in
+            let briefing = BriefingViewModel()
+            return try await request.renderPage(
+                "Ministry/briefing", briefing, allowing: .images, .mediaFile(url: briefing.videoURL)
+            )
+        }
         if sittings != nil {
             routes.get("ministry", "activity") { try await self.page($0, fragment: true) }
         }

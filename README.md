@@ -2,6 +2,15 @@
 
 *Solving problems nobody has.*
 
+[![Watch the Minister address the chamber](Public/assets/ministry/briefing.jpg)][briefing]
+
+**[Watch the official ministerial briefing][briefing]** · 1 min 50 sec · English captions and transcript · [Direct MP4][film]
+
+What is the official tone of silence? Follow the Minister’s inquiry from an empty ballot box to a citizen’s appeal. Attendance is voluntary. For now.
+
+[briefing]: https://ministry-of-useless-affairs-canya.sprites.app/briefing
+[film]: https://mua-parliament-voices-canya.t3.tigrisfiles.io/parliament/briefing/ministry-of-useless-affairs-d99ac0efd6065f2e.mp4
+
 A fictional institution created for satire. The Swift application serves a register of published decrees at `/decrees`, newest first, five per page. Public ballots and electoral integrity reports are available at `/consultations`. A new database has no entries. The investigation CLI runs a synthetic case offline by default and supports an opt-in OpenRouter planner on Sprites 2. Only completed consultation investigations publish automatically.
 
 ## Local development

@@ -17,7 +17,7 @@ struct SiteMapViewController: RouteCollection {
         let limit = 20_000
         let days = try await records.consultationDays(limit: limit)
         let publications = try await records.publicationIDs(limit: limit)
-        var paths = ["/", "/decrees", "/treasury", "/legal"]
+        var paths = ["/", "/briefing", "/decrees", "/treasury", "/legal"]
         // Once a ballot exists, /consultations is an alias for the latest day.
         if days.isEmpty { paths.append(SiteSection.consultations.rawValue) }
         paths += days.map(PublicRecordPath.consultation)

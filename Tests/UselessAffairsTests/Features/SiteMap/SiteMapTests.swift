@@ -28,6 +28,7 @@ struct SiteMapTests {
             let client = try app.testing()
             let empty = try await client.sendRequest(.GET, "/sitemap.xml")
             #expect(empty.body.string.contains("<loc>https://ministry.example.org/consultations</loc>"))
+            #expect(empty.body.string.contains("<loc>https://ministry.example.org/briefing</loc>"))
 
             let publication = PublishedDecreeRecord()
             publication.id = 2

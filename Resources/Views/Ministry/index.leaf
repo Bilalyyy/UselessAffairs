@@ -1,6 +1,6 @@
 #extend("Shared/layout"):
   #export("head"):
-    <link rel="stylesheet" href="/assets/ministry/directory.css?v=2">
+    <link rel="stylesheet" href="/assets/ministry/directory.css?v=3">
     <script defer src="/assets/ministry/directory.js"></script>
   #endexport
   #export("content"):
@@ -14,7 +14,17 @@
           <a href="/decrees">Register of Decrees</a>
         </nav>
       </div>
-      <img src="/assets/ministry/premises.svg" width="480" height="242" alt="">
+      <div>
+        <img src="/assets/ministry/premises.svg" width="480" height="242" alt="">
+        <a class="briefing-link" href="/briefing">
+          <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
+            <circle cx="14" cy="14" r="13" fill="none" stroke="currentColor" stroke-width="1.5"/>
+            <path d="M11 8.5 20 14 11 19.5Z" fill="currentColor"/>
+          </svg>
+          <span>Official ministerial briefing</span>
+          <time datetime="PT1M50S">1:50</time>
+        </a>
+      </div>
     </div>
 
     #if(sessionMode):

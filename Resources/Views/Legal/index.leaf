@@ -43,6 +43,8 @@
         2261 Market Street, \#4990<br>
         San Francisco, CA 94114, United States
       </address>
+      <p>Tigris serves the ministerial briefing and parliamentary voice recordings. When your
+        browser requests a recording, it connects directly to Tigris to receive the media.</p>
       <p>The agent uses OpenRouter for model requests and Tavily for research. The application
         sends neither voting cookies nor participation markers to these services.</p>
     </article>

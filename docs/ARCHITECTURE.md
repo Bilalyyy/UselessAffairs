@@ -273,7 +273,9 @@ The route limits the encoded query string to 1 KiB and the search field to 100 U
 
 The shared Leaf layout provides primary navigation, a skip link and the institutional disclosure. A small script enables the compact menu on narrow screens. Without JavaScript all destinations remain available and native disclosure controls still reveal office designations.
 
-All pages share a content security policy that permits local styles and scripts. Consultations, the decree register and decree pages with proceeding forms permit same-origin form submissions. Only the Ministry page loads local images.
+All pages share a content security policy that permits local styles and scripts. Consultations, the decree register and decree pages with proceeding forms permit same-origin form submissions. The homepage and `/briefing` allow local images.
+
+The briefing serves a local poster and transcript without querying the case database. Its player requests no preload and streams a versioned MP4 directly from Tigris. Only this page authorizes that media URL. The film documents a point in time and links to the original public decree for subsequent proceedings and current costs.
 
 The footer links to `/legal`, a static disclosure with no database or provider dependency. The voting form links directly to the cookie section. The shared layout includes a satirical refusal notice on every page except `/legal`. It sits outside the voting form and reserves space below the footer. Without JavaScript the notice stays hidden and the disclosure remains accessible.
 

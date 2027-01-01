@@ -8,6 +8,22 @@
 .introduction p { margin: 1rem 0 0; max-width: 42ch; }
 .introduction .motto { color: #775421; font-size: 1.35rem; font-style: italic; margin-top: .45rem; }
 .introduction img { display: block; width: 100%; height: auto; }
+.briefing-link {
+  display: flex;
+  align-items: center;
+  gap: .7rem;
+  margin-top: .9rem;
+  border-block: 1px solid #b6a481;
+  padding: .7rem .25rem;
+  text-decoration: none;
+  font: 650 1rem/1.35 system-ui, sans-serif;
+}
+.briefing-link svg { flex: none; color: #775421; }
+.briefing-link time { margin-left: auto; font-size: .9rem; }
+.briefing-link:hover span, .briefing-link:focus-visible span {
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
 .business {
   display: grid;
   grid-template-columns: 1.45fr 1fr;

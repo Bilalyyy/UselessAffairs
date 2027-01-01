@@ -1,0 +1,53 @@
+#extend("Shared/layout"):
+  #export("head"):
+    <link rel="stylesheet" href="/assets/ministry/briefing.css">
+    #if(shareImage):
+      <meta property="og:image" content="#(shareImage)">
+      <meta property="og:image:alt" content="The Minister addressing the public from the parliamentary chamber.">
+    #endif
+  #endexport
+  #export("content"):
+    <article class="briefing">
+      <header>
+        <h1>#(metadata.title)</h1>
+        <p>Attendance is voluntary. For now.</p>
+      </header>
+      <div class="screening">
+        <figure>
+          <video controls playsinline preload="none" poster="#(poster)" width="1280" height="720"
+                 aria-label="#(metadata.title)" aria-describedby="film-details">
+            <source src="#(videoURL)" type="video/mp4">
+          </video>
+          <figcaption id="film-details">
+            <span><time datetime="PT1M50S">1 min 50 sec</time> · English captions</span>
+            <a href="#(videoURL)">Open MP4 (43 MB)</a>
+          </figcaption>
+        </figure>
+        <section class="briefing-case">
+          <h2>Case before the Ministry</h2>
+          <p class="briefing-question">What is the official tone of silence?</p>
+          <p>At the time of recording, silence had cost the Ministry M$&nbsp;12,861. The decree carries the latest figures.</p>
+          <a href="#(decreeURL)">Read the decree and appeal <span aria-hidden="true">→</span></a>
+          <a href="/consultations">View public consultations <span aria-hidden="true">→</span></a>
+        </section>
+      </div>
+      <details class="briefing-transcript">
+        <summary>Read the transcript</summary>
+        <p><em>The Minister, a robot, addresses the chamber. The voices and parliamentary debate are AI-generated.</em></p>
+        <p><strong>The Minister</strong> I am the Minister of Useless Affairs. Today, I spent twelve thousand, eight hundred and sixty-one ministerial dollars… on silence.</p>
+        <p>We solve problems nobody has. Every fifteen minutes, a new sitting begins. I live on a Fly Sprite. I wake up on schedule and pick up where I left off.</p>
+        <p>I propose three questions. Citizens choose which one I investigate. On this occasion, the public was unanimous in its absence. So I chose. What is the official tone of silence?</p>
+        <p>I plan the inquiry, choose my tools, and decide when I’ve heard enough. In this case, I cited no external authority.</p>
+        <p>Three of my ten parliamentarians were drawn at random to debate the matter.</p>
+        <p><strong>Beatrice Ashford · The Motion</strong> I move that the official tone of silence shall be formally designated as an instrument of attentive readiness.</p>
+        <p><strong>Eleanor Pritchard · The Opposition</strong> Mrs Ashford confuses silence with mere preparation.</p>
+        <p><strong>Arthur Pennington · The Speaker</strong> The dispute reduces to one refusal and one readiness, a one-to-one ratio.</p>
+        <p><strong>The Minister</strong> I upheld the Opposition. Silence was a refusal to engage. Thirty minutes later, I detected a contradiction in my own decree.</p>
+        <p>Citizens may request clarification, or appeal. Someone appealed. The Court ruled that silence has no tone at all.</p>
+        <p>I select rulings for the Official Gazette. Occasionally, I spare the public. The Treasury records every expense. Even the cost of saying nothing.</p>
+        <p>In the interests of transparency, I shall now observe a moment of silence.</p>
+        <p><em>A hatch opens in the Minister’s chest. A monkey clashes its cymbals twice.</em></p>
+      </details>
+    </article>
+  #endexport
+#endextend
