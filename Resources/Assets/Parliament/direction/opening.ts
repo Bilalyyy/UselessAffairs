@@ -54,8 +54,9 @@ export function openingAt(seconds: number, reduced = false) {
     eyes: reduced ? 1 : 0.14 + 2.2 * smoothstep(t, 0.38, 0.86),
     voice: reduced
       ? 0
-      : syllable(1.47, 0.18) + syllable(1.72, 0.16) + syllable(2.12, 0.26) + syllable(2.42, 0.17),
-    caption: speaking ? 'Listen carefully.' : '',
+      : syllable(1.26, 0.08) + syllable(1.44, 0.15) + syllable(1.67, 0.11) +
+        syllable(1.91, 0.19) + syllable(2.21, 0.12) + syllable(2.49, 0.14) + syllable(2.64, 0.1),
+    caption: speaking ? 'The House is now in session.' : '',
     effect: t >= firstStrike && t < openingDuration ? '[Cymbals clash twice]' : '',
     opacity: (reduced ? 1 : smoothstep(t, 0, 0.4)) * (1 - smoothstep(t, fadeStart, openingDuration)),
   };

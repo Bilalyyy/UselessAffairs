@@ -7,11 +7,15 @@ import { stations } from '../stage';
 
 test('the Minister speaks before the seal opens', () => {
   assert.equal(openingAt(0).opacity, 0);
-  for (const t of [1.47, 2.12]) {
+  for (const t of [1.44, 1.91, 2.49]) {
     const cue = openingAt(t);
-    assert.equal(cue.caption, 'Listen carefully.');
+    assert.equal(cue.caption, 'The House is now in session.');
     assert.ok(cue.voice > 0.9);
     assert.equal(cue.cabinetTime, 0);
+  }
+  for (const t of [1.1, 2.85]) {
+    assert.equal(openingAt(t).caption, '');
+    assert.equal(openingAt(t).voice, 0);
   }
   assert.equal(openingAt(6.33).cabinetTime, 0);
   assert.equal(openingAt(6.83).cabinetTime, 0.5);
@@ -63,6 +67,6 @@ test('reduced motion cuts between still shots and retains the spoken caption', (
   assert.equal(openingAt(6.8, true).cabinetTime, 0);
   assert.equal(openingAt(7.1, true).cabinetTime, openingAt(openingDuration, true).cabinetTime);
   assert.equal(openingAt(8.34, true).effect, '[Cymbals clash twice]');
-  assert.equal(openingAt(1.5, true).caption, 'Listen carefully.');
+  assert.equal(openingAt(1.5, true).caption, 'The House is now in session.');
   assert.equal(openingAt(1.5, true).voice, 0);
 });

@@ -176,7 +176,7 @@ The Minister tests reload the binary asset, check the opening with rays and test
 
 ### Opening address
 
-**Watch debate** plays a 10-second opening address before the sitting. The visitor can pause, mute or skip it. Escape returns to the gallery. The Minister's grille follows the words “Listen carefully.” The camera follows the Minister's gaze to the cabinet, accelerates on the first clash and settles on the second. The cymbalist recoils for half a second before a half-second fade to black.
+**Watch debate** plays a 10-second opening address before the sitting. The visitor can pause, mute or skip it. Escape returns to the gallery. The Minister's grille follows the words “The House is now in session.” The camera follows the Minister's gaze to the cabinet, accelerates on the first clash and settles on the second. The cymbalist recoils for half a second before a half-second fade to black.
 
 The embedded `preview/opening.mp3` combines an English synthetic voice, a latch, a servo and two cymbal hits. The recordings were generated with OpenAI Sound, processed and mixed offline. The opening uses the audio playback position to sample the existing hatch and cymbal clips. The doors start moving at 6.33 seconds. Contacts occur at 8.34 and 9 seconds. Keep these cues aligned when editing the clips or replacing the mix.
 
