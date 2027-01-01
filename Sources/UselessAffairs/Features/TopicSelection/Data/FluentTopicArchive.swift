@@ -65,7 +65,9 @@ struct FluentTopicArchive: Sendable {
         let history = polls.flatMap { poll in
             poll.options.map { ArchivedTopic(day: poll.day, topic: Topic(ballotQuestion: $0.question)) }
         }
-        let stock = try FluentTopicStore.stock(polls: polls, records: records, jobs: jobs, history: history)
+        let pool = try FluentTopicStore.stockPool(polls: polls, records: records, jobs: jobs)
+        var stock = UnseenStock()
+        stock.fill(from: pool[...], history: history)
         var keep = Set(stock.entries.map(\.origin))
         // A pending revision is temporarily ineligible but still needs its source.
         for job in jobs where job.id == Int(time / 86_400) {

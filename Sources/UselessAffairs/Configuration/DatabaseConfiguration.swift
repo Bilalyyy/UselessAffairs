@@ -55,4 +55,5 @@ func registerMigrations(_ app: Application) {
     app.migrations.add(CreateParliamentaryBroadcasts())
     app.migrations.add(CreateParliamentaryRecordings())
     app.migrations.add(CreateRecordingAttempts())
+    app.migrations.add(CreateTopicIndex())
 }

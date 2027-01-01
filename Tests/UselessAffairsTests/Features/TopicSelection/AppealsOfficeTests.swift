@@ -222,8 +222,7 @@ struct AppealsOfficeTests {
         #expect(job.isReconsideration)
         #expect(!reserve([job.reference: .unchanged]).entries.contains { $0.id == 0 })
         let draft = Topic(ballotQuestion: "Does a clock gain seniority each time the hour is repeated?")
-        #expect(job.permits(draft, history: []))
-        #expect(!job.permits(draft, history: [.init(day: 11, topic: draft)]))
+        #expect(job.acceptsDraft(draft))
         job.draft = draft
         job.record(.init(preferred: .second, reason: "A new angle."), draftFirst: false)
         #expect(job.approved)
@@ -232,6 +231,11 @@ struct AppealsOfficeTests {
         let returned = try #require(revised.available(on: 13).first { $0.id == 0 })
         #expect(returned.topic == draft)
         #expect(ReserveRefinement(returned) == nil)
+        var next = TopicEdition(day: 13)
+        let policy = EditorialPolicy(day: 13, history: [.init(day: 11, topic: draft)])
+        AppealsOffice(policy: policy).complete(&next, from: revised)
+        #expect(!next.slate.contains(draft))
+        #expect(!next.slate.isEmpty)
         #expect(poll.options.first?.question == motion.question)
     }
 

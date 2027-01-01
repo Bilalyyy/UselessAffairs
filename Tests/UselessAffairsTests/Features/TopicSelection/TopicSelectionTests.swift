@@ -140,12 +140,12 @@ struct TopicSelectionTests {
             await #expect(throws: EditorialError.staleEdition) {
                 try await ballots.openToday(day: slot.id, policy: policy)
             }
-            #expect(try await next.history(before: slot.next.id).isEmpty)
+            #expect(try await next.recentHistory(before: slot.next.id).isEmpty)
             let fresh = try await SelectDailyTopics(store: next, desk: Desk(limit: 3))(day: slot.next.id)
             #expect(fresh.slate == missed.slate)
             #expect(fresh.attempts == 2)
             _ = try await ballots.openToday(day: slot.next.id, policy: policy)
-            let history = try await next.history(before: slot.next.id + 1)
+            let history = try await next.recentHistory(before: slot.next.id + 1)
             #expect(history.map(\.topic) == missed.slate)
             #expect(history.allSatisfy { $0.day == slot.next.id })
             let budget = try #require(try await ResearchBudgetRecord.query(on: app.db).first()?.ledger)
@@ -409,10 +409,10 @@ struct TopicSelectionTests {
             // Private assessments survive the cut without turning unseen questions into precedents.
             #expect(replay.topics.count == 8)
             #expect(replay.reviews.map(\.id).sorted() == Array(replay.topics.indices))
-            #expect(try await store.history(before: day + 1).isEmpty)
+            #expect(try await store.recentHistory(before: day + 1).isEmpty)
             let ballots = FluentConsultations(database: app.db, now: store.now)
             _ = try await ballots.openToday(day: day, policy: .init(duration: "60"))
-            let history = try await store.history(before: day + 1)
+            let history = try await store.recentHistory(before: day + 1)
             #expect(history.map(\.topic) == result.slate)
             let ledger = try await ResearchBudgetRecord.query(on: app.db).first()
             #expect(ledger?.ledger.modelCallsToday == 2)

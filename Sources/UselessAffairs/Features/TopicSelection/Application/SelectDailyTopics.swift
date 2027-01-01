@@ -4,11 +4,10 @@ protocol EditorialDesk: Sendable {
     func review(_ topics: [Topic], precedents: [[EditorialPrecedent]]) async throws -> [TopicReview]
 }
 
-protocol TopicStore: Sendable {
+protocol TopicStore: InstitutionalMemory {
     func load(day: Int) async throws -> TopicEdition
     func foundingSeats(before day: Int) async throws -> Int
-    func history(before day: Int) async throws -> [ArchivedTopic]
-    func unseenStock(before day: Int, history: [ArchivedTopic]) async throws -> UnseenStock
+    func unseenStock(before day: Int) async throws -> UnseenStock
     func nationalReserve(before day: Int) async throws -> NationalReserve
     func reserve(_ edition: TopicEdition) async throws -> TopicEdition
     func save(_ edition: TopicEdition) async throws -> TopicEdition
@@ -35,18 +34,16 @@ struct SelectDailyTopics: Sendable {
     func callAsFunction(day: Int, oneStep: Bool = false, availableCalls: Int = .max) async throws -> TopicEdition {
         var edition = try await store.load(day: day)
         guard edition.shortlist == nil else { return edition }
-        let history = try await store.history(before: day)
         if edition.revision == 0 {
-            edition.reviewedThrough = history.first?.day
+            edition.reviewedThrough = try await store.latestPrecedent(before: day)
         }
-        let policy = EditorialPolicy(day: day, history: history)
         if commission != nil, edition.revision == 0 {
             edition.foundingSeats = try await store.foundingSeats(before: day)
         }
         // Finish the authored handover before drawing on autonomous dossiers.
         // Freeze a partial draw with the first paid reservation for safe retries.
         if edition.revision == 0, edition.foundingSeats ?? 0 == 0 {
-            let stock = try await store.unseenStock(before: day, history: history)
+            let stock = try await store.unseenStock(before: day)
             stock.seed(&edition)
             if edition.isStockBallot {
                 try Task.checkCancellation()
@@ -64,11 +61,11 @@ struct SelectDailyTopics: Sendable {
         repeat {
             try Task.checkCancellation()
             do {
-                try await session.advance(&edition, policy: policy)
+                try await session.advance(&edition)
             } catch InvestigationError.modelBudgetExceeded where edition.hasFreshReviews {
                 // Another case can consume the last call between any two checkpoints.
                 // Only the candidates already reviewed may stand without another call.
-                try await session.adjudicate(&edition, policy: policy)
+                try await session.adjudicate(&edition)
             }
             edition = try await store.save(edition)
         } while !oneStep && edition.shortlist == nil
@@ -123,37 +120,49 @@ private struct EditorialSession {
         }
     }
 
-    func adjudicate(_ edition: inout TopicEdition, policy: EditorialPolicy) async throws {
+    func adjudicate(_ edition: inout TopicEdition) async throws {
         let ordinary = edition.ordinarySlate
         if ordinary.count == TopicEdition.ballotSize {
             edition.shortlist = ordinary
             return
         }
         let reserve = try await store.nationalReserve(before: edition.day)
-        AppealsOffice(policy: policy).complete(&edition, from: reserve)
+        let inaugural = reserve.inauguralEdition
+        let candidates = edition.topics + reserve.available(on: edition.day).map(\.topic) + (inaugural?.topics ?? [])
+        var history = try await store.conflicts(for: candidates, before: edition.day)
+        // Rotation penalties apply only to the legacy scored appeals.
+        if edition.reviews.contains(where: { $0.verdict == nil }) || inaugural != nil {
+            history += try await store.recentHistory(before: edition.day)
+        }
+        AppealsOffice(policy: EditorialPolicy(day: edition.day, history: history)).complete(&edition, from: reserve)
     }
 
-    mutating func advance(_ edition: inout TopicEdition, policy: EditorialPolicy) async throws {
+    mutating func advance(_ edition: inout TopicEdition) async throws {
         switch edition.next {
         case .propose:
             // Try the dossiers already on file before commissioning a second
             // batch. Never spend another call once a full ballot is possible.
             if edition.hasFreshProposals {
                 var trial = edition
-                try await adjudicate(&trial, policy: policy)
+                try await adjudicate(&trial)
                 if trial.shortlist?.count == TopicEdition.ballotSize {
                     edition = trial
                     break
                 }
             }
-            let nominations = try commission?.nominations(
-                seats: edition.topics.isEmpty ? edition.foundingSeats ?? 0 : 0, history: policy.history
-            ) ?? []
+            let seats = edition.topics.isEmpty ? edition.foundingSeats ?? 0 : 0
+            let nominations: [Topic]
+            if let commission, seats > 0 {
+                let conflicts = try await store.conflicts(for: FoundingCommission.catalogue, before: edition.day)
+                nominations = try commission.nominations(seats: seats, history: conflicts)
+            } else {
+                nominations = []
+            }
             if nominations.count == TopicEdition.batchSize {
                 // Commit the motions with their first review reservation.
                 // No generation call or debit is needed for a full batch.
                 edition.topics = nominations
-                try await review(&edition, policy: policy)
+                try await review(&edition)
                 return
             }
             let count = TopicEdition.batchSize - nominations.count
@@ -176,19 +185,22 @@ private struct EditorialSession {
             let batch = nominations + topics
             edition.topics += nominations.isEmpty ? batch : batch.sorted { $0.question < $1.question }
         case .review:
-            try await review(&edition, policy: policy)
+            try await review(&edition)
         case .finalize:
-            try await adjudicate(&edition, policy: policy)
+            try await adjudicate(&edition)
         }
     }
 
-    private mutating func review(_ edition: inout TopicEdition, policy: EditorialPolicy) async throws {
+    private mutating func review(_ edition: inout TopicEdition) async throws {
         let offset = edition.reviews.count
         let batch = Array(edition.topics.dropFirst(offset))
-        let archive = policy.history + edition.topics.prefix(offset).map {
-            ArchivedTopic(day: edition.day, topic: $0)
+        var matches = try await store.matches(for: batch, before: edition.day, excluding: nil)
+        guard matches.count == batch.count else { throw EditorialError.invalidOutput }
+        for index in batch.indices {
+            for topic in edition.topics.prefix(offset) {
+                matches[index].consider(ArchivedTopic(day: edition.day, topic: topic), for: batch[index])
+            }
         }
-        let matches = batch.map { EditorialMatches(for: $0, in: archive) }
         let precedents = matches.map(\.references)
         let reviews = try await request(edition: &edition) { current in
             let results = try await current.review(batch, precedents: precedents)

@@ -56,24 +56,6 @@ struct FluentTopicStore: TopicStore {
         return previous?.edition.nextFoundingSeats ?? TopicEdition.ballotSize
     }
 
-    func history(before day: Int) async throws -> [ArchivedTopic] {
-        var before = day
-        var result: [ArchivedTopic] = []
-        while true {
-            // Older versions wrote provisional slates. Only a recorded consultation
-            // makes them precedents, even before archive maintenance catches up.
-            let batch = try await TopicRecord.query(on: database)
-                .join(ConsultationRecord.self, on: \TopicRecord.$id == \ConsultationRecord.$id)
-                .field(\.$id).field(\.$slate).filter(\.$id < before)
-                .sort(\.$id, .descending).limit(64).all()
-            for row in batch {
-                before = try row.requireID()
-                result += row.slate.map { ArchivedTopic(day: before, topic: $0) }
-            }
-            if batch.count < 64 { return result }
-        }
-    }
-
     private func validateSlot(_ day: Int, at timestamp: TimeInterval, on db: any Database) async throws {
         guard try schedule.window(at: timestamp).day == day else { throw EditorialError.staleEdition }
         if schedule == .sessions {

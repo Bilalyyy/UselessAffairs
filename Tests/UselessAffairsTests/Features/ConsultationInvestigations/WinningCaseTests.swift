@@ -352,7 +352,7 @@ struct WinningCaseTests {
             #expect(reserve.available(on: 46).isEmpty)
             let job = try #require(ReserveRefinement(candidate))
             #expect(job.isReconsideration)
-            #expect(!job.permits(candidate.topic, history: []))
+            #expect(!job.acceptsDraft(candidate.topic))
             for day in [13, 71, 72, Sitting.firstEdition(on: 42), Sitting.firstEdition(on: 72)] {
                 let seed = Investigation(id: Investigation.id(forConsultation: day), question: report.investigation.question,
                                          source: "Fixture", observations: [], method: .question, webEnabled: true, debate: debate)

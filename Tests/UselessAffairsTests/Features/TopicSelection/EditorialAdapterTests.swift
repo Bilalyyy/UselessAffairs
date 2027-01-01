@@ -246,7 +246,7 @@ struct EditorialAdapterTests {
             #expect(messages.last?["content"]?.contains(review.reason) == true)
         }
         let draft = try await writer.rewrite(brief)
-        #expect(brief.permits(draft, history: []))
+        #expect(brief.acceptsDraft(draft))
         #expect(draft.question == revision)
         #expect(draft.foundingReference == original.foundingReference)
         let reader = try desk(action: "compare", arguments: """

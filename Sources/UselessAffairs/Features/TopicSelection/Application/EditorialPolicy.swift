@@ -55,7 +55,7 @@ struct Topic: Codable, Sendable, Equatable {
             .split(whereSeparator: { !$0.isLetter && !$0.isNumber }).joined(separator: " ")
     }
 
-    private var comparisonWords: Set<Substring> {
+    var comparisonWords: Set<Substring> {
         let words = Self.key(question).split(separator: " ")
         // A change of tense can change both the auxiliary and the main verb.
         // Keep short questions intact where a single word carries more weight.
@@ -74,7 +74,11 @@ struct Topic: Codable, Sendable, Equatable {
         "legally", "considered", "constitute", "officially"
     ]
 
-    fileprivate static let nearDuplicateThreshold = 0.8
+    static let nearDuplicateThreshold = 0.8
+
+    static func isSubstantive(_ word: Substring) -> Bool {
+        word.count > 2 && !commonWords.contains(word)
+    }
 
     fileprivate func similarity(to other: Topic) -> Double {
         let a = comparisonWords
@@ -85,7 +89,7 @@ struct Topic: Codable, Sendable, Equatable {
         // Keep near copies even for short questions. For looser matches, one
         // shared detail (a bench, for example) is insufficient to cite a case.
         if overlap >= Self.nearDuplicateThreshold { return overlap }
-        let shared = common.lazy.filter { $0.count > 2 && !Self.commonWords.contains($0) }
+        let shared = common.lazy.filter(Self.isSubstantive)
         guard shared.prefix(2).count == 2 else { return 0 }
         return max(overlap, !subject.isEmpty && Self.key(subject) == Self.key(other.subject) ? 0.6 : 0)
     }
@@ -94,10 +98,13 @@ struct Topic: Codable, Sendable, Equatable {
         similarity(to: other) >= Self.nearDuplicateThreshold
     }
 
-    func conflicts(with other: Topic) -> Bool {
+    func sharesResearchLead(with other: Topic) -> Bool {
         (ballotOnly != true && other.ballotOnly != true && Self.key(subject) == Self.key(other.subject))
             || (!query.isEmpty && Self.key(query) == Self.key(other.query))
-            || isNearDuplicate(of: other)
+    }
+
+    func conflicts(with other: Topic) -> Bool {
+        sharesResearchLead(with: other) || isNearDuplicate(of: other)
     }
 }
 
@@ -194,23 +201,27 @@ struct ArchivedTopic: Sendable {
 
 /// Resolve each review against the same archive lookup used to brief the reader.
 struct EditorialMatches: Sendable {
-    let references: [EditorialPrecedent]
-    private let nearCopy: EditorialPrecedent?
+    private var best: [(precedent: EditorialPrecedent, similarity: Double)] = []
+    var references: [EditorialPrecedent] { best.map(\.precedent) }
+    var nearCopy: EditorialPrecedent? {
+        best.first.flatMap { $0.similarity >= Topic.nearDuplicateThreshold ? $0.precedent : nil }
+    }
+
+    init() {}
 
     init(for topic: Topic, in history: [ArchivedTopic]) {
-        // Retain only the closest two. Archive order breaks ties.
-        var matches: [(precedent: EditorialPrecedent, similarity: Double)] = []
-        for entry in history {
-            let similarity = topic.similarity(to: entry.topic)
-            guard similarity > 0 else { continue }
-            let index = matches.firstIndex { $0.similarity < similarity } ?? matches.count
-            guard index < 2 else { continue }
-            let precedent = EditorialPrecedent(day: entry.day, question: entry.topic.question)
-            matches.insert((precedent, similarity), at: index)
-            if matches.count > 2 { matches.removeLast() }
-        }
-        references = matches.map(\.precedent)
-        nearCopy = matches.first.flatMap { $0.similarity >= Topic.nearDuplicateThreshold ? $0.precedent : nil }
+        for entry in history { consider(entry, for: topic) }
+    }
+
+    // Feed the archive in descending edition and original ballot order.
+    // Commit ties in arrival order, including earlier batches after the archive.
+    mutating func consider(_ entry: ArchivedTopic, for topic: Topic) {
+        let similarity = topic.similarity(to: entry.topic)
+        guard similarity > 0 else { return }
+        let index = best.firstIndex { $0.similarity < similarity } ?? best.count
+        guard index < 2 else { return }
+        best.insert((EditorialPrecedent(day: entry.day, question: entry.topic.question), similarity), at: index)
+        if best.count > 2 { best.removeLast() }
     }
 
     func resolve(_ review: TopicReview, id: Int) throws -> TopicReview {
@@ -232,6 +243,7 @@ struct EditorialMatches: Sendable {
 
 struct EditorialPolicy {
     static let callTimeoutSeconds = 120
+    static let rotationDays = 30
 
     let day: Int
     let history: [ArchivedTopic]
@@ -245,7 +257,7 @@ struct EditorialPolicy {
 
         // Repetition across several days incurs each penalty once.
         let rules: [(KeyPath<Topic, String>, Int, Int)] = [
-            (\.subject, 30, 15), (\.domain, 7, 6), (\.angle, 14, 8), (\.method, 5, 4)
+            (\.subject, Self.rotationDays, 15), (\.domain, 7, 6), (\.angle, 14, 8), (\.method, 5, 4)
         ]
         var score = review.merit
         for (field, days, penalty) in rules {

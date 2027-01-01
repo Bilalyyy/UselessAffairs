@@ -48,19 +48,16 @@ struct RefineReserve: Sendable {
     func callAsFunction(day: Int) async throws -> RefinementStage? {
         try Task.checkCancellation()
         let needsDraft: Bool
-        let archive: [ArchivedTopic]
         var job: ReserveRefinement
         switch try await store.availability(on: day) {
         case .unavailable: return nil
         case .resume(let pending):
-            archive = try await editions.history(before: day + 1)
             job = pending
             needsDraft = false
         case .start:
             // Include today's open ballot to exclude matters already recalled.
             // The reflection period restricts standing again, not editorial work.
-            archive = try await editions.history(before: day + 1)
-            let stock = try await editions.unseenStock(before: day + 1, history: archive)
+            let stock = try await editions.unseenStock(before: day + 1)
             if let alternate = stock.refinement {
                 job = alternate
             } else {
@@ -71,28 +68,35 @@ struct RefineReserve: Sendable {
             needsDraft = true
         }
 
-        let history = archive.filter {
-            $0.day != job.origin || $0.topic != job.original
-        }
         let desk = try makeDesk()
+        let proposed: Topic?
         if needsDraft {
             guard try await store.advance(job, on: day, to: .drafting) else { return nil }
-            let draft = try await desk.rewrite(job)
-            guard job.permits(draft, history: history) else {
-                return try await store.advance(job, on: day, to: .retained) ? .retained : nil
-            }
+            proposed = try await desk.rewrite(job)
+        } else {
+            proposed = job.draft
+        }
+
+        guard let draft = proposed, job.acceptsDraft(draft) else {
+            return try await store.advance(job, on: day, to: .retained) ? .retained : nil
+        }
+        // Save the paid response before the fallible lookup. A resumed draft
+        // must clear the current archive before a comparison can be charged.
+        if needsDraft {
             job.draft = draft
             guard try await store.advance(job, on: day, to: .drafted) else { return nil }
         }
-
         try Task.checkCancellation()
-        guard let draft = job.draft, job.permits(draft, history: history) else {
+        let original = ArchivedTopic(day: job.origin, topic: job.original)
+        let matches = try await editions.matches(for: [draft], before: day + 1, excluding: original)
+        guard let assessment = matches.first else { throw EditorialError.invalidOutput }
+        guard assessment.nearCopy == nil else {
             return try await store.advance(job, on: day, to: .retained) ? .retained : nil
         }
         guard try await store.advance(job, on: day, to: .comparing) else {
             return needsDraft ? .drafted : nil
         }
-        let precedents = EditorialMatches(for: draft, in: history).references.map(\.question)
+        let precedents = assessment.references.map(\.question)
         // The reviewer sees neither the brief nor which version is the original.
         let draftFirst = Sitting.day(of: day).isMultiple(of: 2)
         let (first, second) = draftFirst ? (draft, job.original) : (job.original, draft)

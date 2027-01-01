@@ -42,11 +42,12 @@ struct ReserveRefinement: Codable, Sendable {
         feedback = review.reason
     }
 
-    func permits(_ revision: Topic, history: [ArchivedTopic]) -> Bool {
+    // Validate the wording locally. The caller checks precedents against the
+    // ballots available at comparison or at the next selection.
+    func acceptsDraft(_ revision: Topic) -> Bool {
         guard (try? revision.validate()) != nil,
               revision.foundingReference == original.foundingReference,
-              Topic.key(revision.question) != Topic.key(original.question),
-              !history.contains(where: { revision.isNearDuplicate(of: $0.topic) })
+              Topic.key(revision.question) != Topic.key(original.question)
         else { return false }
         if feedback != nil {
             // Only the question can change. A revised legacy matter starts

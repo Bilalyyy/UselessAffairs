@@ -88,6 +88,7 @@ struct FluentConsultations: ConsultationRegisterReader, BallotWriter, DailyBallo
             try await row.create(on: db)
             // Only a recorded consultation consumes a recall or a direct selection.
             record.slate = edition.slate
+            try await TopicIndex.insert([record], on: db)
             try record.compact(for: row.poll)
             try await record.update(on: db)
             try await ConsultationSchedule.enqueue(row.poll, on: db)

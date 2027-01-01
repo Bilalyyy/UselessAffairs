@@ -9,13 +9,12 @@ struct ReserveRefinementTests {
                                           support: 0, review: initial)
         var job = try #require(ReserveRefinement(entry))
         #expect(job.feedback == initial.reason)
-        #expect(!job.permits(topic, history: []))
+        #expect(!job.acceptsDraft(topic))
         let draft = Topic(ballotQuestion: "May an umbrella retire after forty days of rain?", foundingReference: 3)
-        #expect(job.permits(draft, history: []))
-        #expect(!job.permits(Topic(ballotQuestion: draft.question), history: []))
+        #expect(job.acceptsDraft(draft))
+        #expect(!job.acceptsDraft(Topic(ballotQuestion: draft.question)))
         let copy = Topic(ballotQuestion: FoundingCommission.catalogue[0].question, foundingReference: 3)
-        #expect(!job.permits(copy, history: []))
-        #expect(!job.permits(draft, history: [.init(day: 5, topic: draft)]))
+        #expect(!job.acceptsDraft(copy))
         for first in [true, false] {
             for preference in BlindReview.Preference.allCases {
                 job.record(.init(preferred: preference, reason: "A clear preference."), draftFirst: first)

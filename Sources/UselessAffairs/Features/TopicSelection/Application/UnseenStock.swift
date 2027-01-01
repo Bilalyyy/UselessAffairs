@@ -18,10 +18,17 @@ struct UnseenStock: Sendable {
         let rank: Int
     }
 
-    let entries: [Entry]
+    private(set) var entries: [Entry] = []
+
+    init() {}
 
     init(editions: [TopicEdition], history: [ArchivedTopic],
          decisions: [CandidateReference: NationalReserve.Refinement] = [:]) {
+        fill(from: Self.ranked(editions: editions, decisions: decisions)[...], history: history)
+    }
+
+    static func ranked(editions: [TopicEdition],
+                       decisions: [CandidateReference: NationalReserve.Refinement]) -> [Entry] {
         let consumed = Set(editions.flatMap { edition in
             (edition.shortlist ?? []).compactMap { edition.stockOrigin(for: $0) }
         })
@@ -39,7 +46,7 @@ struct UnseenStock: Sendable {
                     guard case .adopted(let job) = decision, job.origin == origin.day,
                           job.candidate == id, job.approved, !job.isReconsideration,
                           job.original == topic, job.feedback == review.reason, let draft = job.draft,
-                          job.permits(draft, history: history) else { continue }
+                          job.acceptsDraft(draft) else { continue }
                     let accepted = TopicReview.ranked(id, .eligible, reason: "Approved after blind comparison.")
                     pool.append(Entry(origin: origin, topic: draft, review: accepted, rank: rank))
                 } else {
@@ -52,14 +59,18 @@ struct UnseenStock: Sendable {
             if $0.review.verdict != $1.review.verdict { return $0.review.verdict == .eligible }
             return ($0.rank, $0.origin.day) < ($1.rank, $1.origin.day)
         }
-        var selected: [Entry] = []
+        return pool
+    }
+
+    // Apply archive vetoes before taking the first twenty, including any
+    // approved drafts. A skipped candidate must leave room for the next batch.
+    mutating func fill(from pool: ArraySlice<Entry>, history: [ArchivedTopic]) {
         for entry in pool {
+            guard entries.count < Self.capacity else { break }
             guard !history.contains(where: { entry.topic.conflicts(with: $0.topic) }),
-                  !selected.contains(where: { entry.topic.conflicts(with: $0.topic) }) else { continue }
-            selected.append(entry)
-            if selected.count == Self.capacity { break }
+                  !entries.contains(where: { entry.topic.conflicts(with: $0.topic) }) else { continue }
+            entries.append(entry)
         }
-        entries = selected
     }
 
     var refinement: ReserveRefinement? {

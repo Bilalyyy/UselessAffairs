@@ -1,4 +1,5 @@
 import Fluent
+import FluentSQLiteDriver
 import Foundation
 import Testing
 import VaporTesting
@@ -40,9 +41,35 @@ struct TopicArchiveTests {
             // Earlier versions filled the slate column before opening the poll.
             try await insert(edition(day + 1), on: app.db)
             let store = FluentTopicStore(database: app.db, now: { time })
-            let history = try await store.history(before: day + 2)
+            let history = try await store.recentHistory(before: day + 2)
             #expect(history.map(\.topic) == opened.slate)
             #expect(try await TopicRecord.find(day + 1, on: app.db) != nil)
+        }
+    }
+
+    @Test func indexFailureRollsBackOpeningAndRetryIndexesOnlyPublicChoicesOnce() async throws {
+        try await withApp(configure: configure) { app in
+            try await app.autoMigrate()
+            let original = edition(21_000)
+            try await insert(original, on: app.db)
+            let sql = try TopicIndex.sql(on: app.db)
+            try await sql.raw("""
+                CREATE TRIGGER reject_index BEFORE INSERT ON topic_postings
+                BEGIN SELECT RAISE(ABORT, 'fixture failure'); END
+                """).run()
+            let polls = FluentConsultations(database: app.db, now: { 21_000 * 86_400 })
+            let policy = try ConsultationPolicy(duration: "60")
+            await #expect(throws: SQLiteError.self) {
+                try await polls.openToday(day: original.day, policy: policy)
+            }
+            #expect(try await polls.latestPoll() == nil)
+            try await sql.raw("DROP TRIGGER reject_index").run()
+            for _ in 0..<2 { _ = try await polls.openToday(day: original.day, policy: policy) }
+            let store = FluentTopicStore(database: app.db)
+            let matches = try await store.matches(for: original.topics, before: original.day + 100)
+            for (topic, match) in zip(original.topics, matches) {
+                #expect((match.nearCopy != nil) == original.slate.contains(topic))
+            }
         }
     }
 
@@ -66,7 +93,7 @@ struct TopicArchiveTests {
             #expect(saved.slate == original.slate)
             #expect(saved.shortlist == poll.options.map(\.id))
             #expect(saved.reviews.count == 5)
-            let stock = try await store.unseenStock(before: day + 1, history: store.history(before: day + 1))
+            let stock = try await store.unseenStock(before: day + 1)
             #expect(stock.entries.map(\.rank) == [7, 6])
             #expect(stock.refinement?.candidate == 6)
             #expect(try await polls.vote(day: day, candidate: 3, marker: "local-voter") == .accepted)
@@ -101,6 +128,8 @@ struct TopicArchiveTests {
         row.poll = try Consultation(day: value.day, options: options, now: time, duration: 60)
         row.signingKey = Data()
         try await row.create(on: db)
+        let opened = try #require(try await TopicRecord.find(value.day, on: db))
+        try await TopicIndex.insert([opened], on: db)
         return row.poll
     }
 
@@ -161,7 +190,7 @@ struct TopicArchiveTests {
             let value = edition(day)
             _ = try await recordBallot(value, at: time, on: app.db)
             let store = FluentTopicStore(database: app.db, now: { time })
-            let stock = try await store.unseenStock(before: day + 1, history: [])
+            let stock = try await store.unseenStock(before: day + 1)
             var job = try #require(stock.refinement)
             job.draft = Topic(ballotQuestion: "Can an adjournment be summoned to appear?")
             let row = RefinementRecord()
@@ -176,7 +205,7 @@ struct TopicArchiveTests {
             try await archive.maintain()
             let pending = try await store.load(day: day)
             #expect(pending.topic(for: job.candidate) == job.original)
-            #expect(try await store.unseenStock(before: day + 1, history: []).refinement == nil)
+            #expect(try await store.unseenStock(before: day + 1).refinement == nil)
 
             row.stage = .retained
             try await row.update(on: app.db)
@@ -208,7 +237,7 @@ struct TopicArchiveTests {
             #expect(kept.edition.topic(for: 7) != nil)
             let store = FluentTopicStore(database: app.db, now: { expires }, schedule: .sessions)
             let cutoff = Sitting(at: expires).id
-            #expect(try await store.unseenStock(before: cutoff, history: []).entries.isEmpty)
+            #expect(try await store.unseenStock(before: cutoff).entries.isEmpty)
             let archive = FluentTopicArchive(database: app.db, now: { expires })
             for _ in 0..<3 { try await archive.maintain() }
             let after = try await TopicRecord.query(on: app.db).all()

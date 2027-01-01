@@ -30,9 +30,9 @@ struct DailyCycleTests {
             #expect(try await wake(policy: policy).ballot == .opened(id + 1))
             #expect(try await ConsultationSchedule.find(id, on: app.db)?.suspension == .invalidRecord)
             #expect(try await wake.editions.foundingSeats(before: id + 1) == TopicEdition.ballotSize)
-            let history = try await wake.editions.history(before: id + 1)
+            let history = try await wake.editions.recentHistory(before: id + 1)
             #expect(history.map(\.topic.question) == original.options.map(\.question))
-            #expect(try await wake.editions.unseenStock(before: id + 1, history: history).entries.isEmpty)
+            #expect(try await wake.editions.unseenStock(before: id + 1).entries.isEmpty)
             #expect(try await wake.editions.nationalReserve(before: id + 1).entries.isEmpty)
 
             for offset in [300, 900, 1200, 1500, 1800] {
@@ -505,7 +505,7 @@ struct DailyCycleTests {
             #expect(frozen.remainingInvestigationCredits == 25)
             #expect(frozen.admissions?.count == 2)
             #expect(frozen.shortlist?.first == 0)
-            let history = try await wake.editions.history(before: day + 8)
+            let history = try await wake.editions.recentHistory(before: day + 8)
             #expect(history.filter { $0.day == day + 7 }.map(\.topic) == frozen.slate)
         }
     }
@@ -722,13 +722,14 @@ extension DailyCycleTests {
     private struct Refiner: RefinementDesk {
         var failDraft = false
         var reject = false
-        var onDraft: @Sendable () -> Void = {}
+        var question = "May an hour lost by a clock be claimed as overtime?"
+        var onDraft: @Sendable () async throws -> Void = {}
 
         func rewrite(_ brief: ReserveRefinement) async throws -> Topic {
             if failDraft { throw ConnectorError.transportFailure }
             #expect(brief.feedback == "Make the lost hour more concrete.")
-            onDraft()
-            return Topic(ballotQuestion: "May an hour lost by a clock be claimed as overtime?")
+            try await onDraft()
+            return Topic(ballotQuestion: question)
         }
 
         func compare(_ first: Topic, _ second: Topic, precedents: [String]) async throws -> BlindReview {
@@ -921,6 +922,40 @@ extension DailyCycleTests {
             #expect(try await RefinementRecord.find(day, on: app.db)?.stage == .retained)
             let journal = try await FluentTreasury(database: app.db).journal(for: "refinement-\(day)")
             #expect(journal.reservations.count == 1)
+        }
+    }
+
+    @Test func indexFailureResumesFromTheSavedDraftWithoutPayingForAnotherRewrite() async throws {
+        try await withApp(configure: prepare) { app in
+            let index = CreateTopicIndex()
+            let desk = Refiner(onDraft: { try await index.revert(on: app.db) })
+            let wake = try await refinementWake(app, desk: desk)
+            let workDay = day + 1
+            let interrupted = try await wake(policy: .init())
+            #expect(interrupted.refinementFailed)
+            let row = try #require(try await RefinementRecord.find(workDay, on: app.db))
+            #expect(row.stage == .drafted)
+            #expect(row.job.draft?.question == desk.question)
+            let treasury = FluentTreasury(database: app.db)
+            #expect(try await treasury.journal(for: "refinement-\(workDay)").reservations.count == 1)
+
+            try await index.prepare(on: app.db)
+            let resumed = refinements(wake, in: app, desk: Refiner(failDraft: true))
+            #expect(try await resumed(day: workDay) == .adopted)
+            #expect(try await treasury.journal(for: "refinement-\(workDay)").reservations.count == 2)
+        }
+    }
+
+    @Test func draftMatchingAnotherBallotIsRetiredBeforeComparison() async throws {
+        try await withApp(configure: prepare) { app in
+            let wake = try await refinementWake(app, desk: Refiner())
+            let workDay = day + 1
+            let current = try await wake.editions.load(day: workDay)
+            let copy = try #require(current.slate.first)
+            let refine = refinements(wake, in: app, desk: Refiner(question: copy.question))
+            #expect(try await refine(day: workDay) == .retained)
+            let treasury = FluentTreasury(database: app.db)
+            #expect(try await treasury.journal(for: "refinement-\(workDay)").reservations.count == 1)
         }
     }
 

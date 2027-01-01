@@ -166,7 +166,7 @@ struct NationalReserve: Sendable {
             if case .adopted(let job) = decision, job.original == topic, job.isReconsideration == winner,
                let review, job.marks == review.scores, (try? review.validate()) != nil,
                job.feedback == nil || job.feedback == review.reason,
-               let draft = job.draft, job.approved, job.permits(draft, history: []) {
+               let draft = job.draft, job.approved, job.acceptsDraft(draft) {
                 return Entry(day: poll.day, id: id, topic: draft,
                              screening: draft.ballotOnly == true ? .unsearched : screening,
                              support: support, review: nil,
